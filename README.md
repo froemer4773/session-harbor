@@ -30,11 +30,11 @@ less setup.sh
 bash setup.sh            # mit --dry-run zeigt es nur, was es täte; mit --yes fragt es nichts
 ```
 
-Optionen: `--yes` (alle Rückfragen mit Ja), `--lan` (App auch von anderen Geräten im Netzwerk erreichbar machen, sonst nur auf diesem Rechner), `--port N`, `--dry-run`.
+Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude Code), `--install-claude` (Claude Code ohne Rückfrage installieren), `--lan` (App auch von anderen Geräten im Netzwerk erreichbar machen, sonst nur auf diesem Rechner), `--port N`, `--dry-run`.
 
 **Läuft etwas nicht?** `npm run doctor` im Ordner `~/session-harbor` prüft alles und sagt bei jedem Problem, was zu tun ist. Zur Not die [manuelle Installation](#manuelle-installation) weiter unten.
 
-**Claude Code** installiert das Skript nicht selbst. Installiere es nach der [Anleitung von Anthropic](https://code.claude.com/docs) und melde dich mit `claude auth login` an; ohne Claude Code läuft SessionHarbor, startet aber keine Claude Code Sessions.
+**Claude Code:** Fehlt es, bietet das Skript an, das offizielle Installationsskript von Anthropic auszuführen (`curl -fsSL https://claude.ai/install.sh | bash`, du bekommst die Adresse vorher angezeigt). Anmelden musst du dich danach selbst auf dem Rechner mit `claude auth login`, das geht nur dort. Ohne Claude Code läuft SessionHarbor, startet aber keine Claude Code Sessions.
 
 ## Wofür das gut ist
 

@@ -42,8 +42,8 @@ echo "${B}Programm in den Container kopieren (Stand deines Arbeitsordners)${N}"
 docker exec "$NAME" install -d -o pi -g pi /home/pi/session-harbor
 ( cd "$APPDIR" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - ) | docker exec -i -u pi "$NAME" tar -x -C /home/pi/session-harbor
 
-echo "${B}Setup ausführen (setup.sh --yes --lan)${N}"
-if ! px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan' 2>&1 | sed 's/^/    /'; then
+echo "${B}Setup ausführen (setup.sh --yes --lan --install-claude)${N}"
+if ! px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan --install-claude' 2>&1 | sed 's/^/    /'; then
   printf '  %s✗%s setup.sh ist mit einem Fehler beendet worden (Ausgabe oben)\n' "$R" "$N"; FAILS=$((FAILS + 1))
 fi
 
@@ -60,10 +60,12 @@ check "Falscher Code wird abgelehnt (401)" bash -c "$(declare -f px); NAME='$NAM
 check "Richtiger Code legt den Benutzer an" bash -c "$(declare -f px); NAME='$NAME'; px curl -fsS -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"code\":\"$CODE\",\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/setup | grep -q tester"
 check "Danach ist keine Einrichtung mehr offen" bash -c "$(declare -f px getc); NAME='$NAME'; getc '$URL/api/auth/config' | grep -q '\"setupRequired\":false'"
 check "Code-Datei ist gelöscht" bash -c "$(declare -f px); NAME='$NAME'; ! px test -e /home/pi/session-harbor/data/setup-code"
-check "doctor meldet keine Probleme (Claude Code fehlt nur als Hinweis)" px bash -c 'cd ~/session-harbor && ./scripts/doctor.sh'
+check "doctor meldet keine Probleme (der fehlende Claude-Login ist nur ein Hinweis)" px bash -c 'cd ~/session-harbor && ./scripts/doctor.sh'
 check "Linger ist aktiviert" bash -c "$(declare -f px); NAME='$NAME'; [ \"\$(px loginctl show-user pi -p Linger --value)\" = yes ]"
+check "Claude Code ist installiert (~/.local/bin/claude)" px bash -c '~/.local/bin/claude --version'
+check "doctor sagt, dass der Claude-Login noch fehlt (Hinweis, kein Fehler)" bash -c "$(declare -f px); NAME='$NAME'; px bash -c 'cd ~/session-harbor && ./scripts/doctor.sh' | grep -q 'Nicht bei Claude angemeldet'"
 echo "${B}Setup ein zweites Mal ausführen (muss verlaufen, ohne etwas zu zerstören)${N}"
-check "Zweiter Lauf geht durch" px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan'
+check "Zweiter Lauf geht durch" px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan --install-claude'
 check "Benutzer ist noch da (Anmeldung geht)" bash -c "$(declare -f px); NAME='$NAME'; px curl -fsS -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/login | grep -q tester"
 
 echo

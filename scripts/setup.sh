@@ -4,22 +4,24 @@
 #
 # Einzeiler:  curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh | bash
 # Im Repo:    ./scripts/setup.sh
-# Optionen:   --yes (alle Rückfragen mit Ja), --lan (auch von anderen Geräten im Netz erreichbar),
-#             --port N, --dry-run (nur anzeigen, was passieren würde)
+# Optionen:   --yes (alle Rückfragen mit Ja, außer der Installation von Claude Code), --lan (auch von anderen Geräten im Netz erreichbar),
+#             --install-claude (Claude Code ohne Rückfrage installieren), --port N,
+#             --dry-run (nur anzeigen, was passieren würde)
 set -euo pipefail
 
 REPO_URL="${SESSION_HARBOR_REPO:-https://github.com/froemer4773/session-harbor.git}"
 TARGET="${SESSION_HARBOR_DIR:-$HOME/session-harbor}"
 NVM_VERSION="v0.40.1"
 
-YES=0; LAN=""; PORT_ARG=""; DRY=0
+YES=0; LAN=""; PORT_ARG=""; DRY=0; INSTALL_CLAUDE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
     --lan) LAN=1 ;;
+    --install-claude) INSTALL_CLAUDE=1 ;;
     --port) PORT_ARG="${2:?--port braucht eine Zahl}"; shift ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,9p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 2 ;;
   esac
   shift
@@ -137,15 +139,29 @@ fi
 
 # --- 4. Claude Code --------------------------------------------------------------------------
 step "3/5  Claude Code"
-CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE="$(command -v claude || true)"
+CLAUDE_URL="https://claude.ai/install.sh"
+find_claude() { CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE="$(command -v claude || true)"; }
+find_claude
+if [ -z "$CLAUDE" ] || [ ! -x "$CLAUDE" ]; then
+  note "Claude Code ist nicht installiert. Ohne Claude Code startet SessionHarbor, es gibt aber keine Claude Code Sessions."
+  say "      Anthropic bietet dafür ein Installationsskript an: curl -fsSL $CLAUDE_URL | bash"
+  say "      (Das führt ein Skript von Anthropic aus. Sieh es dir vorher an, wenn du möchtest: $CLAUDE_URL)"
+  # Mit --yes allein wird das Skript eines Dritten nicht ausgeführt, dafür braucht es --install-claude oder ein „Ja“.
+  if [ "$INSTALL_CLAUDE" = 1 ] || { [ "$YES" = 0 ] && ask "Claude Code jetzt mit dem Skript von Anthropic installieren?" j; }; then
+    if [ "$DRY" = 1 ]; then say "  [Probelauf] curl -fsSL $CLAUDE_URL | bash"
+    else
+      curl -fsSL "$CLAUDE_URL" | bash || note "Die Installation von Claude Code ist fehlgeschlagen. Siehe die Anleitung: https://code.claude.com/docs"
+      find_claude
+    fi
+  else
+    say "      Übersprungen. Später installieren (Anleitung: https://code.claude.com/docs), danach: claude auth login"
+  fi
+fi
+CLAUDE_LOGIN=1
 if [ -n "$CLAUDE" ] && [ -x "$CLAUDE" ]; then
-  good "Claude Code gefunden: $CLAUDE"
+  good "Claude Code gefunden: $CLAUDE ($("$CLAUDE" --version 2>/dev/null </dev/null | head -1))"
   if timeout 10 "$CLAUDE" auth status --json </dev/null 2>/dev/null | grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*true'; then good "Bei Claude angemeldet"
-  else note "Noch nicht bei Claude angemeldet. Führe aus: $CLAUDE auth login"; fi
-else
-  note "Claude Code ist nicht installiert. SessionHarbor startet trotzdem, Claude Code Sessions gibt es aber erst danach."
-  say "      Installation nach der Anleitung von Anthropic: https://code.claude.com/docs"
-  say "      Danach anmelden mit: claude auth login"
+  else CLAUDE_LOGIN=0; note "Noch nicht bei Claude angemeldet. Das geht nur auf diesem Rechner, am Ende steht der Befehl."; fi
 fi
 
 # --- 5. Konfiguration ------------------------------------------------------------------------
@@ -197,6 +213,9 @@ if [ -f "$DATA/setup-code" ]; then
   say "  1. Öffne die Adresse im Browser."
   say "  2. Gib den Einrichtungscode ein und lege deinen Zugang an."
   say "  3. Lege im Profil einen Passkey an (Anmeldung ohne Passwort)."
+  if [ -n "${CLAUDE:-}" ] && [ -x "$CLAUDE" ] && [ "$CLAUDE_LOGIN" = 0 ]; then
+    say "  4. Melde Claude Code auf diesem Rechner an:  ${B}$CLAUDE auth login${N}"
+  fi
 else
   say "  Es gibt schon einen Benutzer: melde dich mit deinem Zugang an."
 fi
@@ -205,6 +224,13 @@ if [ "$SHOWN" = 127.0.0.1 ]; then
   say "  Die App ist nur auf diesem Rechner erreichbar. Von einem anderen Gerät per SSH-Tunnel:"
   say "    ssh -L $PORT:127.0.0.1:$PORT $(id -un)@<dieser-Rechner>   und dann http://127.0.0.1:$PORT öffnen"
   say "  Oder in $ENV_FILE die Zeile HOST= ändern (siehe README) und neu starten."
+fi
+if [ -z "${CLAUDE:-}" ] || [ ! -x "${CLAUDE:-}" ]; then
+  say
+  say "  ${Y}Claude Code fehlt noch.${N} Installiere es (https://code.claude.com/docs) und melde dich mit  claude auth login  an."
+elif [ "$CLAUDE_LOGIN" = 0 ] && [ ! -f "$DATA/setup-code" ]; then
+  say
+  say "  Claude Code ist noch nicht angemeldet:  ${B}$CLAUDE auth login${N}"
 fi
 say
 say "  Prüfen jederzeit:  npm run doctor      Aktualisieren:  ./scripts/deploy.sh"
