@@ -271,6 +271,8 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       },
     },
     async (req, reply) => {
+      // Hosts anlegen und ändern (Adresse, Benutzer, Claude-Pfad) wirkt wie die Shell: frische Bestätigung nötig.
+      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
       const b = req.body as { name: string; address: string; port: number; username: string; fingerprint: string };
       if (!HOST_NAME_RE.test(b.name)) return reply.code(400).send({ error: "Name: 1–40 Zeichen (Buchstaben, Ziffern, Leerzeichen, . _ -)." });
       if (!isValidAddress(b.address)) return reply.code(400).send({ error: "Ungültige Adresse." });
@@ -367,6 +369,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       },
     },
     async (req, reply) => {
+      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
       const { id } = req.params as { id: string };
       type Body = { name: string; address?: string; port?: number; username?: string; projectsDir: string; claudePath: string; fingerprint?: string };
       if (id === LOCAL_HOST_ID) return patchLocal(req.body as Body, reply, req.user?.username);

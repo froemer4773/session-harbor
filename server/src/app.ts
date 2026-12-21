@@ -36,8 +36,11 @@ export async function buildApp(opts: {
   host?: HostDeps;
   ssh?: SshDeps;
 }): Promise<FastifyInstance> {
-  // Die App steht hinter dem Nginx Proxy Manager; req.ip kommt aus X-Forwarded-For.
-  const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy: true });
+  // Die App steht hinter einem Reverse Proxy; req.ip kommt aus X-Forwarded-For, aber nur, wenn die Verbindung von einer
+  // vertrauten Adresse kommt (Vorgabe: lokales Netz). TRUSTED_PROXIES: Liste von Adressen/Netzen, „none“ = nie vertrauen.
+  const proxies = process.env.TRUSTED_PROXIES?.trim();
+  const trustProxy = proxies === "none" ? false : proxies ? proxies.split(",").map((x) => x.trim()).filter(Boolean) : ["loopback", "linklocal", "uniquelocal"];
+  const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy });
 
   await registerAuth(app, opts.db);
   // Begrenzt die Nachrichtengröße (Eingaben und Größenänderungen sind klein).

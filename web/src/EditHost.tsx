@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
+import { withReauth } from "./authConfig";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry, useHosts } from "./useHosts";
 
@@ -91,7 +92,9 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
   });
 
   async function save(fingerprint?: string) {
-    const res = await call("PATCH", `/api/hosts/${encodeURIComponent(host.id)}`, body(fingerprint));
+    // Änderungen am Host verlangen eine frische Bestätigung (Passkey), danach wird der Versuch wiederholt.
+    const res = await withReauth(() => call("PATCH", `/api/hosts/${encodeURIComponent(host.id)}`, body(fingerprint)), onUnauthorized, setMsg);
+    if (!res) return;
     if (res.status === 401) return onUnauthorized();
     if (!res.ok) return setMsg(await errorText(res));
     await reload();

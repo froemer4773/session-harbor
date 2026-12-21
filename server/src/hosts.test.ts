@@ -46,7 +46,10 @@ beforeEach(async () => {
 
 async function cookie(): Promise<string> {
   const res = await app.inject({ method: "POST", url: "/api/auth/login", headers: HEADERS, payload: { username: "alice", password: PASSWORD } });
-  return `sid=${res.cookies[0]!.value}`;
+  const c = `sid=${res.cookies[0]!.value}`;
+  // Hosts anlegen und ändern verlangt eine frische Bestätigung.
+  await app.inject({ method: "POST", url: "/api/auth/reauth", headers: { ...HEADERS, cookie: c }, payload: { password: PASSWORD } });
+  return c;
 }
 async function api(method: "GET" | "POST" | "DELETE" | "PATCH", url: string, c: string, payload?: object) {
   return app.inject({ method, url, headers: { ...HEADERS, cookie: c }, ...(payload ? { payload } : {}) });
@@ -149,6 +152,15 @@ test("Host anlegen: Fingerabdruck holen, bestätigen, speichern; known_hosts kom
   expect((await api("POST", "/api/hosts", c, HOST)).statusCode).toBe(409);
 });
 
+test("Host anlegen und ändern verlangen eine frische Bestätigung (403 reauth)", async () => {
+  const login = await app.inject({ method: "POST", url: "/api/auth/login", headers: HEADERS, payload: { username: "alice", password: PASSWORD } });
+  const c = `sid=${login.cookies[0]!.value}`;
+  const res = await api("POST", "/api/hosts", c, HOST);
+  expect(res.statusCode).toBe(403);
+  expect(res.json()).toEqual({ error: "reauth" });
+  expect((await api("PATCH", "/api/hosts/pi", c, { name: "x", projectsDir: "~/tmux_projects", claudePath: "~/.local/bin/claude" })).statusCode).toBe(403);
+});
+
 test("Host anlegen: gespeichert wird nur der bestätigte Schlüssel, nicht alles, was der Host anbietet", async () => {
   const c = await cookie();
   ssh.keys = [
@@ -214,7 +226,8 @@ test("Fremdhost-Shell: ohne Bestätigung 4401, unbekannt 4404, danach startet ss
   const c = await cookie();
   const id = (await api("POST", "/api/hosts", c, HOST)).json().id;
 
-  const a = await openShell(c, id);
+  const fresh = await app.inject({ method: "POST", url: "/api/auth/login", headers: HEADERS, payload: { username: "alice", password: PASSWORD } });
+  const a = await openShell(`sid=${fresh.cookies[0]!.value}`, id);
   await until(() => a.closed() !== undefined);
   expect(a.closed()!.code).toBe(4401);
   // Ohne Bestätigung wird nichts vorbereitet: keine known_hosts-Datei, kein Schlüssel.

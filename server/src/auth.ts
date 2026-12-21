@@ -24,6 +24,8 @@ declare module "fastify" {
 const COOKIE = "sid";
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_FAILURES = 5;
+// Je Benutzername unabhängig von der Adresse (falls jemand die Adresse fälschen kann oder viele Adressen nutzt).
+const MAX_FAILURES_PER_USER = 20;
 const WINDOW_MS = 15 * 60 * 1000;
 export const REAUTH_MS = 5 * 60 * 1000;
 
@@ -66,9 +68,9 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Prom
 
   // Sperre nach zu vielen Fehlversuchen (gilt für Passwort und Passkey).
   const lockout = {
-    isLocked(key: string): boolean {
+    isLocked(key: string, max = MAX_FAILURES): boolean {
       const f = failures.get(key);
-      return !!f && f.resetAt > Date.now() && f.count >= MAX_FAILURES;
+      return !!f && f.resetAt > Date.now() && f.count >= max;
     },
     recordFailure(key: string): void {
       const now = Date.now();
@@ -165,9 +167,14 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Prom
       if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
       const { username, password } = req.body as { username: string; password: string };
       const key = `${req.ip}|${username.toLowerCase()}`;
-      if (lockout.isLocked(key)) {
+      const userKey = `user|${username.toLowerCase()}`;
+      if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER)) {
         return reply.code(429).send({ error: "zu viele Versuche" });
       }
+      // Den Versuch sofort vormerken (vor dem langsamen Prüfen), sonst könnten viele gleichzeitige Anfragen die Sperre
+      // unterlaufen. Bei Erfolg wird die Vormerkung wieder gelöscht.
+      lockout.recordFailure(key);
+      lockout.recordFailure(userKey);
 
       const user = db
         .prepare("SELECT id, username, password_hash FROM users WHERE username = ?")
@@ -175,11 +182,11 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Prom
       const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
 
       if (!user || !ok) {
-        lockout.recordFailure(key);
         return reply.code(401).send({ error: "Benutzername oder Passwort falsch" });
       }
 
       lockout.clear(key);
+      lockout.clear(userKey);
       startSession(reply, user.id);
       return { username: user.username };
     },

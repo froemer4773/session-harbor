@@ -18,6 +18,14 @@ SessionHarbor gibt über den Browser Zugriff auf eine **Shell** und auf **Claude
 
 Alle Schnittstellen außer `/api/health`, `/api/auth/login` und `/api/auth/config` verlangen eine Sitzung. Zustandsändernde Anfragen und der WebSocket-Aufbau prüfen den Origin. Sitzungen liegen nur als Hash in der Datenbank, Passwörter mit scrypt. Sperre nach 5 Fehlversuchen. Die Host-Shell verlangt eine erneute Bestätigung (5 Minuten gültig). SSH nutzt nur den App-Schlüssel, bestätigte Host-Schlüssel (`StrictHostKeyChecking=yes`) und nie eine Shell-Zwischenschicht für Befehle der App. tmux und Claude werden ohne Shell gestartet, Eingaben werden streng geprüft. Im Log stehen nie Eingaben des Terminals. Technische Einzelheiten: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
+## Bewusste Abwägungen
+
+- **Terminal einer Claude Code Session:** Es verlangt keine erneute Bestätigung, anders als die Host-Shell. Darin lassen sich aber Befehle ausführen (und Claude Code selbst führt Befehle aus). Wer eine angemeldete Sitzung übernimmt, hat damit praktisch Shell-Rechte. Schutz: Passkey-Pflicht, HTTPS, kurze Sitzungen, Abmelden beendet offene Terminals.
+- **Passkeys verwalten:** Im Modus „Passwort“ ist dafür keine frische Bestätigung nötig, im Modus „nur Passkey“ schon. Wer ohnehin nur Passkeys nutzt, ist damit besser geschützt.
+- **Hosts anlegen und ändern** (Adresse, Benutzer, Claude-Pfad) verlangt eine frische Bestätigung per Passkey, weil sich darüber Befehle auf den Hosts steuern lassen.
+- **Sperre:** 5 Fehlversuche je Adresse und Benutzer sowie 20 je Benutzername insgesamt, jeweils 15 Minuten. Das schützt gegen Durchprobieren, kann aber auch den Passwort-Login eines Benutzers vorübergehend blockieren. Der Passkey-Login bleibt davon unberührt.
+- **Client-Adresse:** Hinter einem Reverse Proxy vertraut die App `X-Forwarded-For` nur von Adressen im lokalen Netz (`TRUSTED_PROXIES`). Den App-Port nicht ins Internet öffnen.
+
 ## Eine Sicherheitslücke melden
 
 Bitte **nicht** als öffentliches Issue. Nutze „Report a vulnerability“ unter dem Reiter *Security* des GitHub-Repositorys (private Meldung). Beschreibe, was du gefunden hast, wie man es nachstellt und welche Version betroffen ist. Eine Antwort kann einige Tage dauern; es gibt keine Zusage zu Fristen oder Belohnungen.

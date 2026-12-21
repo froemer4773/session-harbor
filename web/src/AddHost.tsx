@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
+import { withReauth } from "./authConfig";
 import { goto, hostHref } from "./router";
 import { SshKeyHint } from "./SshKeyHint";
 import { useHosts } from "./useHosts";
@@ -54,13 +55,10 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
   const save = () =>
     void guarded(async () => {
       if (!shown) return;
-      const res = await call("POST", "/api/hosts", {
-        name: name.trim(),
-        address: address.trim(),
-        port: portNum,
-        username: username.trim(),
-        fingerprint: shown.fingerprint,
-      });
+      const payload = { name: name.trim(), address: address.trim(), port: portNum, username: username.trim(), fingerprint: shown.fingerprint };
+      // Host anlegen verlangt eine frische Bestätigung (Passkey), danach wird der Versuch wiederholt.
+      const res = await withReauth(() => call("POST", "/api/hosts", payload), onUnauthorized, setMsg);
+      if (!res) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) return setMsg(await errorText(res));
       const { id } = (await res.json()) as { id: string };

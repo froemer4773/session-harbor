@@ -82,6 +82,18 @@ test("Prozent-kodierte Pfade umgehen die Anmeldung nicht", async () => {
   expect((await app.inject({ method: "GET", url: "/api/%zz" })).statusCode).toBe(400);
 });
 
+test("Anmeldung: gleichzeitige Fehlversuche überschreiten die Sperre nicht, auch nicht mit wechselnder Adresse", async () => {
+  const tries = await Promise.all(
+    Array.from({ length: 30 }, (_, i) =>
+      app.inject({ method: "POST", url: "/api/auth/login", headers: { ...HEADERS, "x-forwarded-for": `203.0.113.${i}` }, payload: { username: "alice", password: "falsch-" + i } }),
+    ),
+  );
+  const codes = tries.map((r) => r.statusCode);
+  expect(codes.filter((c) => c === 401).length).toBeLessThanOrEqual(20);
+  expect(codes).toContain(429);
+  expect((await login(PASSWORD)).statusCode).toBe(429);
+});
+
 test("Login, Sitzung und Logout", async () => {
   const cookie = await loginCookie();
   const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie } });

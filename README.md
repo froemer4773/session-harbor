@@ -129,6 +129,7 @@ Optionale Datei `~/.config/tmux-manager.env` (eine Variable pro Zeile, nach Änd
 | `HOST` | Adresse, auf der die App lauscht. Läuft der Proxy auf einem anderen Gerät, die LAN-Adresse des Pi eintragen | `127.0.0.1` |
 | `PORT` | Port der App | `3100` |
 | `ALLOWED_ORIGIN` | Fester Origin für Anfragen, z. B. `https://tmux.example.com`. Ohne Angabe wird der Origin gegen den Host-Header geprüft | nicht gesetzt |
+| `TRUSTED_PROXIES` | Adressen oder Netze (kommagetrennt), deren `X-Forwarded-For` die App für die Client-Adresse (Sperre, Log) glaubt. `none` = nie | lokales Netz (`loopback, linklocal, uniquelocal`) |
 | `DATA_DIR` | Ordner der SQLite-Datenbank | `data/` im Repo-Ordner |
 | `PROJECTS_DIR` | Basisordner der Projekte dieses Pi (Vorgabe; in der App unter Details → Einstellungen änderbar, das gilt dann vor der Datei) | `~/tmux_projects` |
 | `CLAUDE_BIN` | Pfad zu Claude Code auf diesem Pi (Vorgabe, ebenfalls in der App änderbar) | `~/.local/bin/claude` |
