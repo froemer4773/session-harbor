@@ -4,6 +4,7 @@ import fastifyCookie from "@fastify/cookie";
 import type { DatabaseSync } from "node:sqlite";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password.js";
 import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE } from "./users.js";
+import { registerSetup } from "./setup.js";
 import { registerPasskeys } from "./passkeys.js";
 import { getLoginMode } from "./loginMode.js";
 
@@ -34,6 +35,7 @@ const PUBLIC_PATHS = new Set([
   "/api/health",
   "/api/auth/login",
   "/api/auth/config",
+  "/api/auth/setup",
   "/api/auth/passkey/login/options",
   "/api/auth/passkey/login/verify",
 ]);
@@ -53,7 +55,7 @@ function originOk(req: FastifyRequest): boolean {
   }
 }
 
-export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Promise<void> {
+export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts: { setupCodeFile?: string } = {}): Promise<void> {
   await app.register(fastifyCookie);
 
   const failures = new Map<string, { count: number; resetAt: number }>();
@@ -280,7 +282,11 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Prom
   );
 
   // Ohne Anmeldung: sagt der Anmeldeseite, ob es ein Passwortfeld gibt. Kein Geheimnis, nur der Modus.
-  app.get("/api/auth/config", async () => ({ passwordLogin: !passkeyOnly() }));
+  // setupRequired: Es gibt noch keinen Benutzer, die Anmeldeseite zeigt dann die Ersteinrichtung.
+  app.get("/api/auth/config", async () => ({
+    passwordLogin: !passkeyOnly(),
+    setupRequired: (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c === 0,
+  }));
 
   app.get("/api/auth/me", async (req) => ({ username: req.user!.username }));
 
@@ -316,4 +322,5 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Prom
   );
 
   await registerPasskeys(app, db, { startSession, lockout, markReauthed, passkeyOnly });
+  await registerSetup(app, db, { startSession, lockout, codeFile: opts.setupCodeFile });
 }

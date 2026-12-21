@@ -12,6 +12,30 @@ SessionHarbor ist eine kleine Web-App, die auf einem Linux-Rechner läuft (z. B.
 
 > **Sicherheit zuerst.** Die App gibt über den Browser Zugriff auf eine Shell und auf Claude Code auf deinen Rechnern. Betreibe sie nur hinter HTTPS, schalte nach der Einrichtung auf „nur Passkey“ um und lies [SECURITY.md](SECURITY.md).
 
+## Schnellstart
+
+Auf einem Linux-Rechner (getestet: Raspberry Pi OS / Debian 12; Ubuntu und andere Debian-Ableger sollten gehen), als normaler Benutzer, nicht als root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh | bash
+```
+
+Das Skript prüft den Rechner, installiert Fehlendes (nach Rückfrage), baut die App, startet sie als Dienst und zeigt am Ende die **Adresse** und einen **Einrichtungscode** an. Im Browser gibst du den Code ein, legst deinen Zugang an und im Profil einen Passkey – fertig.
+
+Du möchtest das Skript vorher ansehen? Dann so:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh -o setup.sh
+less setup.sh
+bash setup.sh            # mit --dry-run zeigt es nur, was es täte; mit --yes fragt es nichts
+```
+
+Optionen: `--yes` (alle Rückfragen mit Ja), `--lan` (App auch von anderen Geräten im Netzwerk erreichbar machen, sonst nur auf diesem Rechner), `--port N`, `--dry-run`.
+
+**Läuft etwas nicht?** `npm run doctor` im Ordner `~/session-harbor` prüft alles und sagt bei jedem Problem, was zu tun ist. Zur Not die [manuelle Installation](#manuelle-installation) weiter unten.
+
+**Claude Code** installiert das Skript nicht selbst. Installiere es nach der [Anleitung von Anthropic](https://code.claude.com/docs) und melde dich mit `claude auth login` an; ohne Claude Code läuft SessionHarbor, startet aber keine Claude Code Sessions.
+
 ## Wofür das gut ist
 
 - Du arbeitest viel mit Claude Code und willst an laufenden Sessions von überall weiterarbeiten, ohne dass dein Laptop an sein muss.
@@ -56,14 +80,18 @@ Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldenam
 
 Jeder Bildschirm hat eine eigene Adresse nach dem `#` (`#/hosts`, `#/hosts/ID/sessions|shell|details|sicherung`, `#/terminal/ID`, `#/profil`, `#/einstellungen`; der Raspberry Pi hat die ID `pi`). Die Zurück-Taste von Android und das Neuladen bleiben dadurch im selben Bildschirm.
 
-## Voraussetzungen auf dem Pi
+## Manuelle Installation
+
+Das Setup-Skript (siehe Schnellstart) erledigt alles hier Beschriebene. Wer lieber selbst Hand anlegt oder eine andere Distribution nutzt, findet hier die einzelnen Schritte.
+
+### Voraussetzungen
 
 - Linux mit systemd. Benutzerdienste müssen auch ohne Anmeldung laufen: `sudo loginctl enable-linger $USER` (einmalig).
 - Node.js ab Version 22.12 (die gewünschte Version steht in `.nvmrc`, am einfachsten mit nvm), `git` und `tmux`.
 - `build-essential` und `python3`, weil `node-pty` beim `npm ci` gebaut wird.
 - Claude Code installiert und angemeldet (`claude auth login`), Standardpfad `~/.local/bin/claude`.
 
-## Erstinstallation (auf dem Pi)
+### Erstinstallation
 
 ```bash
 git clone https://github.com/froemer4773/session-harbor ~/session-harbor
@@ -77,10 +105,11 @@ Vor dem ersten Start die Konfiguration anlegen (siehe unten). Läuft ein Reverse
 ```bash
 echo "HOST=192.168.1.50" >> ~/.config/tmux-manager.env   # eigene Adresse des Pi eintragen
 ./scripts/deploy.sh                                   # pull, npm ci, Build, Dienst starten, Health-Check
-npm run create-admin -w server -- NAME                # Admin anlegen, Passwort wird verdeckt abgefragt (mind. 12 Zeichen)
 ```
 
-`create-admin` braucht ein interaktives Terminal. Mit demselben Befehl setzen Sie später das Passwort zurück, dabei werden alle Login-Sitzungen beendet. Zu Passwort und Passkey siehe den Abschnitt „Anmeldung“ unten (nach der Einrichtung der Passkeys lässt sich die Passwort-Anmeldung abschalten).
+Danach den Einrichtungscode abrufen (`cat data/setup-code`), die App im Browser öffnen und den Zugang anlegen. Alternativ im Terminal: `npm run create-admin -w server -- NAME` (Passwort wird verdeckt abgefragt, mindestens 12 Zeichen).
+
+`create-admin` braucht ein interaktives Terminal. Mit demselben Befehl setzt du später das Passwort zurück, dabei werden alle Login-Sitzungen beendet. Zu Passwort und Passkey siehe den Abschnitt „Anmeldung“ unten (nach der Einrichtung der Passkeys lässt sich die Passwort-Anmeldung abschalten).
 
 Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und HTTPS übernimmt ein Reverse Proxy (siehe unten). Der Dienst lässt sich mit `systemctl --user status|restart|stop tmux-manager` bedienen.
 
@@ -284,6 +313,7 @@ Zeilenenden sind über `.gitattributes` auf LF festgelegt, auch unter Windows (w
 
 ## Fehlersuche
 
+- **Zuerst:** `npm run doctor` im Ordner der App prüft Voraussetzungen, Dienst und Konfiguration und nennt bei jedem Problem die Abhilfe.
 - **Log:** `journalctl --user -u tmux-manager -n 50 --no-pager`. Das Terminal protokolliert Öffnen, erste Ausgabe, Ende des tmux-Clients und beim Schließen die Zähler `bytesOut` und `messagesIn`.
 - **Erreichbar?** `curl http://HOST:PORT/api/health` liefert `{"status":"ok"}`.
 - **Terminal bleibt leer, obwohl „verbunden“ steht:** Das Build-Ziel `es2022` in `web/vite.config.ts` nicht zurückdrehen (Fehler in `@xterm/xterm` 6.0.0, Details in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)). Zum Eingrenzen hilft `npm run terminal-check -w server` auf dem Pi.

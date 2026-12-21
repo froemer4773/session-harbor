@@ -3,22 +3,30 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { call } from "./api";
 import { describeWebAuthnError } from "./Passkeys";
 
-// Ob die App eine Passwort-Anmeldung anbietet. Im Modus „nur Passkey“ (auf dem Pi eingestellt) gibt es kein
-// Passwortfeld und keine Passwort-Abfragen. Bis die Antwort da ist, steht der Wert auf null.
-export function usePasswordLogin(): boolean | null {
-  const [value, setValue] = useState<boolean | null>(null);
+export type AuthConfig = { passwordLogin: boolean; setupRequired: boolean };
+
+// Ohne Anmeldung abrufbar: ob es eine Passwort-Anmeldung gibt (im Modus „nur Passkey“ nicht) und ob noch kein Benutzer
+// existiert (Ersteinrichtung). Bis die Antwort da ist, ist der Wert null.
+export function useAuthConfig(): AuthConfig | null {
+  const [value, setValue] = useState<AuthConfig | null>(null);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/config")
-      .then((r) => (r.ok ? (r.json() as Promise<{ passwordLogin: boolean }>) : { passwordLogin: true }))
+      .then((r): Promise<Partial<AuthConfig>> => (r.ok ? (r.json() as Promise<Partial<AuthConfig>>) : Promise.resolve({})))
       // Bei einem Fehler lieber das Passwortfeld zeigen: im Modus „passkey“ lehnt der Server es ohnehin ab.
-      .catch(() => ({ passwordLogin: true }))
-      .then((c) => alive && setValue(c.passwordLogin));
+      .catch((): Partial<AuthConfig> => ({}))
+      .then((c) => alive && setValue({ passwordLogin: c.passwordLogin ?? true, setupRequired: c.setupRequired ?? false }));
     return () => {
       alive = false;
     };
   }, []);
   return value;
+}
+
+// Ob die App eine Passwort-Anmeldung anbietet. Im Modus „nur Passkey“ gibt es kein Passwortfeld und keine
+// Passwort-Abfragen. Bis die Antwort da ist, steht der Wert auf null.
+export function usePasswordLogin(): boolean | null {
+  return useAuthConfig()?.passwordLogin ?? null;
 }
 
 export type ConfirmResult = { ok: true } | { ok: false; unauthorized?: boolean; message: string };

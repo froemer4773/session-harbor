@@ -1,5 +1,6 @@
 import { buildApp } from "./app.js";
-import { claudeBin, claudeConfigFile, dbFile, projectsDir } from "./config.js";
+import path from "node:path";
+import { claudeBin, claudeConfigFile, dataDir, dbFile, projectsDir } from "./config.js";
 import { openDb } from "./db.js";
 import { realTmux } from "./tmux.js";
 import { autostartAll } from "./tmuxSessions.js";
@@ -15,6 +16,6 @@ const sessions = {
   claudeConfigFile: claudeConfigFile(),
 };
 
-const app = await buildApp({ db, sessions });
+const app = await buildApp({ db, sessions, setupCodeFile: path.join(dataDir(), "setup-code") });
 await app.listen({ host, port });
 await autostartAll(db, app.localConfig, app.log, app.remoteSupport);

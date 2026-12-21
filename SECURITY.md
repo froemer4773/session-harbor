@@ -18,6 +18,10 @@ SessionHarbor gibt über den Browser Zugriff auf eine **Shell** und auf **Claude
 
 Alle Schnittstellen außer `/api/health`, `/api/auth/login` und `/api/auth/config` verlangen eine Sitzung. Zustandsändernde Anfragen und der WebSocket-Aufbau prüfen den Origin. Sitzungen liegen nur als Hash in der Datenbank, Passwörter mit scrypt. Sperre nach 5 Fehlversuchen. Die Host-Shell verlangt eine erneute Bestätigung (5 Minuten gültig). SSH nutzt nur den App-Schlüssel, bestätigte Host-Schlüssel (`StrictHostKeyChecking=yes`) und nie eine Shell-Zwischenschicht für Befehle der App. tmux und Claude werden ohne Shell gestartet, Eingaben werden streng geprüft. Im Log stehen nie Eingaben des Terminals. Technische Einzelheiten: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
+## Ersteinrichtung
+
+Solange es noch keinen Benutzer gibt, verlangt die Einrichtung im Browser einen **Einrichtungscode**, den nur die Person sieht, die Zugriff auf den Rechner hat (Ausgabe des Setup-Skripts oder Datei `data/setup-code`). Wer die Adresse der frisch installierten App findet, kann sich dadurch nicht selbst zum Admin machen. Gib den Code nicht weiter und schließe die Einrichtung zügig ab; danach ist der Weg abgeschaltet.
+
 ## Bewusste Abwägungen
 
 - **Terminal einer Claude Code Session:** Es verlangt keine erneute Bestätigung, anders als die Host-Shell. Darin lassen sich aber Befehle ausführen (und Claude Code selbst führt Befehle aus). Wer eine angemeldete Sitzung übernimmt, hat damit praktisch Shell-Rechte. Schutz: Passkey-Pflicht, HTTPS, kurze Sitzungen, Abmelden beendet offene Terminals.

@@ -358,7 +358,7 @@ async function reauthPasskey(cookie: string, auth: SoftAuthenticator) {
 }
 
 test("Anmeldeart: Voreinstellung Passwort, Umstellen auf Passkey nur mit vorhandenem Passkey", async () => {
-  expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json()).toEqual({ passwordLogin: true });
+  expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json()).toEqual({ passwordLogin: true, setupRequired: false });
   expect(getLoginMode(db)).toBe("password");
 
   const r = switchLoginMode(db, "passkey");
@@ -380,7 +380,7 @@ test("Modus passkey: Passwort-Wege sind abgeschaltet, die Passkey-Anmeldung geht
   const auth = await registerPasskey(cookie);
   switchLoginMode(db, "passkey");
 
-  expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json()).toEqual({ passwordLogin: false });
+  expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json()).toEqual({ passwordLogin: false, setupRequired: false });
   const login = await post("/api/auth/login", { username: "alice", password: PASSWORD });
   expect(login.statusCode).toBe(404);
   expect(login.cookies.length).toBe(0);

@@ -1,13 +1,15 @@
 import { FormEvent, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
-import { usePasswordLogin } from "./authConfig";
+import { useAuthConfig } from "./authConfig";
+import { Setup } from "./Setup";
 import { describeWebAuthnError } from "./Passkeys";
 
 export function Login({ onLogin }: { onLogin: (username: string) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const passwordLogin = usePasswordLogin();
+  const config = useAuthConfig();
+  const passwordLogin = config ? config.passwordLogin : null;
   const passkeyOk = browserSupportsWebAuthn();
 
   async function passkeyLogin() {
@@ -53,6 +55,8 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
       setError("Benutzername oder Passwort falsch.");
     }
   }
+
+  if (config?.setupRequired) return <Setup onDone={onLogin} />;
 
   return (
     <div className="login-wrap">

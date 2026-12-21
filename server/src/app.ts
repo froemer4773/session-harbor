@@ -35,6 +35,8 @@ export async function buildApp(opts: {
   shell?: ShellCommand;
   host?: HostDeps;
   ssh?: SshDeps;
+  // Datei für den Einrichtungscode der Ersteinrichtung im Browser (ohne Angabe nur im Speicher).
+  setupCodeFile?: string;
 }): Promise<FastifyInstance> {
   // Die App steht hinter einem Reverse Proxy; req.ip kommt aus X-Forwarded-For, aber nur, wenn die Verbindung von einer
   // vertrauten Adresse kommt (Vorgabe: lokales Netz). TRUSTED_PROXIES: Liste von Adressen/Netzen, „none“ = nie vertrauen.
@@ -42,7 +44,7 @@ export async function buildApp(opts: {
   const trustProxy = proxies === "none" ? false : proxies ? proxies.split(",").map((x) => x.trim()).filter(Boolean) : ["loopback", "linklocal", "uniquelocal"];
   const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy });
 
-  await registerAuth(app, opts.db);
+  await registerAuth(app, opts.db, { setupCodeFile: opts.setupCodeFile });
   // Begrenzt die Nachrichtengröße (Eingaben und Größenänderungen sind klein).
   await app.register(fastifyWebsocket, { options: { maxPayload: 128 * 1024 } });
 
