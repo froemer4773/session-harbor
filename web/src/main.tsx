@@ -1,0 +1,83 @@
+import "@fontsource/manrope/latin-400.css";
+import "@fontsource/manrope/latin-600.css";
+import "@fontsource/manrope/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { HostScreen } from "./HostScreen";
+import { HostsScreen } from "./HostsScreen";
+import { Login } from "./Login";
+import { Profile } from "./Profile";
+import { Settings } from "./Settings";
+import { Shell } from "./Shell";
+import { TerminalScreen } from "./TerminalScreen";
+import { useRoute } from "./router";
+import { HostsProvider } from "./useHosts";
+import { SessionsProvider } from "./useSessions";
+import "./styles.css";
+
+type Auth = "laden" | "abgemeldet" | { username: string };
+
+function Home({ username, onLogout, onRenamed }: { username: string; onLogout: () => void; onRenamed: (name: string) => void }) {
+  const route = useRoute();
+  // Zuletzt geöffnetes Terminal: Der Eintrag „Terminal“ in der Navigation führt dorthin zurück.
+  const [lastTerminal, setLastTerminal] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (route.name === "terminal" && route.id !== null) setLastTerminal(route.id);
+  }, [route]);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.hash = "";
+    onLogout();
+  }
+
+  let screen;
+  switch (route.name) {
+    case "terminal":
+      screen = <TerminalScreen id={route.id} onUnauthorized={onLogout} />;
+      break;
+    case "einstellungen":
+      screen = <Settings />;
+      break;
+    case "profil":
+      screen = <Profile username={username} onLogout={() => void logout()} onUnauthorized={onLogout} onRenamed={onRenamed} />;
+      break;
+    case "host":
+      screen = <HostScreen id={route.id} tab={route.tab} onUnauthorized={onLogout} />;
+      break;
+    default:
+      screen = <HostsScreen onUnauthorized={onLogout} />;
+  }
+
+  return (
+    <SessionsProvider onUnauthorized={onLogout}>
+      <HostsProvider onUnauthorized={onLogout}>
+        <Shell route={route} username={username} lastTerminal={lastTerminal}>
+          {screen}
+        </Shell>
+      </HostsProvider>
+    </SessionsProvider>
+  );
+}
+
+function App() {
+  const [auth, setAuth] = useState<Auth>("laden");
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then(async (r) => (r.ok ? setAuth((await r.json()) as { username: string }) : setAuth("abgemeldet")))
+      .catch(() => setAuth("abgemeldet"));
+  }, []);
+
+  if (auth === "laden") return <p className="boot muted">lade …</p>;
+  if (auth === "abgemeldet") return <Login onLogin={(username) => setAuth({ username })} />;
+  return <Home username={auth.username} onLogout={() => setAuth("abgemeldet")} onRenamed={(username) => setAuth({ username })} />;
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

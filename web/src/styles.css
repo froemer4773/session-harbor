@@ -1,0 +1,897 @@
+/* Liquid Glass nach design-referenz/: dunkler Verlaufshintergrund, milchige Glasflächen, Limettengrün als einzige Akzentfarbe. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0b;
+  --text: #ebe9e6;
+  --text-2: #d9d7d3;
+  --muted: #a2a09e;
+  --accent: #d4f23a;
+  --accent-ink: #12150a;
+  --accent-soft: rgba(212, 242, 58, 0.16);
+  --accent-line: rgba(212, 242, 58, 0.45);
+  --accent-text: #e9fb8c;
+  --danger-text: #ffb0b0;
+  --danger-line: rgba(255, 140, 140, 0.55);
+  --line: rgba(255, 255, 255, 0.2);
+  --line-soft: rgba(255, 255, 255, 0.12);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-2: rgba(255, 255, 255, 0.04);
+  --field: rgba(0, 0, 0, 0.28);
+  --font: "Manrope", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+}
+/* Hintergrund als feste Ebene, damit er beim Scrollen am Handy nicht mitruckelt. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(55% 45% at 18% 8%, rgba(176, 150, 112, 0.42), transparent 70%),
+    radial-gradient(45% 55% at 88% 85%, rgba(120, 140, 40, 0.4), transparent 70%),
+    radial-gradient(40% 40% at 62% 28%, rgba(110, 110, 125, 0.32), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 46px),
+    var(--bg);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+}
+p {
+  margin: 0;
+}
+a {
+  color: var(--accent-text);
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Glasfläche */
+.glass {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 10px 34px rgba(0, 0, 0, 0.4);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: rgba(34, 34, 34, 0.92);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(34, 34, 34, 0.94);
+  }
+}
+
+/* Ansicht nur am Desktop bzw. nur am Handy */
+@media (min-width: 900px) {
+  .only-mobile {
+    display: none !important;
+  }
+}
+@media (max-width: 899px) {
+  .only-desktop {
+    display: none !important;
+  }
+}
+
+/* Schaltflächen */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.btn-primary:hover {
+  background: #e0f75e;
+}
+.btn-danger {
+  border-color: var(--danger-line);
+  color: var(--danger-text);
+}
+.btn-ghost {
+  border-color: transparent;
+  background: var(--fill);
+}
+.btn-icon {
+  min-width: 36px;
+  padding: 8px 10px;
+}
+.btn-block {
+  width: 100%;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+  .btn-icon {
+    min-width: 44px;
+  }
+}
+
+/* Formularfelder */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.input,
+.field input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+.input::placeholder {
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .input,
+  .field input:not([type="checkbox"]) {
+    min-height: 44px;
+    font-size: 16px; /* verhindert das Hineinzoomen beim Fokussieren */
+  }
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.new-form,
+.login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.inline-form .field {
+  flex: 1;
+  min-width: 160px;
+}
+.form-error,
+.card [role="alert"] {
+  color: var(--danger-text);
+}
+
+/* Rahmen */
+.shell {
+  display: flex;
+  gap: 10px;
+  height: 100dvh;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 220px;
+  padding: 12px;
+  border-radius: 14px;
+}
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+.spacer {
+  flex: 1;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger-line);
+  border-radius: 10px;
+  background: rgba(255, 140, 140, 0.12);
+  color: var(--danger-text);
+}
+
+/* Seitenleiste */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: none;
+}
+.brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nav-item {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+.nav-item.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.side-label {
+  padding: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.side-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.side-session {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fill-2);
+  color: inherit;
+  text-decoration: none;
+}
+.side-session:hover {
+  background: var(--fill);
+}
+.side-session.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.side-session.active .side-session-name {
+  color: var(--accent-text);
+}
+.side-session-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.side-session .status {
+  font-size: 11px;
+}
+
+/* Kopfzeile der Bildschirme */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.page-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+.search {
+  display: flex;
+  width: 260px;
+  padding: 0 14px;
+  border-radius: 8px;
+}
+.search input {
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+.search input::placeholder {
+  color: var(--muted);
+}
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #595757;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Dashboard */
+.host-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: inherit;
+  font-size: 12px;
+  text-decoration: none;
+}
+.chip {
+  padding: 3px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--fill);
+}
+.chip.ok {
+  color: var(--accent);
+}
+.chip.bad {
+  border-color: var(--danger-line);
+  color: var(--danger-text);
+}
+.chip.muted {
+  color: var(--muted);
+}
+.dash-main {
+  align-items: flex-start;
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.card h1,
+.card h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.list-card {
+  flex: 1;
+  overflow-y: auto;
+}
+.form-card {
+  flex: none;
+  width: 250px;
+}
+
+/* Session-Liste */
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.session-row {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.session-row.is-stopped {
+  background: var(--fill-2);
+}
+.session-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.session-info {
+  flex: 1;
+  min-width: 140px;
+}
+.session-name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.is-stopped .session-name {
+  color: #cfcdc9;
+}
+.session-meta {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+}
+.session-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.status {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.status.on {
+  color: var(--accent);
+}
+.status.off {
+  color: var(--muted);
+}
+
+/* Einstellungen */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain-list li {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--fill);
+  overflow-wrap: anywhere;
+}
+
+/* Anmeldung */
+.login-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 20px;
+}
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 24px;
+  border-radius: 16px;
+}
+.login-card h1 {
+  font-size: 20px;
+}
+.login-card .brand {
+  padding-bottom: 0;
+}
+.boot {
+  padding: 24px;
+}
+
+/* Terminal */
+.term-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.term-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.term-title {
+  flex: 1;
+  min-width: 0;
+}
+.term-title h1 {
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.term-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.term-actions {
+  display: flex;
+  gap: 8px;
+}
+.term-notice {
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+/* Das Terminal bleibt bewusst deckend und ohne Unschärfe: besser lesbar und sparsamer auf dem Handy. */
+.term-host {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+.session-switch {
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+.session-switch option {
+  background: #1c1c1c;
+  color: var(--text);
+}
+/* Tastenleiste: nur auf dem Handy bzw. bei Touch-Bedienung, am Desktop gibt es eine echte Tastatur. */
+.keybar {
+  display: none;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+@media (max-width: 899px), (pointer: coarse) {
+  .keybar {
+    display: flex;
+  }
+}
+.key {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.key.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.key.active {
+  outline: 2px solid var(--accent);
+}
+
+/* Handy: getrennte Bildschirme, Tab-Leiste unten */
+.tabbar {
+  position: fixed;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: 8px;
+  z-index: 10;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.tab {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-decoration: none;
+}
+.tab.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+@media (max-width: 899px) {
+  .shell {
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+    padding: 10px 10px calc(76px + env(safe-area-inset-bottom));
+  }
+  .content {
+    overflow: visible;
+    gap: 8px;
+    padding: 0;
+  }
+  .shell.full-terminal {
+    display: flex;
+    height: 100dvh;
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .shell.full-terminal .content {
+    flex: 1;
+  }
+  .dash-main {
+    display: block;
+  }
+  /* Name und Ordner bekommen eine eigene Zeile, darunter stehen Status und Knöpfe in einer Reihe. */
+  .session-info {
+    flex-basis: 100%;
+  }
+  .session-main .status {
+    margin-right: auto;
+  }
+  .list-card {
+    overflow: visible;
+  }
+  .form-card {
+    width: auto;
+  }
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .term-panel {
+    border-radius: 12px;
+  }
+  .term-head {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .term-head .status {
+    max-width: 38%;
+    font-size: 11px;
+    text-align: right;
+    white-space: normal;
+  }
+  .term-notice {
+    padding: 8px 12px;
+  }
+}
+
+/* Kopf eines Bildschirms, Reiter, Kartenkopf, Profil */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.subtabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-soft);
+  /* Am Handy ist die Leiste mit „Claude Code Sessions“ zu breit: seitlich wischen statt umbrechen. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.subtabs::-webkit-scrollbar {
+  display: none;
+}
+.subtab {
+  flex: none;
+  white-space: nowrap;
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  text-decoration: none;
+}
+.subtab:hover {
+  color: var(--text);
+}
+.subtab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-head .search {
+  width: 200px;
+  background: var(--field);
+  border: 1px solid var(--line-soft);
+}
+.accent-text {
+  color: var(--accent);
+}
+.side-empty {
+  padding: 4px;
+}
+.profile-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  text-decoration: none;
+}
+.profile-link:hover {
+  background: var(--fill);
+}
+.profile-link.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+code {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Host-Shell: Passwort-Abfrage über dem Terminal */
+.shell-auth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.shell-auth .field {
+  flex: 1;
+  min-width: 220px;
+}
+.term-title h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Host hinzufügen, Schlüsselhinweis */
+.fp,
+.keyhint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fp-value {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.keybox {
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.session-pick .session-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* Terminals in der Seitenleiste, nach Host gruppiert */
+.side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.side-host {
+  padding: 6px 4px 0;
+  color: var(--muted);
+  font-size: 11px;
+}

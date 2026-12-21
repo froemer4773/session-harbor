@@ -1,0 +1,76 @@
+# Architektur
+
+Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen. Bedienung und Installation stehen in der [README](../README.md).
+
+## Überblick
+
+- **Server** (`server/`): Node.js 22, TypeScript, Fastify, SQLite (`node:sqlite`, kein natives Modul), `node-pty`. Baut in `server/src/app.ts` die Fastify-App und liefert das gebaute Frontend (`web/dist`) mit aus.
+- **Frontend** (`web/`): React, Vite, TypeScript, xterm.js. Responsiv für Desktop und Handy.
+- **Arbeitsweise:** npm workspaces. tmux und `node-pty` gibt es nicht auf jedem Entwicklungsrechner (z. B. nicht unter Windows). Alles, was davon abhängt, steckt hinter Schnittstellen (`TmuxDriver`, `SpawnPty`, `SshDeps`), damit die Logik mit Attrappen getestet werden kann.
+- Konfiguration über Umgebungsvariablen bzw. die Datei `~/.config/tmux-manager.env`, siehe README.
+
+## Befehle
+
+- Im Repo-Ordner: `npm run check` (Typprüfung beider Pakete), `npm test` (Vitest im Server), `npm run build`, `npm start`.
+- Einzelner Test: `npm test -w server -- -t "Teil des Testnamens"`.
+- Entwicklung: `npm run dev -w server` und `npm run dev -w web` (Vite leitet `/api` an Port 3100 weiter).
+- Nur mit echtem tmux, node-pty bzw. SSH: `npm run tmux-check -w server`, `npm run pty-check -w server`, `npm run terminal-check -w server`, `npm run ssh-check -w server -- BENUTZER ADRESSE [PORT]`.
+- Verwaltung: `npm run create-admin -w server -- NAME` (Admin anlegen oder Passwort zurücksetzen, interaktives Terminal), `npm run login-mode -w server -- status|passkey|password`.
+- Deploy auf dem Zielrechner: `scripts/deploy.sh` (pull, `npm ci`, Build, Dienstneustart, Health-Check; erzwingt Node ≥ 22), von Windows aus `scripts/deploy.ps1`. Ersteinrichtung: `scripts/install.sh`. **Immer im Ordner der laufenden Installation ausführen:** `install.sh` schreibt den Ordner in die Dienstdatei, aus einem anderen Ordner würde der Dienst dort mit leerer Datenbank starten.
+
+## Anmeldung und Sitzungen
+
+- Alles unter `/api/` außer `/api/health`, `/api/auth/login` und `/api/auth/config` verlangt eine Sitzung (`auth.ts`, onRequest-Hook). Zustandsändernde Anfragen und der WebSocket-Aufbau prüfen zusätzlich den Origin.
+- Sitzungen: Cookie `sid` (HttpOnly, SameSite Strict), in SQLite nur als SHA-256 gespeichert. Passwörter mit scrypt (`password.ts`), mindestens 12 Zeichen. Sperre: 5 Fehlversuche je Adresse (und Benutzer), 15 Minuten.
+- Datenbank: `data/tmux-manager.db` (oder `DATA_DIR`), Migrationen in `db.ts` (nur hinten anhängen). `db.ts` lädt `node:sqlite` per `createRequire`, weil Vitest 2 das Präfix `node:` abschneidet.
+- **Passkeys** (WebAuthn, `passkeys.ts`, `@simplewebauthn/server`): Registrierung nur mit Sitzung, mehrere Geräte, einzeln entfernbar; Anmeldung ohne Benutzername (auffindbare Anmeldedaten, Nutzerprüfung erforderlich). Herausforderungen liegen nur im Speicher (5 Minuten, einmalig, höchstens 200). RP-ID und Origin stammen aus dem geprüften Origin-Header, ein Passkey gilt also nur unter der Domain, unter der er angelegt wurde (unter `localhost` nur mit Hostnamen, nie mit IP).
+- **Anmeldeart** (`loginMode.ts`, Tabelle `settings`, Schlüssel `login_mode`): `password` (Passwort und Passkey) oder `passkey` (nur Passkey). Umgestellt wird nur auf dem Server per `login-mode`, nie über die App. `passkey` wird verweigert, solange kein Passkey existiert, und beendet alle Sitzungen. Im Modus `passkey` antworten Anmeldung, Passwort ändern und Passwort-Bestätigung mit 404; die erneute Bestätigung vor der Host-Shell läuft dann per Passkey (`/api/auth/reauth/passkey/…`). Passkey anlegen oder entfernen verlangt dann ebenfalls eine frische Bestätigung (sonst 403 `reauth`); der letzte Passkey lässt sich nicht entfernen.
+- **Anmeldename ändern:** `PATCH /api/auth/me` (Regel `USERNAME_RE` in `users.ts`), mit frischer Bestätigung. Passkeys referenzieren die Benutzer-ID, bleiben also gültig.
+- **Passwort ändern:** `POST /api/auth/password`, verlangt das aktuelle Passwort, beendet alle anderen Sitzungen.
+
+## Claude Code Sessions (tmux)
+
+- Tabelle `tmux_sessions` (nicht zu verwechseln mit den Login-`sessions`), Logik in `tmuxSessions.ts`, tmux-Zugriff nur über das Interface `TmuxDriver` (`tmux.ts`, `execFile`, nie über eine Shell; Tests nutzen `FakeTmux` aus `testSupport.ts`).
+- Gestartet wird `claude --remote-control NAME` im Ordner `PROJECTS_DIR/ORDNER`. `--continue` kommt ab dem zweiten Start dazu und nur bei „fortsetzen“. Bestehende tmux-Sessions, die nicht aus der App stammen, werden nie verwaltet (gleicher Name → 409).
+- „Vorhandenes Projekt übernehmen“: der Ordner muss existieren (sonst 409), der erste Start nutzt `--continue`. Die App legt nie einen bestehenden Ordner neu an und ändert seinen Inhalt nicht.
+- Neu angelegte Ordner (nur wenn die App sie selbst erzeugt hat) trägt `trust.ts` in `~/.claude.json` als vertraut ein (`projects[PFAD].hasTrustDialogAccepted = true`, atomar, nur dieses Feld; bei unerwarteter Form bleibt die Datei unberührt). Auf Fremdhosts passiert das nicht.
+- Der Dienst läuft mit `KillMode=process`, damit ein App-Neustart den tmux-Server nicht beendet. `deploy.sh` ruft dafür `install.sh` bei jedem Deploy auf.
+- Autostart: beim Start der App legt `autostartAll` fehlende Autostart-Sessions an. Ist tmux nicht erreichbar, steht ein Fehler im Log, und die App startet trotzdem.
+- `GET /api/sessions` merkt sich die Liste der laufenden tmux-Namen 3 s (`listCacheMs`). Das gilt nur für die Anzeige: Anlegen, Starten, Stoppen, Neustarten und Löschen fragen tmux immer frisch ab, damit nie eine fremde oder laufende Session falsch eingeschätzt wird. Nicht auf diese Pfade ausweiten.
+
+## Web-Terminal
+
+- WebSocket `/api/sessions/:id/terminal` (`terminal.ts`), hinter Anmeldung und Origin-Prüfung. Pro Verbindung startet `node-pty` `tmux -u attach-session -t =NAME`; Schließen beendet nur diesen tmux-Client.
+- Protokoll: Server → Browser Rohtext; Browser → Server JSON `{type:"input",data}` oder `{type:"resize",cols,rows}`, alles andere schließt mit 4400. Eigene Close-Codes: 4401 (nicht bestätigt), 4404 (unbekannt), 4409 (läuft nicht), 4410 (Host nicht erreichbar), 4429 (zu viele Terminals, max. 8). Der gemeinsame Kern von Terminal und Shell liegt in `ptyBridge.ts`, im Frontend in `TerminalCore.tsx`.
+- `web/vite.config.ts` setzt `build.target: "es2022"` wegen `@xterm/xterm` 6.0.0 (bei es2020 entsteht ein `ReferenceError` in `InputHandler.requestMode`, xtermjs/xterm.js#5800). Nicht zurückdrehen, solange xterm 6.0.0 im Einsatz ist.
+- Frontend: `TerminalView.tsx` (xterm.js, Wiederverbinden mit Backoff, Tastenleiste mit Strg-Umschalter). xterm startet erst nach dem Laden von JetBrains Mono, weil es die Zeichenbreite beim Öffnen misst.
+
+## Hosts und SSH
+
+- Tabelle `hosts` (Name, Adresse, Port, Benutzer, `known_hosts`, Projektordner, Claude-Pfad), Logik in `hosts.ts`, SSH-Grundlagen in `ssh.ts` (Eingabeprüfung, reine Funktion `sshArgs`, Fingerabdruck, `SshDeps` austauschbar, Tests mit `FakeSsh`, in Tests nie echtes ssh). Der lokale Host hat die ID `pi`.
+- Schlüsselpaar der App: `DATA_DIR/ssh/id_ed25519` (ed25519, ohne Passphrase, 0600), wird beim ersten Bedarf erzeugt. known_hosts je Host unter `DATA_DIR/ssh/known_hosts/ID`, aus der Datenbank geschrieben. Schlüsselmaterial von Hosts kommt nie aus dem Browser: beim Anlegen holt der Server die Schlüssel selbst und speichert nur, wenn der bestätigte Fingerabdruck dabei ist.
+- ssh immer mit `-F /dev/null`, `IdentitiesOnly`, `IdentityAgent=none`, `StrictHostKeyChecking=yes`, `BatchMode=yes`, ohne Agent und X11, Ziel nach `--`. Adresse nur IPv4 oder DNS-Name.
+- Prüfung eines Hosts (`GET /api/hosts/:id/info`, 5 s Zwischenspeicher): ein ssh-Aufruf `sh -s` mit festem Skript über stdin; `connection`: `ok | unreachable | hostkey | auth`. Von `claude auth status --json` werden nur `loggedIn` und `loginExpiresAt` übernommen (`parseLogin` in `host.ts`).
+- Sessions auf Fremdhosts: alles, was vom Host abhängt, steckt in einem `SessionTarget` (`sessionTargets.ts`: tmux-Treiber, Claude-Pfad, Ordner anlegen, Befehl für `tmux attach`). Fremdhosts nutzen `sshTmuxDriver`: alle Befehle per `ssh … HOST 'BEFEHL'`, jeder Wert mit `shq` in einfache Anführungszeichen gesetzt. Sessions auf Fremdhosts nur, wenn der Host erreichbar ist und tmux und Claude Code installiert sind. Ein langsamer oder toter Fremdhost bremst die Liste nicht (`remoteListWaitMs`, Status `unbekannt`).
+- Host bearbeiten: Ändern sich Adresse oder Port, verlangt der Server einen bestätigten Fingerabdruck (409 `fingerprintRequired`). Der Projektordner lässt sich nur ändern, solange der Host keine Sessions in der App hat. Der lokale Host ist ebenfalls bearbeitbar (Name, Projektordner, Claude-Pfad; Werte liegen in `settings` und gelten vor `PROJECTS_DIR`/`CLAUDE_BIN`, `localHost.ts`).
+
+## Host-Shell
+
+- WebSocket `/api/hosts/:id/shell` (`shell.ts`). Lokal startet `node-pty` die Login-Shell des App-Benutzers, bei Fremdhosts `ssh -tt`. Vorher muss die Person sich erneut bestätigt haben (5 Minuten, nur im Speicher je Sitzung); sonst Close-Code 4401. Höchstens 4 Shells gleichzeitig. Im Log stehen nur Öffnen und Schließen (Host, Benutzer, Adresse, Dauer, Bytes), keine Eingaben.
+
+## Sicherung und Host-Anzeige
+
+- `backup.ts`: `GET /api/config/export?host=ID` liefert eine JSON-Datei (`format: tmux-manager-config`, `version: 1`; nur Name, Ordner, Autostart, Resume je Session), `POST /api/config/import?host=ID` legt daraus Sessions an. Nichts wird überschrieben oder gestartet, Namen aus der Datenbank oder aus laufendem tmux werden übersprungen.
+- `host.ts`, `GET /api/host`: tmux und Claude Code (Version, Pfad), Linux-Benutzer, Login-Status von Claude (`execFile`, 10 s Zeitlimit; nur `loggedIn` und `loginExpiresAt`). Ergebnis 5 s zwischengespeichert, Abhängigkeiten über `HostDeps` austauschbar.
+
+## Frontend
+
+`main.tsx` (Anmeldestatus, wählt den Bildschirm), `router.ts` (Adressen nach dem `#`), `useSessions.tsx` und `useHosts.tsx` (gemeinsame Listen), `Shell.tsx` (Seitenleiste am Desktop, Tab-Leiste am Handy), `HostScreen.tsx` (Reiter eines Hosts), `TerminalView.tsx`, `Login.tsx`. Schriften (Manrope, JetBrains Mono) kommen über `@fontsource` aus dem Bundle, nicht von einem Drittanbieter. Unschärfe (`backdrop-filter`) nur auf großen Flächen, der Terminalbereich bleibt deckend. Status steht immer auch als Text.
+
+Begriffe in der Oberfläche: Was die App startet, heißt **Claude Code Session**, „Shell“ ist das Host-Terminal; tmux steht nur in den Host-Details und als Hinweis, wenn es fehlt.
+
+## Bekannte Einschränkungen
+
+- Ohne erreichbares tmux liefert `GET /api/sessions` 500, die Oberfläche zeigt dann dauerhaft „lade …“.
+- Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
+- Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.

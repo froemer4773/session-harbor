@@ -1,0 +1,5 @@
+# Zeilenenden: im Repository und in der Arbeitskopie immer LF (auch unter Windows).
+# Wichtig für die Shell-Skripte und die systemd-Datei, die auf dem Pi laufen.
+* text=auto eol=lf
+*.sh text eol=lf
+*.service text eol=lf

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env
+*.db
+*.db-*
+data/
+
+# Persönlich, nicht veröffentlichen
+CLAUDE.local.md
+design-referenz/

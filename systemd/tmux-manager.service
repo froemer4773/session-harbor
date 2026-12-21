@@ -1,0 +1,18 @@
+[Unit]
+Description=SessionHarbor Web-App
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=@APPDIR@
+Environment=NODE_ENV=production
+EnvironmentFile=-%h/.config/tmux-manager.env
+ExecStart=@NODE@ server/dist/index.js
+# Beim Stoppen/Neustarten nur den Node-Prozess beenden. Ein von der App gestarteter
+# tmux-Server samt Sessions soll weiterlaufen.
+KillMode=process
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

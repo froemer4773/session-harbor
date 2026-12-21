@@ -1,0 +1,142 @@
+import type { FastifyBaseLogger } from "fastify";
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { DEFAULT_CLAUDE_PATH, DEFAULT_PROJECTS_DIR, expandHome, type RunResult } from "./ssh.js";
+import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
+import { trustFolder } from "./trust.js";
+
+// Ein „Session-Ziel“ kapselt alles, was von dem Host abhängt, auf dem eine tmux-Session läuft: tmux-Zugriff,
+// Projektordner anlegen, Pfad von Claude und der Befehl für das Web-Terminal. Lokal (dieser Pi) wie bisher,
+// bei Fremdhosts alles per SSH.
+export interface AttachCommand {
+  file: string;
+  args: string[];
+}
+
+export interface SessionTarget {
+  tmux: TmuxDriver;
+  claudeBin(): Promise<string>;
+  /** Gibt es den Projektordner schon? (Ändert nichts.) */
+  folderExists(folder: string): Promise<boolean>;
+  /** Legt den Projektordner an und gibt seinen absoluten Pfad zurück. `trust`: nur lokal, siehe trust.ts. */
+  prepareFolder(folder: string, trust: boolean, log: FastifyBaseLogger): Promise<string>;
+  /** Befehl für das Web-Terminal (`tmux attach`). */
+  attach(name: string): Promise<AttachCommand>;
+}
+
+// Host 0 ist dieser Pi, alle anderen Zahlen sind hosts.id.
+export const LOCAL_HOST_NUM = 0;
+export type TargetResolver = (hostId: number) => SessionTarget | undefined;
+
+// Alles, was die Session-Logik von Fremdhosts braucht.
+export interface RemoteSupport {
+  resolve: TargetResolver;
+  /** Meldet, was auf dem Host fehlt (tmux, Claude Code, Erreichbarkeit); undefined = bereit. */
+  requirements(hostId: number): Promise<string | undefined>;
+  /** Wird aufgerufen, wenn ein Host geändert wurde: Zwischenspeicher der Anzeige leeren. */
+  onHostChanged(listener: (hostId: number) => void): void;
+}
+
+export interface LocalTargetConfig {
+  tmux: TmuxDriver;
+  projectsDir: string;
+  claudeBin: string;
+  claudeConfigFile: string;
+}
+
+export function localTarget(cfg: LocalTargetConfig): SessionTarget {
+  return {
+    tmux: cfg.tmux,
+    claudeBin: async () => cfg.claudeBin,
+    folderExists: async (folder) => existsSync(path.join(cfg.projectsDir, folder)),
+    async prepareFolder(folder, trust, log) {
+      const cwd = path.join(cfg.projectsDir, folder);
+      const fresh = !existsSync(cwd);
+      mkdirSync(cwd, { recursive: true });
+      if (trust && fresh) {
+        try {
+          trustFolder(cfg.claudeConfigFile, cwd);
+        } catch (err) {
+          // Nicht schlimm: Claude Code fragt dann beim Start selbst nach dem Vertrauen.
+          log.warn({ err, cwd }, "Ordner konnte nicht als vertraut eingetragen werden");
+        }
+      }
+      return cwd;
+    },
+    attach: async (name) => ({ file: "tmux", args: ["-u", "attach-session", "-t", `=${name}`] }),
+  };
+}
+
+// Setzt einen Wert in einfache Anführungszeichen für die Shell des Fremdhosts. Die Bausteine sind schon streng
+// geprüft (Namen, Ordner); das Anführen ist die zweite Absicherung, auch gegen zsh („=name“ würde dort expandiert).
+export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+const firstLine = (s: string) => s.split(/\r?\n/).find((l) => l.trim())?.trim().slice(0, 200) ?? "";
+
+// tmux auf dem Fremdhost, aufgerufen über einen Befehl, der per SSH ausgeführt wird (`exec`).
+export function sshTmuxDriver(exec: (command: string) => Promise<RunResult>): TmuxDriver {
+  const fail = (what: string, r: RunResult) => {
+    if (r.code === null) return new Error(`${what}: Zeitüberschreitung`);
+    return new Error(`${what}: ${firstLine(r.stderr) || `Exit-Code ${r.code}`}`);
+  };
+  return {
+    async listNames() {
+      const r = await exec("tmux list-sessions -F '#{session_name}'");
+      if (r.code === 0) return new Set(r.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
+      // Wie lokal: Exit-Code 1 heißt, es läuft kein tmux-Server, also gibt es keine Sessions.
+      if (r.code === 1) return new Set<string>();
+      throw fail("tmux auf dem Host", r);
+    },
+    async start(name, cwd, argv) {
+      const r = await exec(`tmux new-session -d -s ${shq(name)} -c ${shq(cwd)} ${argv.map(shq).join(" ")}`);
+      if (r.code === 0) return;
+      if (r.stderr.includes("duplicate session")) throw new TmuxDuplicateError(name);
+      throw fail("Session konnte nicht gestartet werden", r);
+    },
+    async kill(name) {
+      const r = await exec(`tmux kill-session -t ${shq(`=${name}`)}`);
+      if (r.code !== 0) throw fail("Session konnte nicht beendet werden", r);
+    },
+  };
+}
+
+// Ziel auf einem Fremdhost. `exec` führt einen Befehl per SSH aus, `attachArgs` liefert den ssh-Aufruf mit Terminal.
+export function remoteTarget(deps: {
+  exec: (command: string) => Promise<RunResult>;
+  attachArgs: (command: string) => Promise<AttachCommand>;
+  /** Projektordner und Claude-Pfad des Hosts („~/“ = Home des Hosts). Vorgaben, wenn nicht gesetzt. */
+  projectsDir?: string;
+  claudePath?: string;
+}): SessionTarget {
+  const projectsDir = deps.projectsDir ?? DEFAULT_PROJECTS_DIR;
+  const claudePath = deps.claudePath ?? DEFAULT_CLAUDE_PATH;
+  const folderPath = async (folder: string) => `${expandHome(projectsDir, await getHome())}/${folder}`;
+  let home: Promise<string> | undefined;
+  const getHome = () =>
+    (home ??= deps.exec('printf %s "$HOME"').then((r) => {
+      const h = r.stdout.trim();
+      if (r.code !== 0 || !/^\/[^\0\n]*$/.test(h)) throw new Error("Home-Ordner des Hosts nicht ermittelbar");
+      return h;
+    })).catch((err) => {
+      home = undefined;
+      throw err;
+    });
+
+  return {
+    tmux: sshTmuxDriver(deps.exec),
+    claudeBin: async () => expandHome(claudePath, await getHome()),
+    async folderExists(folder) {
+      const r = await deps.exec(`test -d ${shq(await folderPath(folder))}`);
+      if (r.code === 0) return true;
+      if (r.code === 1) return false;
+      throw new Error(`Ordner konnte nicht geprüft werden: ${firstLine(r.stderr) || `Exit-Code ${r.code}`}`);
+    },
+    async prepareFolder(folder) {
+      const cwd = await folderPath(folder);
+      const r = await deps.exec(`mkdir -p -- ${shq(cwd)}`);
+      if (r.code !== 0) throw new Error(`Projektordner konnte nicht angelegt werden: ${firstLine(r.stderr)}`);
+      return cwd;
+    },
+    attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)}`),
+  };
+}

@@ -1,0 +1,312 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import fastifyCookie from "@fastify/cookie";
+import type { DatabaseSync } from "node:sqlite";
+import { DUMMY_HASH, hashPassword, verifyPassword } from "./password.js";
+import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE } from "./users.js";
+import { registerPasskeys } from "./passkeys.js";
+import { getLoginMode } from "./loginMode.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    // Ob die Sitzung dieser Anfrage (Cookie) noch gültig ist: für offene Terminals, die nach Abmelden, Passwortwechsel
+    // oder `login-mode passkey` nicht weiterlaufen dürfen.
+    sessionValid(req: FastifyRequest): boolean;
+  }
+  interface FastifyRequest {
+    user?: { id: number; username: string };
+    // Wahr, wenn die Person sich in den letzten REAUTH_MS erneut bestätigt hat (Passwort bzw. im Modus „passkey“
+    // per Passkey; für die Host-Shell und das Verwalten von Passkeys).
+    reauthed?: boolean;
+  }
+}
+
+const COOKIE = "sid";
+const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_FAILURES = 5;
+const WINDOW_MS = 15 * 60 * 1000;
+export const REAUTH_MS = 5 * 60 * 1000;
+
+// Ohne Anmeldung erreichbar. Alles andere unter /api/ verlangt eine Sitzung.
+const PUBLIC_PATHS = new Set([
+  "/api/health",
+  "/api/auth/login",
+  "/api/auth/config",
+  "/api/auth/passkey/login/options",
+  "/api/auth/passkey/login/verify",
+]);
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+// Origin muss zum Host passen (oder zu ALLOWED_ORIGIN, falls gesetzt).
+function originOk(req: FastifyRequest): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  const allowed = process.env.ALLOWED_ORIGIN;
+  if (allowed) return origin === allowed;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+export async function registerAuth(app: FastifyInstance, db: DatabaseSync): Promise<void> {
+  await app.register(fastifyCookie);
+
+  const failures = new Map<string, { count: number; resetAt: number }>();
+  // Erneute Passwort-Bestätigung je Sitzung (nur im Speicher, ein Neustart der App verlangt sie neu).
+  const reauth = new Map<string, number>();
+
+  app.decorate("sessionValid", (req: FastifyRequest): boolean => {
+    const token = req.cookies?.[COOKIE];
+    if (!token) return false;
+    return !!db.prepare("SELECT 1 AS ok FROM sessions WHERE token_hash = ? AND expires_at > ?").get(sha256(token), Date.now());
+  });
+
+  // Sperre nach zu vielen Fehlversuchen (gilt für Passwort und Passkey).
+  const lockout = {
+    isLocked(key: string): boolean {
+      const f = failures.get(key);
+      return !!f && f.resetAt > Date.now() && f.count >= MAX_FAILURES;
+    },
+    recordFailure(key: string): void {
+      const now = Date.now();
+      const f = failures.get(key);
+      const cur = f && f.resetAt > now ? f : { count: 0, resetAt: now + WINDOW_MS };
+      cur.count += 1;
+      failures.set(key, cur);
+    },
+    clear(key: string): void {
+      failures.delete(key);
+    },
+  };
+
+  // Merkt die erneute Bestätigung der Sitzung für REAUTH_MS.
+  function markReauthed(req: FastifyRequest): void {
+    const now = Date.now();
+    for (const [k, until] of reauth) if (until <= now) reauth.delete(k);
+    reauth.set(sha256(req.cookies[COOKIE]!), now + REAUTH_MS);
+  }
+
+  const passkeyOnly = () => getLoginMode(db) === "passkey";
+
+  // Legt eine Login-Sitzung an und setzt das Cookie.
+  function startSession(reply: FastifyReply, userId: number): void {
+    const now = Date.now();
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+    const token = randomBytes(32).toString("base64url");
+    db.prepare(
+      "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    ).run(sha256(token), userId, now, now + SESSION_MS);
+    reply.setCookie(COOKIE, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: SESSION_MS / 1000,
+    });
+  }
+
+  app.addHook("onRequest", async (req, reply) => {
+    // Der Router entschlüsselt Prozentzeichen („/%61pi/…“ trifft „/api/…“), also muss die Prüfung auf dem
+    // entschlüsselten Pfad und zusätzlich auf der gefundenen Route beruhen, nicht auf dem rohen Text.
+    let url = req.url.split("?")[0]!;
+    try {
+      url = decodeURIComponent(url);
+    } catch {
+      return reply.code(400).send({ error: "bad request" });
+    }
+    if (!url.startsWith("/api/") && !(req.routeOptions?.url ?? "").startsWith("/api/")) return;
+
+    // Zustandsändernde Anfragen und WebSocket-Aufbau: Origin prüfen.
+    const isUpgrade = req.headers.upgrade?.toLowerCase() === "websocket";
+    if ((req.method !== "GET" && req.method !== "HEAD") || isUpgrade) {
+      if (!originOk(req)) return reply.code(403).send({ error: "origin" });
+    }
+
+    if (PUBLIC_PATHS.has(url)) return;
+
+    const token = req.cookies[COOKIE];
+    if (token) {
+      const row = db
+        .prepare(
+          `SELECT u.id AS id, u.username AS username FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.token_hash = ? AND s.expires_at > ?`,
+        )
+        .get(sha256(token), Date.now()) as { id: number; username: string } | undefined;
+      if (row) {
+        req.user = row;
+        req.reauthed = (reauth.get(sha256(token)) ?? 0) > Date.now();
+        return;
+      }
+    }
+    return reply.code(401).send({ error: "unauthorized" });
+  });
+
+  app.post(
+    "/api/auth/login",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["username", "password"],
+          additionalProperties: false,
+          properties: {
+            username: { type: "string", minLength: 1, maxLength: 64 },
+            password: { type: "string", minLength: 1, maxLength: 256 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      // Im Modus „passkey“ gibt es diesen Weg nicht (kein Brute-Force-Ziel).
+      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      const { username, password } = req.body as { username: string; password: string };
+      const key = `${req.ip}|${username.toLowerCase()}`;
+      if (lockout.isLocked(key)) {
+        return reply.code(429).send({ error: "zu viele Versuche" });
+      }
+
+      const user = db
+        .prepare("SELECT id, username, password_hash FROM users WHERE username = ?")
+        .get(username) as { id: number; username: string; password_hash: string } | undefined;
+      const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+
+      if (!user || !ok) {
+        lockout.recordFailure(key);
+        return reply.code(401).send({ error: "Benutzername oder Passwort falsch" });
+      }
+
+      lockout.clear(key);
+      startSession(reply, user.id);
+      return { username: user.username };
+    },
+  );
+
+  app.post("/api/auth/logout", async (req, reply) => {
+    const token = req.cookies[COOKIE];
+    if (token) {
+      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+      reauth.delete(sha256(token));
+    }
+    reply.clearCookie(COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  // Passwort ändern: verlangt das aktuelle Passwort, gleiche Sperre wie bei der Anmeldung.
+  // Alle anderen Sitzungen dieses Benutzers werden beendet, die aktuelle bleibt.
+  app.post(
+    "/api/auth/password",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["current", "next"],
+          additionalProperties: false,
+          properties: {
+            current: { type: "string", minLength: 1, maxLength: 256 },
+            next: { type: "string", minLength: MIN_PASSWORD_LENGTH, maxLength: 256 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      const { current, next } = req.body as { current: string; next: string };
+      const user = req.user!;
+      const key = `${req.ip}|${user.username.toLowerCase()}`;
+      if (lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+
+      const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
+        | { password_hash: string }
+        | undefined;
+      if (!row || !(await verifyPassword(current, row.password_hash))) {
+        lockout.recordFailure(key);
+        return reply.code(401).send({ error: "Das aktuelle Passwort ist falsch." });
+      }
+      if (next === current) {
+        return reply.code(400).send({ error: "Das neue Passwort muss sich vom aktuellen unterscheiden." });
+      }
+
+      lockout.clear(key);
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(next), user.id);
+      db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").run(
+        user.id,
+        sha256(req.cookies[COOKIE]!),
+      );
+      return { ok: true };
+    },
+  );
+
+  // Passwort erneut bestätigen, bevor eine Host-Shell geöffnet werden darf. Gleiche Sperre wie bei der Anmeldung.
+  app.post(
+    "/api/auth/reauth",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["password"],
+          additionalProperties: false,
+          properties: { password: { type: "string", minLength: 1, maxLength: 256 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      const { password } = req.body as { password: string };
+      const user = req.user!;
+      const key = `${req.ip}|${user.username.toLowerCase()}`;
+      if (lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+      const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
+        | { password_hash: string }
+        | undefined;
+      if (!row || !(await verifyPassword(password, row.password_hash))) {
+        lockout.recordFailure(key);
+        return reply.code(401).send({ error: "Das Passwort ist falsch." });
+      }
+      lockout.clear(key);
+      markReauthed(req);
+      return { ok: true, validSeconds: REAUTH_MS / 1000 };
+    },
+  );
+
+  // Ohne Anmeldung: sagt der Anmeldeseite, ob es ein Passwortfeld gibt. Kein Geheimnis, nur der Modus.
+  app.get("/api/auth/config", async () => ({ passwordLogin: !passkeyOnly() }));
+
+  app.get("/api/auth/me", async (req) => ({ username: req.user!.username }));
+
+  // Anmeldenamen ändern (nur der eigene). Verlangt eine Bestätigung in den letzten 5 Minuten, in beiden Modi.
+  // Passkeys und Passwort hängen an der Benutzer-ID und bleiben gültig, Sitzungen ebenfalls.
+  app.patch(
+    "/api/auth/me",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["username"],
+          additionalProperties: false,
+          properties: { username: { type: "string", minLength: 1, maxLength: 64 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
+      const username = (req.body as { username: string }).username.trim();
+      if (!USERNAME_RE.test(username)) return reply.code(400).send({ error: USERNAME_RULE });
+      const user = req.user!;
+      try {
+        // Die Spalte ist NOCASE-eindeutig; ein Wechsel nur der Schreibweise (alice → Alice) betrifft nur die eigene Zeile.
+        db.prepare("UPDATE users SET username = ? WHERE id = ?").run(username, user.id);
+      } catch (err) {
+        if (String((err as Error).message).includes("UNIQUE")) return reply.code(409).send({ error: "Dieser Name ist schon vergeben." });
+        throw err;
+      }
+      req.log.info({ userId: user.id, from: user.username, to: username }, "Anmeldename geändert");
+      return { username };
+    },
+  );
+
+  await registerPasskeys(app, db, { startSession, lockout, markReauthed, passkeyOnly });
+}

@@ -1,0 +1,13 @@
+{
+  "name": "session-harbor",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "workspaces": ["server", "web"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w server",
+    "check": "npm run check -w server && npm run check -w web",
+    "test": "npm run test -w server",
+    "start": "node server/dist/index.js"
+  }
+}

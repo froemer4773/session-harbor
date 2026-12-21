@@ -1,0 +1,292 @@
+# SessionHarbor
+
+**Deine Claude-Code-Sessions im Browser: vom Handy oder von jedem Rechner, unabhängig vom eigenen Arbeitsgerät.**
+
+SessionHarbor ist eine kleine Web-App, die auf einem Linux-Rechner läuft (z. B. einem Raspberry Pi oder einem Server). Sie startet und verwaltet dort **Claude Code Sessions** (`claude --remote-control NAME`, laufen in tmux, also auch weiter, wenn der Browser zu ist) und bietet ein Web-Terminal dafür, am Desktop und am Handy. Dazu kommen eine Shell auf dem Host und weitere Linux-Hosts per SSH.
+
+*English in short: a self-hosted web app that creates, supervises and opens Claude Code sessions (running in tmux) from any browser, desktop or phone, on your own Linux machine. The interface and documentation are currently German only.*
+
+> **Kein Produkt von Anthropic.** SessionHarbor ist ein unabhängiges Projekt und steht in keiner Verbindung zu Anthropic. „Claude“ und „Claude Code“ sind Marken von Anthropic. Du brauchst eine eigene, gültige Claude-Code-Nutzung.
+
+> **Sicherheit zuerst.** Die App gibt über den Browser Zugriff auf eine Shell und auf Claude Code auf deinen Rechnern. Betreibe sie nur hinter HTTPS, schalte nach der Einrichtung auf „nur Passkey“ um und lies [SECURITY.md](SECURITY.md).
+
+## Wofür das gut ist
+
+- Du arbeitest viel mit Claude Code und willst an laufenden Sessions von überall weiterarbeiten, ohne dass dein Laptop an sein muss.
+- Sessions starten nach einem Neustart des Rechners von selbst wieder (Autostart, `--continue`).
+- Mehrere Rechner an einer Stelle: Der Rechner, auf dem die App läuft, und weitere Linux-Hosts per SSH.
+- Eine Shell auf dem Host für Updates und Installationen, ohne zusätzliche Fernwartungssoftware.
+
+## Lizenz
+
+[PolyForm Shield 1.0.0](LICENSE). Du darfst die Software für jeden Zweck nutzen, ändern und weitergeben (privat, im Unternehmen, intern), **außer** um damit ein Produkt oder einen Dienst anzubieten, der mit SessionHarbor konkurriert. Das ist **keine** Open-Source-Lizenz im Sinne der OSI, sondern eine „source-available“-Lizenz; der Quelltext ist offen, das Verkaufen als eigenes Produkt nicht. Maßgeblich ist der Lizenztext in [LICENSE](LICENSE). Das ist keine Rechtsberatung. Drittanbieter-Lizenzen: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Beiträge: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Ausgesperrt (neues Handy, Passkeys weg, Passwort vergessen)?** Das steht im Abschnitt [Anmeldung: Passwort und Passkey ein- und ausschalten, Notfall](#anmeldung-passwort-und-passkey-ein--und-ausschalten-notfall). Kurzfassung: auf dem Server `npm run login-mode -w server -- password`.
+
+Aufbau und Entscheidungen stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+
+## Stand
+
+Erprobt auf Raspberry Pi OS (Debian 12, aarch64) mit Node 22, tmux 3.x und Claude Code. Andere Linux-Systeme mit systemd sollten funktionieren, sind aber nicht getestet. Die Installationsanleitung unten ist noch nicht auf vielen frischen Systemen durchgespielt, Rückmeldungen sind willkommen.
+
+Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldename änderbar), Claude Code Sessions anlegen, starten, stoppen, neustarten und löschen, Autostart, Web-Terminal mit Tastenleiste fürs Handy, Host-Shell, weitere Hosts per SSH (mit Claude Code Sessions und Shell), Einstellungen je Host, Sicherung je Host (Export/Import), responsive Oberfläche.
+
+## Bedienung
+
+**Begriffe:** Was die App startet, heißt **Claude Code Session**. „Shell“ ist das normale Terminal auf einem Host. tmux erscheint nur in den Host-Details und als Hinweis „tmux fehlt“.
+
+**Desktop (ab 900 px Breite):** links die feste Seitenleiste, rechts der Inhalt. Die Seitenleiste hat immer dieselben Bereiche:
+
+- **Dashboard** (auch Klick auf Icon und Titel): die Hostliste mit „+ Host hinzufügen“.
+- **Hosts:** alle Hosts zum Anspringen (der Raspberry Pi, auf dem die App läuft, und weitere).
+- **Claude Code:** alle Sessions mit Status, nach Host gruppiert, mit Direktsprung ins Terminal.
+- **Einstellungen:** Einstellungen der App (noch leer).
+- Ganz unten das **Profil** mit dem Anmeldenamen (Passwort, Passkeys, Anmeldename, Abmelden).
+
+**Host-Seite:** Oben Name und Status des Hosts, darunter die Reiter. Es gibt **Shell**, **Details** und **Sicherung**. **Claude Code Sessions** steht vorn und erscheint nur dort, wo es nutzbar ist: auf dem Raspberry Pi immer, auf Fremdhosts erst, wenn tmux und Claude Code dort installiert sind.
+
+- **Claude Code Sessions:** Liste mit Suche und Status (läuft, beendet). Pro Session führt „Öffnen“ (laufend) oder „Starten“ (beendet) weiter, hinter „⋯“ liegen Neustarten, Stoppen und Löschen. Am Desktop steht das Formular „Neue Claude Code Session“ daneben, am Handy hinter „+ Neu“. Im Terminal einer Session stehen oben „Neustart“ und „Stopp“.
+- **Shell:** normales Terminal auf dem Host, siehe unten.
+- **Details:** bei jedem Host gleich aufgebaut: „Details“ (Prüfung: tmux, Claude Code, Claude-Login, Benutzer, Projektordner, „Neu prüfen“), „Einstellungen“ (Name, Verbindung, Projektordner, Claude-Pfad, „Bearbeiten“) und bei Fremdhosts „Host entfernen“.
+- **Sicherung:** Export und Import der Sessions dieses Hosts.
+
+**Handy (unter 900 px):** getrennte Bildschirme mit Tab-Leiste unten: **Dashboard**, **Claude Code** (zuletzt geöffnete Session), **Einstellungen** und **Profil**. Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal: oben Zurück-Pfeil, Session-Auswahl und Status, unten die Tastenleiste mit Strg (gilt für das nächste Zeichen), Esc, Tab, Pfeilen und Enter.
+
+Jeder Bildschirm hat eine eigene Adresse nach dem `#` (`#/hosts`, `#/hosts/ID/sessions|shell|details|sicherung`, `#/terminal/ID`, `#/profil`, `#/einstellungen`; der Raspberry Pi hat die ID `pi`). Die Zurück-Taste von Android und das Neuladen bleiben dadurch im selben Bildschirm.
+
+## Voraussetzungen auf dem Pi
+
+- Linux mit systemd. Benutzerdienste müssen auch ohne Anmeldung laufen: `sudo loginctl enable-linger $USER` (einmalig).
+- Node.js ab Version 22.12 (die gewünschte Version steht in `.nvmrc`, am einfachsten mit nvm), `git` und `tmux`.
+- `build-essential` und `python3`, weil `node-pty` beim `npm ci` gebaut wird.
+- Claude Code installiert und angemeldet (`claude auth login`), Standardpfad `~/.local/bin/claude`.
+
+## Erstinstallation (auf dem Pi)
+
+```bash
+git clone https://github.com/froemer4773/session-harbor ~/session-harbor
+cd ~/session-harbor
+nvm install                          # Node-Version aus .nvmrc (22), danach: nvm use
+./scripts/install.sh                 # legt den systemd-Benutzerdienst an und aktiviert ihn
+```
+
+Vor dem ersten Start die Konfiguration anlegen (siehe unten). Läuft ein Reverse Proxy auf einem anderen Gerät, braucht die Datei mindestens `HOST=` mit der LAN-Adresse des Pi:
+
+```bash
+echo "HOST=192.168.1.50" >> ~/.config/tmux-manager.env   # eigene Adresse des Pi eintragen
+./scripts/deploy.sh                                   # pull, npm ci, Build, Dienst starten, Health-Check
+npm run create-admin -w server -- NAME                # Admin anlegen, Passwort wird verdeckt abgefragt (mind. 12 Zeichen)
+```
+
+`create-admin` braucht ein interaktives Terminal. Mit demselben Befehl setzen Sie später das Passwort zurück, dabei werden alle Login-Sitzungen beendet. Zu Passwort und Passkey siehe den Abschnitt „Anmeldung“ unten (nach der Einrichtung der Passkeys lässt sich die Passwort-Anmeldung abschalten).
+
+Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und HTTPS übernimmt ein Reverse Proxy (siehe unten). Der Dienst lässt sich mit `systemctl --user status|restart|stop tmux-manager` bedienen.
+
+## Aktualisieren
+
+Ausgeliefert wird nur, was nach GitHub gepusht ist: Der Pi holt per `git pull`.
+
+**Von Windows aus**, im Repo-Ordner (Terminal auf dem Notebook, nicht auf dem Pi):
+
+```powershell
+$env:TMUX_PI_HOST = "pi@HOST"        # Benutzer und Name oder Adresse des Pi
+.\scripts\deploy.ps1 -Dir session-harbor
+```
+
+Das Skript verbindet sich per SSH und ruft auf dem Pi `scripts/deploy.sh` auf. Ohne SSH-Schlüssel fragt es jedes Mal nach dem Passwort. Einmalig einen Schlüssel einrichten:
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh pi@HOST "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+Hat der Schlüssel eine Passphrase („Enter passphrase for key …“), fragt ssh bei jedem Deploy danach, solange unter Windows kein `ssh-agent` läuft (der Dienst ist standardmäßig deaktiviert). Einmalig einrichten:
+
+```powershell
+# PowerShell als Administrator
+Set-Service ssh-agent -StartupType Manual
+Start-Service ssh-agent
+# normale PowerShell, Passphrase einmal eingeben (gilt bis zum Neustart oder Stoppen des Dienstes)
+ssh-add $env:USERPROFILE\.ssh\id_ed25519
+```
+
+Den Host muss man nicht jedes Mal mit `-PiHost` angeben: `[Environment]::SetEnvironmentVariable("TMUX_PI_HOST", "pi@HOST", "User")` setzt ihn dauerhaft. Das gilt aber erst, wenn das Terminalprogramm (z. B. Windows Terminal) komplett geschlossen und neu gestartet wurde; ein neuer Tab erbt den alten Stand. Im offenen Fenster hilft `$env:TMUX_PI_HOST = "pi@HOST"`.
+
+Danach läuft `deploy.ps1` ohne Abfrage. „pi@HOST's password:“ statt der Passphrase heißt dagegen, dass der öffentliche Schlüssel noch nicht auf dem Pi in `~/.ssh/authorized_keys` steht (siehe oben).
+
+**Auf dem Pi selbst** genügt `./scripts/deploy.sh` im Repo-Ordner. Das Skript holt den Stand, nutzt dieselbe Node-Version wie der Dienst (`.nvmrc`, mindestens 22), aktualisiert die Dienstdatei, installiert mit `npm ci`, baut neu, startet den Dienst neu und prüft `/api/health`. Am Ende steht „OK: App läuft.“. Laufende tmux-Sessions bleiben beim Neustart bestehen.
+
+Nach einem Update die Seite im Browser mit `Strg+F5` neu laden, am Handy den Tab schließen und neu öffnen, sonst kann noch die alte Version im Cache liegen.
+
+## Konfiguration
+
+Aus Gründen der Abwärtskompatibilität heißen technische Bezeichnungen weiterhin `tmux-manager` (Dienst `tmux-manager`, Datei `~/.config/tmux-manager.env`, Datenbank `data/tmux-manager.db`, Sicherungsformat `tmux-manager-config`). Das ist gewollt und kein Fehler.
+
+Optionale Datei `~/.config/tmux-manager.env` (eine Variable pro Zeile, nach Änderungen `systemctl --user restart tmux-manager`):
+
+| Variable | Bedeutung | Standard |
+| --- | --- | --- |
+| `HOST` | Adresse, auf der die App lauscht. Läuft der Proxy auf einem anderen Gerät, die LAN-Adresse des Pi eintragen | `127.0.0.1` |
+| `PORT` | Port der App | `3100` |
+| `ALLOWED_ORIGIN` | Fester Origin für Anfragen, z. B. `https://tmux.example.com`. Ohne Angabe wird der Origin gegen den Host-Header geprüft | nicht gesetzt |
+| `DATA_DIR` | Ordner der SQLite-Datenbank | `data/` im Repo-Ordner |
+| `PROJECTS_DIR` | Basisordner der Projekte dieses Pi (Vorgabe; in der App unter Details → Einstellungen änderbar, das gilt dann vor der Datei) | `~/tmux_projects` |
+| `CLAUDE_BIN` | Pfad zu Claude Code auf diesem Pi (Vorgabe, ebenfalls in der App änderbar) | `~/.local/bin/claude` |
+| `CLAUDE_CONFIG_DIR` | Ordner mit der `.claude.json` von Claude Code | `~` |
+
+## Reverse Proxy (Nginx Proxy Manager)
+
+Proxy Host mit diesen Werten, jeweils in den getrennten Feldern (Scheme, Host und Port nicht als URL in ein Feld schreiben, sonst antwortet der Proxy mit einem 500):
+
+- Scheme `http`, Forward Hostname/IP = Adresse des Pi (ohne `http://`), Forward Port `3100`.
+- **Websockets Support** einschalten, das Terminal braucht es.
+- SSL-Zertifikat für die Domain, „Force SSL“.
+
+Der Pi sollte im Router eine feste Adresse bekommen, sonst zeigt der Proxy-Eintrag nach einem Wechsel ins Leere. Der Port der App ist im Heimnetz offen und nur durch die Anmeldung geschützt, aus dem Internet ist nur der Proxy erreichbar.
+
+Passkeys sind an die Domain gebunden, unter der sie angelegt wurden. Nach einem Domainwechsel müssen sie neu angelegt werden (bei „nur Passkey“ vorher mit `login-mode password` das Passwort wieder zulassen, siehe „Anmeldung“). Über die IP-Adresse funktionieren Passkeys nicht.
+
+## Anmeldung: Passwort und Passkey ein- und ausschalten, Notfall
+
+**Das Wichtigste vorweg:** Alles, was die Anmeldung betrifft, stellt man **auf dem Pi per SSH** ein, nie in der App. Das ist Absicht: Wer die App erreicht, kann sich so nicht selbst die Hintertür öffnen. Der Befehl heißt `login-mode`, das Passwort setzt `create-admin` zurück.
+
+### Die zwei Anmeldearten
+
+| Art | Anmeldung | Passwort-Schnittstellen der App |
+|---|---|---|
+| `password` (Voreinstellung nach dem Einrichten) | Passwort **und** Passkey | an |
+| `passkey` | nur Passkey | aus (Antwort 404: Anmeldung, „Passwort ändern“, Passwort-Bestätigung) |
+
+Im Modus `passkey` gibt es von außen nichts mehr, was man mit Passwörtern durchprobieren könnte. Das Passwort bleibt aber in der Datenbank gespeichert, damit man jederzeit zurückschalten kann.
+
+### Befehle (auf dem Pi, im Ordner der App)
+
+```bash
+cd ~/session-harbor                                 # Ordner der App; Node >= 22: source ~/.nvm/nvm.sh && nvm use 22
+npm run login-mode -w server -- status            # zeigt die aktuelle Art und die Zahl der Passkeys
+npm run login-mode -w server -- passkey           # nur noch Passkey (alle Sitzungen enden, neu anmelden)
+npm run login-mode -w server -- password          # Passwort und Passkey wieder erlauben (Fallback)
+npm run create-admin -w server -- NAME            # Passwort neu setzen (mind. 12 Zeichen), beendet alle Sitzungen
+```
+
+- Das Argument steht **direkt** nach `--`, genau eines: `status`, `passkey` oder `password`. Es wirkt **sofort**, ein Neustart des Dienstes ist nicht nötig.
+- `passkey` wird verweigert, solange **kein** Passkey registriert ist (sonst sperrt man sich aus). Es beendet alle Sitzungen, auch die per Passwort angemeldeten.
+- `password` ändert kein Passwort und löscht keine Passkeys, es lässt nur die Passwort-Anmeldung wieder zu.
+- Den **Anmeldenamen** kannst du in der App unter Profil ändern. `create-admin NAME` und der Name beim Anmelden müssen dann der **aktuelle** Name sein: `login-mode status` zeigt ihn. Ein anderer Name wird von `create-admin` verweigert, sobald es schon einen Benutzer gibt.
+- `create-admin NAME` setzt das **Passwort** neu (oder legt den Benutzer an) und braucht ein interaktives Terminal. Es ändert nichts an der Anmeldeart. Im Modus `passkey` hilft ein neues Passwort erst, nachdem man mit `login-mode password` die Passwort-Anmeldung wieder erlaubt hat.
+
+### Notfälle: was tun, wenn …
+
+| Lage | Lösung |
+|---|---|
+| **Neues Handy oder Rechner, ein alter Passkey geht noch** | Mit dem alten Gerät anmelden → Profil → „Passkey hinzufügen“ (die App fragt vorher per Passkey nach) → auf dem neuen Gerät anmelden. Den alten Passkey danach im Profil entfernen. Es bleibt immer mindestens ein Passkey. |
+| **Alle Passkeys unbrauchbar** (Gerät verloren, getauscht, Domain gewechselt) | 1. Auf dem Pi: `npm run login-mode -w server -- password`. 2. In der App mit Benutzername und Passwort anmelden. 3. Im Profil die alten Passkeys entfernen und auf dem neuen Gerät einen neuen anlegen. 4. Auf dem Pi: `npm run login-mode -w server -- passkey`. |
+| **Passkeys unbrauchbar und Passwort vergessen** | Auf dem Pi: `npm run login-mode -w server -- password`, dann `npm run create-admin -w server -- NAME` (neues Passwort), dann wie in der Zeile davor ab Schritt 2. |
+| **Nur das Passwort vergessen** (Passkey geht) | Nichts nötig, mit Passkey anmelden. Ein neues Passwort setzt `create-admin`. |
+| **Nicht sicher, wie es gerade steht** | `npm run login-mode -w server -- status` |
+| **Kein SSH-Zugang zum Pi** | Es gibt von der App aus keinen Weg, das ist die Sicherheit. Erst wieder auf den Pi kommen (Tastatur und Bildschirm, anderer SSH-Schlüssel), dann die Zeilen oben. |
+
+Wichtig bei einem **Domainwechsel** (z. B. neuer Proxy-Eintrag): Passkeys sind an die Domain gebunden, die alten gelten nicht mehr. Vor dem Wechsel auf `password` zurückschalten, danach neue Passkeys anlegen und wieder auf `passkey` stellen.
+
+Empfehlung: immer **mindestens zwei Passkeys** auf zwei Geräten haben (z. B. Handy und Rechner), dann braucht man den Notfall fast nie.
+
+### Ablauf der Anmeldung im Alltag
+
+- **Passkey anlegen:** angemeldet im Profil → „Passkeys“ → „Passkey hinzufügen“ (Fingerabdruck, Gesicht oder Geräte-PIN). Höchstens 20, einzeln entfernbar. Im Modus `passkey` verlangt die App dazu eine erneute Passkey-Bestätigung, und der letzte Passkey lässt sich nicht entfernen.
+- **Host-Shell:** Vor dem Öffnen wird die Person erneut bestätigt (Passwort im Modus `password`, Passkey im Modus `passkey`). Die Bestätigung gilt 5 Minuten.
+- **Sperre:** Nach 5 Fehlversuchen von derselben Adresse gibt es 15 Minuten Pause. Eine Anmeldung gilt 14 Tage.
+- **Technisch:** Die Anmeldeart steht in der Datenbank (`data/tmux-manager.db`, Tabelle `settings`, Schlüssel `login_mode`) und wird bei jeder Anfrage gelesen. Die Quelltexte sind `server/src/loginMode.ts` und `server/src/tools/login-mode.ts`, Einzelheiten in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+
+## Claude Code Sessions
+
+- Name und Ordner: Buchstaben, Ziffern, `_` und `-`, bis 40 Zeichen, nicht mit `-` beginnend. Der Ordner liegt im Projektordner des Hosts (beim Raspberry Pi standardmäßig `~/tmux_projects`) und wird bei Bedarf angelegt.
+- Gestartet wird `claude --remote-control NAME` im Projektordner. `--continue` kommt ab dem zweiten Start dazu, wenn „Nach Reboot fortsetzen“ gewählt ist.
+- **Vorhandenes Projekt übernehmen** (Häkchen im Formular): Der Ordner muss schon existieren, sonst passiert nichts (409). Die App legt ihn nie neu an und ändert seinen Inhalt nicht. Schon der erste Start nutzt `--continue`, Claude setzt also die letzte Unterhaltung in diesem Ordner fort. Wer ein Projekt mit Claude-Verlauf verschiebt, muss Ordner, Verlaufsordner (`~/.claude/projects/…`) und den Schlüssel in `~/.claude.json` gemeinsam umziehen.
+- Legt die App auf dem Raspberry Pi einen Ordner selbst neu an, trägt sie ihn in `~/.claude.json` als vertraut ein, sonst fragt Claude Code beim ersten Start nach. Bestehende Ordner werden nie automatisch als vertraut markiert, auf Fremdhosts trägt die App gar nichts ein.
+- Beim Start der App werden alle Sessions mit Autostart angelegt, die nicht laufen: erst auf dem Raspberry Pi, dann auf jedem Fremdhost. Ein nicht erreichbarer Host wird im Log gemeldet und übersprungen.
+- Der Name ist je Host eindeutig. Heißt er wie eine bereits laufende tmux-Session, die nicht aus der App stammt, wird das abgelehnt (409). Fremde tmux-Sessions werden nie verwaltet, gestoppt oder gelöscht.
+- „Löschen“ beendet die Session und entfernt den Eintrag. Der Projektordner bleibt erhalten.
+- Das Schließen des Terminals im Browser beendet nur die Verbindung, die Session läuft weiter. Höchstens 8 Terminals gleichzeitig.
+
+## Hosts
+
+Die App kennt den **Raspberry Pi** (dort läuft sie) und beliebig viele weitere **Linux-Hosts per SSH**. Die App selbst ist von den Sessions losgelöst: Jeder Host hat dieselben Reiter und dieselben Einstellungen.
+
+**Host hinzufügen** (Dashboard → „+ Host hinzufügen“):
+
+1. Name, Adresse (IP oder DNS-Name), Port und SSH-Benutzer eintragen, „Fingerabdruck abrufen“.
+2. Den angezeigten Fingerabdruck auf dem Host vergleichen: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Nur bei Übereinstimmung bestätigen. Die App merkt sich diesen Host-Schlüssel und bricht ab, falls er sich ändert.
+3. Den **öffentlichen Schlüssel der App** (wird angezeigt, mit „Schlüssel kopieren“) auf dem Host in `~/.ssh/authorized_keys` des SSH-Benutzers eintragen (Ordner `.ssh` mit Rechten 700, Datei mit 600).
+4. In den Details auf „Neu prüfen“: Erreichbarkeit, tmux, Claude Code, Benutzer. Der Schlüssel der App liegt in `data/ssh/id_ed25519` (ohne Passphrase, nur für die App, nicht im Repository und nicht in der Sicherung).
+
+**Was ein Fremdhost kann:**
+
+- **Shell:** immer, sobald er erreichbar ist, auch ohne tmux. Dort lässt sich tmux nachinstallieren.
+- **Claude Code Sessions:** nur, wenn auf dem Host tmux **und** Claude Code installiert sind (Claude standardmäßig unter `~/.local/bin/claude`). Sonst sagt der Reiter „tmux fehlt“ bzw. „Claude Code fehlt“. Beim ersten Start in einem neuen Ordner fragt Claude im Terminal selbst nach dem Vertrauen, das einmal bestätigen.
+- Läuft ein Host nicht, bremst er die Liste nicht: Seine Sessions stehen auf „unbekannt“, Aktionen darauf melden einen Fehler, der Eintrag bleibt.
+- **Host entfernen** löscht nur den Eintrag und die Session-Einträge in der App. Auf dem Host laufende tmux-Sessions bleiben, und den App-Schlüssel in `authorized_keys` sollte man dort selbst löschen.
+
+**Einstellungen eines Hosts** (Details → „Einstellungen“ → „Bearbeiten“):
+
+- Änderbar sind Name, Projektordner und Claude-Pfad, bei Fremdhosts zusätzlich Adresse, Port und SSH-Benutzer. Pfade sind absolut oder beginnen mit `~/`.
+- Ändern sich Adresse oder Port, ruft die App den Fingerabdruck neu ab, und er muss wie beim Anlegen verglichen und bestätigt werden.
+- Der **Projektordner** lässt sich nur ändern, solange der Host keine Claude Code Sessions in der App hat: Ihre Ordner werden relativ dazu aufgelöst, ein neuer Ordner würde beim nächsten Start leer angelegt. Der **SSH-Benutzer** lässt sich mit Sessions nur ändern, wenn der Projektordner absolut ist (`~/` zeigt sonst auf ein anderes Home).
+- Beim **Raspberry Pi** gelten die Einträge aus der App vor `PROJECTS_DIR` und `CLAUDE_BIN` der Konfigurationsdatei. Trägt man den bisherigen Wert wieder ein, gilt wieder die Datei. Eine Änderung wirkt sofort, ohne Neustart.
+
+**Shell** : Reiter „Shell“ eines Hosts öffnet die Login-Shell, auf dem Raspberry Pi die des App-Benutzers, bei Fremdhosts `ssh -tt` mit dem Schlüssel der App. Das ist mächtig (Updates, Installationen), deshalb verlangt die App vorher eine erneute Bestätigung (Passwort oder Passkey, gilt 5 Minuten). Höchstens 4 Shells gleichzeitig. Im Log stehen nur Öffnen und Schließen mit Benutzer, Adresse und Dauer, nie Eingaben. Wer die App übernimmt, käme damit auf alle Hosts: Schlüssel der App, Bestätigung und Log mildern das, ersetzen aber keinen sicheren Betrieb (siehe [SECURITY.md](SECURITY.md)).
+
+## Host-Prüfung
+
+Jeder Host hat unter Details die Karte „Details“ mit einer Prüfung: ob tmux und Claude Code gefunden wurden (Version, Pfad), ob bei Claude ein Login gespeichert ist (mit Ablaufdatum), der Linux-Benutzer, unter dem Claude und die Sessions laufen, und der Projektordner. Oben auf der Host-Seite stehen dazu kurze Chips (z. B. „tmux ✗ fehlt“). „Neu prüfen“ fragt neu ab. Bei Fremdhosts läuft die Prüfung per SSH, und die Details sagen, woran es hapert: „nicht erreichbar“, „Schlüssel fehlt auf dem Host“ oder „Fingerabdruck geändert“.
+
+Die Prüfung nutzt `claude auth status --json` und übernimmt nur, ob angemeldet und bis wann. Kontodaten wie E-Mail werden nicht angezeigt. Ob das Abo aktuell aktiv ist, zeigt sich erst bei der Nutzung von Claude. Ist der Login abgelaufen oder fehlt er, meldet man sich auf dem Host mit `claude auth login` neu an.
+
+## Profil
+
+Unten in der Seitenleiste (Handy: Tab „Profil“): der **Anmeldename** (änderbar, die App verlangt dafür eine erneute Bestätigung; Passkeys und Passwort bleiben gültig), **Passwort ändern** (nur im Modus `password`), **Passkeys** und **Abmelden**.
+
+## Sicherung
+
+Auf der Host-Seite im Reiter „Sicherung“, jeweils für diesen Host:
+
+- **Herunterladen:** JSON-Datei mit den Claude Code Sessions des Hosts (Name, Ordner, Autostart, Fortsetzen). Passwort, Passkeys, Login-Sitzungen, Host-Einstellungen und Projektordner sind nicht enthalten.
+- **Einspielen:** Legt die Sessions aus der Datei auf diesem Host an. Vorhandene Namen und Namen laufender tmux-Sessions werden übersprungen, nichts wird überschrieben und nichts gestartet. Mit Autostart starten die Sessions beim nächsten Start der App (`systemctl --user restart tmux-manager`). Ordner, die dann neu entstehen, sind noch nicht als vertraut markiert, Claude Code fragt einmal nach, das im Web-Terminal bestätigen.
+
+Neuaufbau auf einem frischen Pi: installieren, Admin anlegen, Sicherung einspielen, Passkeys neu anlegen (danach bei Bedarf `login-mode passkey`, siehe „Anmeldung“), Fremdhosts neu hinzufügen. Die Datenbank `data/tmux-manager.db` enthält auch die Zugangsdaten und die Host-Schlüssel, sie gehört nicht in das Repository und nicht in eine geteilte Ablage.
+
+## Entwicklung
+
+Entwickelt werden kann auch unter Windows, ausgeführt wird auf einem Linux-Rechner. tmux und node-pty gibt es unter Windows nicht, Tests nutzen Attrappen. Vite 7 und Vitest 5 brauchen Node ab 22.12. Echte SSH-Verbindungen gibt es nur auf dem Pi, in Tests ersetzt eine Attrappe `ssh`. Bei jedem Push prüft GitHub Actions Typen, Tests und Build (`.github/workflows/ci.yml`).
+
+```bash
+npm install
+npm run check      # Typprüfung beider Pakete
+npm test           # Vitest im Server
+npm run build
+npm audit          # sollte 0 Schwachstellen melden
+npm run dev -w server   # und in einem zweiten Terminal:
+npm run dev -w web      # Vite leitet /api an Port 3100 weiter
+```
+
+Nur auf dem Pi prüfbar (echtes tmux und node-pty):
+
+```bash
+npm run tmux-check -w server       # tmux-Treiber mit Wegwerf-Session
+npm run pty-check -w server        # node-pty und tmux attach
+npm run terminal-check -w server   # Terminal-Start wie in der App
+npm run ssh-check -w server -- BENUTZER ADRESSE [PORT]   # echter SSH-Weg zu einem Fremdhost (Fingerabdruck, Anmeldetest)
+```
+
+Zeilenenden sind über `.gitattributes` auf LF festgelegt, auch unter Windows (wichtig für die Skripte auf dem Pi).
+
+## Fehlersuche
+
+- **Log:** `journalctl --user -u tmux-manager -n 50 --no-pager`. Das Terminal protokolliert Öffnen, erste Ausgabe, Ende des tmux-Clients und beim Schließen die Zähler `bytesOut` und `messagesIn`.
+- **Erreichbar?** `curl http://HOST:PORT/api/health` liefert `{"status":"ok"}`.
+- **Terminal bleibt leer, obwohl „verbunden“ steht:** Das Build-Ziel `es2022` in `web/vite.config.ts` nicht zurückdrehen (Fehler in `@xterm/xterm` 6.0.0, Details in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)). Zum Eingrenzen hilft `npm run terminal-check -w server` auf dem Pi.
+- **Proxy meldet 500:** Felder im Proxy-Eintrag prüfen (siehe oben). Meldet er 502, lauscht die App nicht auf der eingetragenen Adresse (`HOST` in der Konfiguration, danach Dienst neu starten).
+- **Claude fragt im Terminal nach „Trust this folder?“:** Der Ordner ist nicht als vertraut eingetragen (z. B. ein bestehender Ordner oder ein eingespielter). Im Web-Terminal bestätigen, markiert ist zuerst „No, exit“, mit den Pfeiltasten auf „Yes, I trust this folder“ wechseln.
+- **Session erscheint nicht in der Claude-App am Handy:** Im Terminal der Session nachsehen, ob Claude noch auf eine Frage wartet, und in den Host-Details prüfen, ob der Login gültig ist.
+- **Passkey funktioniert nicht oder ausgesperrt:** Er muss über die Domain genutzt werden, unter der er angelegt wurde, nicht über die IP-Adresse. Als Rückfall auf dem Pi `npm run login-mode -w server -- password` (siehe „Anmeldung: … Notfall“).
+- **Fremdhost „nicht erreichbar“, „Schlüssel fehlt auf dem Host“ oder „Fingerabdruck geändert“:** Erreichbarkeit und SSH-Dienst prüfen, den öffentlichen Schlüssel der App in `~/.ssh/authorized_keys` eintragen (Rechte 700/600), bzw. bei einem beabsichtigten Wechsel des Host-Schlüssels die Adresse in den Einstellungen bearbeiten und den neuen Fingerabdruck bestätigen. `npm run ssh-check -w server -- BENUTZER ADRESSE` auf dem Pi zeigt, woran es liegt.
+- **Alte Oberfläche nach einem Update:** Mit `Strg+F5` neu laden.
