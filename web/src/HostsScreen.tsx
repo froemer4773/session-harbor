@@ -1,14 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AddHost } from "./AddHost";
-import { hostHome } from "./router";
+import { goto, hostHome } from "./router";
 import { useHosts } from "./useHosts";
 import { useSessions } from "./useSessions";
 
 // Hostliste: der Pi und die per SSH angebundenen Fremdhosts. Erreichbarkeit zeigt die Host-Seite selbst.
-export function HostsScreen({ onUnauthorized }: { onUnauthorized: () => void }) {
+export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; onUnauthorized: () => void }) {
   const { hosts } = useHosts();
   const { sessions, loaded } = useSessions();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(add);
+  // „+“ in der Seitenleiste führt zu #/hosts/neu und öffnet das Formular.
+  useEffect(() => {
+    if (add) setAdding(true);
+  }, [add]);
+  const closeAdd = () => {
+    setAdding(false);
+    if (add) goto("#/hosts");
+  };
   const counts = (hostId: string) => {
     const own = sessions.filter((s) => s.hostId === hostId);
     if (own.some((s) => s.status === "unbekannt")) return `${own.length} Claude Code Sessions, Host antwortet nicht`;
@@ -25,7 +33,7 @@ export function HostsScreen({ onUnauthorized }: { onUnauthorized: () => void }) 
           </button>
         )}
       </header>
-      {adding && <AddHost onClose={() => setAdding(false)} onUnauthorized={onUnauthorized} />}
+      {adding && <AddHost onClose={closeAdd} onUnauthorized={onUnauthorized} />}
       <section className="card glass" aria-label="Hosts">
         <h2>Hosts</h2>
         <ul className="session-list">

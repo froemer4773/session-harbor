@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 export type HostTab = "sessions" | "shell" | "details" | "sicherung" | "neu";
 
 export type Route =
-  | { name: "hosts" }
+  | { name: "hosts"; add?: boolean }
   | { name: "host"; id: string; tab: HostTab }
   | { name: "terminal"; id: number | null }
   | { name: "einstellungen" }
@@ -20,6 +20,7 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "hosts": {
       if (parts[1] === undefined) return { name: "hosts" };
+      if (parts[1] === "neu") return { name: "hosts", add: true };
       const tab = HOST_TABS.find((t) => t === parts[2]) ?? "sessions";
       return { name: "host", id: parts[1], tab };
     }

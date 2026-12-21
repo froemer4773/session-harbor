@@ -48,7 +48,7 @@ function Home({ username, onLogout, onRenamed }: { username: string; onLogout: (
       screen = <HostScreen id={route.id} tab={route.tab} onUnauthorized={onLogout} />;
       break;
     default:
-      screen = <HostsScreen onUnauthorized={onLogout} />;
+      screen = <HostsScreen add={route.name === "hosts" && route.add === true} onUnauthorized={onLogout} />;
   }
 
   return (

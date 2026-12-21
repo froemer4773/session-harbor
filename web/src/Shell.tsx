@@ -1,27 +1,167 @@
-import { ReactNode } from "react";
-import { hostHome, Route, terminalHref } from "./router";
+import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { hostHome, hostHref, LOCAL_HOST, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
 import { useSessions } from "./useSessions";
+
+const RAIL_KEY = "sh-nav-rail";
+const GROUPS_KEY = "sh-nav-groups";
+const NARROW_QUERY = "(max-width: 1099px)";
+
+function subscribeNarrow(cb: () => void) {
+  const mq = window.matchMedia(NARROW_QUERY);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Speicher gesperrt: die Wahl gilt dann nur bis zum Neuladen.
+  }
+}
+
+// Eingeklappt (nur Symbole): Wahl der Person gewinnt, ohne Wahl klappt die Leiste unter 1100 px von selbst ein.
+function useNavRail(): [boolean, () => void] {
+  const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW_QUERY).matches);
+  const [stored, setStored] = useState<string | null>(() => readStored(RAIL_KEY));
+  const rail = stored === null ? narrow : stored === "1";
+  const toggle = () => {
+    const next = rail ? "0" : "1";
+    writeStored(RAIL_KEY, next);
+    setStored(next);
+  };
+  return [rail, toggle];
+}
+
+type GroupId = "hosts" | "cc";
+
+function useClosedGroups(): [Set<GroupId>, (id: GroupId) => void] {
+  const [closed, setClosed] = useState<Set<GroupId>>(() => {
+    const raw = readStored(GROUPS_KEY) ?? "";
+    return new Set(raw.split(",").filter((x): x is GroupId => x === "hosts" || x === "cc"));
+  });
+  const toggle = (id: GroupId) => {
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      writeStored(GROUPS_KEY, [...next].join(","));
+      return next;
+    });
+  };
+  return [closed, toggle];
+}
+
+function Icon({ name }: { name: "dashboard" | "settings" | "chevron" | "plus" }) {
+  const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+  switch (name) {
+    case "dashboard":
+      return (
+        <svg className="sb-ico" viewBox="0 0 24 24" strokeWidth="1.9" {...common}>
+          <rect x="3" y="3" width="7.5" height="9" rx="2" />
+          <rect x="13.5" y="3" width="7.5" height="5" rx="2" />
+          <rect x="13.5" y="11" width="7.5" height="10" rx="2" />
+          <rect x="3" y="15" width="7.5" height="6" rx="2" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg className="sb-ico" viewBox="0 0 24 24" strokeWidth="1.9" {...common}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+        </svg>
+      );
+    case "chevron":
+      return (
+        <svg viewBox="0 0 24 24" strokeWidth="2.6" {...common}>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      );
+    case "plus":
+      return (
+        <svg viewBox="0 0 24 24" strokeWidth="2.2" {...common}>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
+  }
+}
 
 function Brand() {
   return (
     <a className="brand" href="#/hosts" aria-label="SessionHarbor, zur Hostliste">
       <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
-      <span>SessionHarbor</span>
+      <span className="sb-text">SessionHarbor</span>
     </a>
   );
 }
 
-function NavLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
+// Eintrag der Seitenleiste: Symbol links, Text rechts. Eingeklappt bleibt das Symbol, der Name erscheint als Hinweis (data-tip).
+function SideItem({
+  href,
+  active,
+  tip,
+  label,
+  icon,
+  extra,
+}: {
+  href: string;
+  active: boolean;
+  tip: string;
+  label: string;
+  icon: ReactNode;
+  extra?: ReactNode;
+}) {
   return (
-    <a className={"nav-item" + (active ? " active" : "")} href={href} aria-current={active ? "page" : undefined}>
-      {children}
+    <a
+      className={"sb-item" + (active ? " active" : "")}
+      href={href}
+      data-tip={tip}
+      aria-label={tip}
+      aria-current={active ? "page" : undefined}
+    >
+      {icon}
+      <span className="sb-text sb-label">{label}</span>
+      {extra}
     </a>
   );
 }
 
-// Rahmen um alle Bildschirme: feste Seitenleiste am Desktop (Dashboard, Hosts, Claude Code, Einstellungen, Profil), Tab-Leiste am Handy.
+function GroupHead({
+  title,
+  open,
+  onToggle,
+  addHref,
+  addLabel,
+}: {
+  title: string;
+  open: boolean;
+  onToggle: () => void;
+  addHref: string;
+  addLabel: string;
+}) {
+  return (
+    <div className="sb-ghead">
+      <button type="button" className={"sb-gtoggle" + (open ? " open" : "")} aria-expanded={open} onClick={onToggle}>
+        <Icon name="chevron" />
+        {title}
+      </button>
+      <a className="sb-add" href={addHref} aria-label={addLabel} title={addLabel}>
+        <Icon name="plus" />
+      </a>
+    </div>
+  );
+}
+
+// Rahmen um alle Bildschirme: einklappbare Seitenleiste am Desktop (Dashboard, Hosts, Claude Code, Einstellungen, Profil), Tab-Leiste am Handy.
 export function Shell({
   route,
   username,
@@ -35,71 +175,116 @@ export function Shell({
 }) {
   const { sessions, error, clearError } = useSessions();
   const { hosts } = useHosts();
+  const [rail, toggleRail] = useNavRail();
+  const [closed, toggleGroup] = useClosedGroups();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleRail();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const last = lastTerminal !== null && sessions.some((s) => s.id === lastTerminal) ? lastTerminal : null;
   const inTerminal = route.name === "terminal";
   // Handy: Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal, ohne Tab-Leiste.
   const fullTerminal = (route.name === "terminal" && route.id !== null) || (route.name === "host" && route.tab === "shell");
   const hostsActive = route.name === "hosts" || route.name === "host";
+  const hostName = (id: string) => hosts.find((h) => h.id === id)?.name ?? id;
+  // Eingeklappt gelten die Gruppen als offen, damit alle Hosts und Sessions erreichbar bleiben.
+  const hostsOpen = rail || !closed.has("hosts");
+  const ccOpen = rail || !closed.has("cc");
+  const sortedSessions = [...sessions].sort((a, b) => hosts.findIndex((h) => h.id === a.hostId) - hosts.findIndex((h) => h.id === b.hostId));
 
   return (
-    <div className={`shell route-${route.name}${fullTerminal ? " full-terminal" : ""}`}>
+    <div className={`shell route-${route.name}${fullTerminal ? " full-terminal" : ""}${rail ? " rail" : ""}`}>
       <aside className="sidebar glass only-desktop">
-        <Brand />
-        {/* Fester erster Eintrag: führt immer zur Startseite (Hostliste, dort auch „Host hinzufügen“). */}
-        <NavLink href="#/hosts" active={route.name === "hosts"}>
-          Dashboard
-        </NavLink>
-        <div className="side-label">HOSTS</div>
-        <nav className="nav" aria-label="Hosts">
-          {hosts.map((h) => (
-            <NavLink key={h.id} href={hostHome(h)} active={route.name === "host" && route.id === h.id}>
-              {h.name}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="side-label">CLAUDE CODE</div>
-        <nav className="side-sessions" aria-label="Claude Code Sessions">
-          {sessions.length === 0 && <p className="muted small side-empty">Keine Claude Code Sessions</p>}
-          {hosts.map((h) => {
-            const own = sessions.filter((s) => s.hostId === h.id);
-            if (own.length === 0) return null;
-            return (
-              <div key={h.id} className="side-group">
-                {hosts.length > 1 && <div className="side-host">{h.name}</div>}
-                {own.map((s) => {
-                  const active = route.name === "terminal" && route.id === s.id;
-                  const running = s.status === "läuft";
-                  return (
-                    <a
-                      key={s.id}
-                      className={"side-session" + (active ? " active" : "")}
-                      href={terminalHref(s.id)}
-                      aria-current={active ? "page" : undefined}
-                    >
-                      <span className="side-session-name">{s.name}</span>
-                      <span className={"status " + (running ? "on" : "off")}>{sessionStatusText(s)}</span>
-                    </a>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </nav>
-        <div className="spacer" />
-        <NavLink href="#/einstellungen" active={route.name === "einstellungen"}>
-          Einstellungen
-        </NavLink>
-        <a
-          className={"profile-link" + (route.name === "profil" ? " active" : "")}
-          href="#/profil"
-          aria-label={`Profil von ${username}`}
-          aria-current={route.name === "profil" ? "page" : undefined}
+        <button
+          type="button"
+          className="sb-handle"
+          onClick={toggleRail}
+          aria-expanded={!rail}
+          aria-label={rail ? "Navigation ausklappen" : "Navigation einklappen"}
+          title="Ein- und ausklappen (Strg+B)"
         >
-          <span className="avatar" aria-hidden="true">
-            {username.charAt(0).toUpperCase()}
-          </span>
-          <span>{username}</span>
-        </a>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m15 6-6 6 6 6" />
+          </svg>
+        </button>
+        <Brand />
+        <div className="sb-scroll">
+          {/* Fester erster Eintrag: führt immer zur Startseite (Hostliste, dort auch „Host hinzufügen“). */}
+          <SideItem href="#/hosts" active={route.name === "hosts"} tip="Dashboard" label="Dashboard" icon={<Icon name="dashboard" />} />
+
+          <nav className="sb-group" aria-label="Hosts">
+            <GroupHead title="Hosts" open={hostsOpen} onToggle={() => toggleGroup("hosts")} addHref="#/hosts/neu" addLabel="Host hinzufügen" />
+            {hostsOpen &&
+              hosts.map((h) => (
+                <SideItem
+                  key={h.id}
+                  href={hostHome(h)}
+                  active={route.name === "host" && route.id === h.id}
+                  tip={`Host ${h.name}`}
+                  label={h.name}
+                  icon={<span className="sb-tile">{h.name.charAt(0).toLowerCase()}</span>}
+                />
+              ))}
+          </nav>
+
+          <nav className="sb-group" aria-label="Claude Code Sessions">
+            <GroupHead
+              title="Claude Code"
+              open={ccOpen}
+              onToggle={() => toggleGroup("cc")}
+              addHref={hostHref(LOCAL_HOST.id, "neu")}
+              addLabel="Neue Claude Code Session"
+            />
+            {ccOpen && sessions.length === 0 && <p className="muted small sb-empty sb-text">Keine Claude Code Sessions</p>}
+            {ccOpen &&
+              sortedSessions.map((s) => {
+                const active = route.name === "terminal" && route.id === s.id;
+                const running = s.status === "läuft";
+                const text = sessionStatusText(s);
+                return (
+                  <SideItem
+                    key={s.id}
+                    href={terminalHref(s.id)}
+                    active={active}
+                    tip={`${s.name}, ${text}${hosts.length > 1 ? `, ${hostName(s.hostId)}` : ""}`}
+                    label={s.name}
+                    icon={
+                      <span className="sb-tile">
+                        {s.name.charAt(0)}
+                        <i className={"sb-dot " + (running ? "on" : "off")} aria-hidden="true" />
+                      </span>
+                    }
+                    extra={
+                      <span className={"status sb-text " + (running ? "on" : "off")}>
+                        {text}
+                        {hosts.length > 1 ? ` · ${hostName(s.hostId)}` : ""}
+                      </span>
+                    }
+                  />
+                );
+              })}
+          </nav>
+        </div>
+        <div className="sb-bottom">
+          <SideItem href="#/einstellungen" active={route.name === "einstellungen"} tip="Einstellungen" label="Einstellungen" icon={<Icon name="settings" />} />
+          <SideItem
+            href="#/profil"
+            active={route.name === "profil"}
+            tip={`Profil von ${username}`}
+            label={username}
+            icon={
+              <span className="avatar" aria-hidden="true">
+                {username.charAt(0).toUpperCase()}
+              </span>
+            }
+          />
+        </div>
       </aside>
 
       <main className="content">
