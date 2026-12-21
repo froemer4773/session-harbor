@@ -296,16 +296,10 @@ a {
   text-decoration: none;
 }
 .brand-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
+  display: block;
+  width: auto;
   height: 30px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 700;
+  object-fit: contain;
 }
 .nav {
   display: flex;

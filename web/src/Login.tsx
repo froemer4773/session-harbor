@@ -58,9 +58,7 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
     <div className="login-wrap">
       <form className="login-card glass" onSubmit={submit}>
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            t
-          </span>
+          <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
           <span>SessionHarbor</span>
         </div>
         <h1>Anmelden</h1>

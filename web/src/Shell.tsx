@@ -7,9 +7,7 @@ import { useSessions } from "./useSessions";
 function Brand() {
   return (
     <a className="brand" href="#/hosts" aria-label="SessionHarbor, zur Hostliste">
-      <span className="brand-mark" aria-hidden="true">
-        t
-      </span>
+      <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
       <span>SessionHarbor</span>
     </a>
   );

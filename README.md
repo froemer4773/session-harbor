@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" alt="SessionHarbor" width="360"></p>
+
 # SessionHarbor
 
 **Deine Claude-Code-Sessions im Browser: vom Handy oder von jedem Rechner, unabhängig vom eigenen Arbeitsgerät.**
