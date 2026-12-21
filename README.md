@@ -300,6 +300,8 @@ npm run dev -w server   # und in einem zweiten Terminal:
 npm run dev -w web      # Vite leitet /api an Port 3100 weiter
 ```
 
+Installation testen (braucht Docker): `./scripts/test-install.sh` startet ein frisches Debian 12 mit systemd in einem Wegwerf-Container, führt dort `setup.sh` aus und prüft Dienst, Ersteinrichtung im Browser, `doctor` und einen zweiten Lauf (Download rund 500 MB, einige Minuten, auf dem Rechner bleibt nichts zurück).
+
 Nur auf dem Pi prüfbar (echtes tmux und node-pty):
 
 ```bash

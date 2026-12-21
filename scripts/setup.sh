@@ -65,7 +65,7 @@ else
   if ! have git; then
     have apt-get || die "git fehlt. Bitte installieren und das Skript erneut starten."
     ask "git fehlt. Jetzt mit sudo installieren?" j || die "Ohne git geht es nicht."
-    run sudo apt-get update -y && run sudo apt-get install -y git
+    run sudo apt-get update -qq && run sudo apt-get install -y -qq git >/dev/null
   fi
   if [ -d "$TARGET/.git" ]; then
     good "$TARGET gibt es schon, wird aktualisiert"
@@ -90,8 +90,8 @@ if [ ${#PKGS[@]} -gt 0 ]; then
   note "Es fehlt: ${PKGS[*]}"
   if have apt-get && have sudo; then
     if ask "Jetzt mit sudo installieren (apt)?" j; then
-      run sudo apt-get update -y
-      run sudo apt-get install -y "${PKGS[@]}"
+      run sudo apt-get update -qq
+      run sudo apt-get install -y -qq "${PKGS[@]}" >/dev/null
     else
       die "Bitte selbst installieren: sudo apt install ${PKGS[*]}"
     fi
@@ -105,7 +105,8 @@ fi
 # --- 2. Node ---------------------------------------------------------------------------------
 node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=12)?0:1)'; }
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-[ -s "$NVM_DIR/nvm.sh" ] && { set +u; . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; (cd "$APPDIR" && nvm use >/dev/null 2>&1) || true; set -u; }
+# nvm ist nicht für „set -e“ und „set -u“ geschrieben: beim Laden und Benutzen beides abschalten.
+[ -s "$NVM_DIR/nvm.sh" ] && { set +eu; . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; nvm use >/dev/null 2>&1; set -eu; }
 if node_ok; then
   good "Node.js $(node -v)"
 else
@@ -115,7 +116,7 @@ else
     if [ "$DRY" = 1 ]; then say "  [Probelauf] nvm $NVM_VERSION installieren"; else curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" | bash; fi
   fi
   if [ "$DRY" = 0 ]; then
-    set +u; . "$NVM_DIR/nvm.sh"; nvm install; nvm use; set -u
+    set +eu; . "$NVM_DIR/nvm.sh"; nvm install; nvm use; set -eu
     node_ok || die "Node.js konnte nicht eingerichtet werden."
     good "Node.js $(node -v)"
   fi
