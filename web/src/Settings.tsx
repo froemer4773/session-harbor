@@ -1,6 +1,7 @@
 import { intlLocale } from "./i18n";
 import { useT } from "./LanguageContext";
 import { useInstall } from "./install";
+import { PaletteEditor } from "./PaletteEditor";
 import { APP_VERSION, useServerVersion } from "./version";
 
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
@@ -38,6 +39,7 @@ export function Settings() {
           </>
         )}
       </section>
+      <PaletteEditor />
       <section className="card glass" aria-label={t("settings.about")}>
         <h2>{t("settings.about")}</h2>
         <dl className="about-list">
