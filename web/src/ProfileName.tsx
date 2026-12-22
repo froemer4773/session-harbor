@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
 import { readError } from "./errors";
 import { usePasswordLogin, withReauth } from "./authConfig";
+import { useT } from "./LanguageContext";
 
 // Anmeldenamen ändern. Der Server verlangt dafür eine frische Bestätigung: im Modus „nur Passkey“ per Passkey
 // (wird bei Bedarf von selbst abgefragt), sonst mit dem Passwort.
@@ -14,6 +15,7 @@ export function ProfileName({
   onRenamed: (name: string) => void;
   onUnauthorized: () => void;
 }) {
+  const t = useT();
   const passwordLogin = usePasswordLogin();
   const [name, setName] = useState(username);
   const [password, setPassword] = useState("");
@@ -41,14 +43,14 @@ export function ProfileName({
           // Mit Passwort-Anmeldung: Passwort zur Bestätigung abfragen, dann erneut senden.
           if (!password) {
             setNeedPassword(true);
-            setMsg("Zur Bestätigung bitte dein Passwort eingeben.");
+            setMsg(t("profileName.confirmPrompt"));
             return;
           }
           const re = await call("POST", "/api/auth/reauth", { password });
           if (!re.ok) {
             const { code, text } = await readError(re);
             if (re.status === 401 && code === "common.unauthorized") return onUnauthorized();
-            setMsg(re.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
+            setMsg(re.status === 429 ? t("authConfig.tooManyAttempts") : text);
             return;
           }
           setPassword("");
@@ -60,10 +62,10 @@ export function ProfileName({
       if (!res.ok) return setMsg(await errorText(res));
       const { username: saved } = (await res.json()) as { username: string };
       setName(saved);
-      setMsg(`Gespeichert. Du meldest dich künftig als „${saved}“ an.`);
+      setMsg(t("profileName.saved", { name: saved }));
       onRenamed(saved);
     } catch {
-      setMsg("Keine Verbindung zum Server.");
+      setMsg(t("authConfig.noConnection"));
     } finally {
       setBusy(false);
     }
@@ -72,7 +74,7 @@ export function ProfileName({
   return (
     <form className="new-form" onSubmit={(e) => void submit(e)}>
       <label className="field">
-        <span>Anmeldename</span>
+        <span>{t("profileName.label")}</span>
         <input
           value={name}
           onChange={(e) => {
@@ -89,14 +91,14 @@ export function ProfileName({
       </label>
       {needPassword && (
         <label className="field">
-          <span>Passwort zur Bestätigung</span>
+          <span>{t("profileName.confirmPassword")}</span>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </label>
       )}
-      <p className="muted small">1–64 Zeichen: Buchstaben (auch Umlaute), Ziffern, Punkt, Unterstrich, Bindestrich, einzelne Leerzeichen dazwischen. Passkeys und Passwort bleiben gültig.</p>
+      <p className="muted small">{t("profileName.rules")}</p>
       <div className="inline-form">
         <button className="btn btn-primary" type="submit" disabled={busy || !changed || passwordLogin === null}>
-          Speichern
+          {t("profileName.save")}
         </button>
         {changed && (
           <button
@@ -107,7 +109,7 @@ export function ProfileName({
               setMsg("");
             }}
           >
-            Zurücksetzen
+            {t("profileName.reset")}
           </button>
         )}
       </div>

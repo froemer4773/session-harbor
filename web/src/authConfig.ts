@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { call } from "./api";
 import { describeWebAuthnError } from "./Passkeys";
+import { t } from "./i18n";
 
 export type AuthConfig = { passwordLogin: boolean; setupRequired: boolean };
 
@@ -35,17 +36,17 @@ export type ConfirmResult = { ok: true } | { ok: false; unauthorized?: boolean; 
 export async function confirmWithPasskey(): Promise<ConfirmResult> {
   try {
     const optRes = await call("POST", "/api/auth/reauth/passkey/options", {});
-    if (optRes.status === 401) return { ok: false, unauthorized: true, message: "Nicht angemeldet." };
-    if (optRes.status === 409) return { ok: false, message: "Es ist noch kein Passkey angelegt." };
-    if (!optRes.ok) return { ok: false, message: "Die Bestätigung ist gerade nicht möglich." };
+    if (optRes.status === 401) return { ok: false, unauthorized: true, message: t("authConfig.notSignedIn") };
+    if (optRes.status === 409) return { ok: false, message: t("authConfig.noPasskey") };
+    if (!optRes.ok) return { ok: false, message: t("authConfig.unavailable") };
     const { challengeId, options } = (await optRes.json()) as { challengeId: string; options: never };
     const response = await startAuthentication({ optionsJSON: options });
     const res = await call("POST", "/api/auth/reauth/passkey/verify", { challengeId, response });
     if (res.ok) return { ok: true };
-    if (res.status === 429) return { ok: false, message: "Zu viele Versuche, bitte später erneut versuchen." };
-    return { ok: false, message: "Dieser Passkey wurde nicht akzeptiert." };
+    if (res.status === 429) return { ok: false, message: t("authConfig.tooManyAttempts") };
+    return { ok: false, message: t("authConfig.notAccepted") };
   } catch (err) {
-    return { ok: false, message: describeWebAuthnError(err, "Die Bestätigung hat nicht geklappt.") };
+    return { ok: false, message: describeWebAuthnError(err, t("authConfig.failed")) };
   }
 }
 
