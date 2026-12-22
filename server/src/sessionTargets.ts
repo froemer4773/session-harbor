@@ -79,8 +79,8 @@ const firstLine = (s: string) => s.split(/\r?\n/).find((l) => l.trim())?.trim().
 // tmux auf dem Fremdhost, aufgerufen über einen Befehl, der per SSH ausgeführt wird (`exec`).
 export function sshTmuxDriver(exec: (command: string) => Promise<RunResult>): TmuxDriver {
   const fail = (what: string, r: RunResult) => {
-    if (r.code === null) return new Error(`${what}: Zeitüberschreitung`);
-    return new Error(`${what}: ${firstLine(r.stderr) || `Exit-Code ${r.code}`}`);
+    if (r.code === null) return new Error(`${what}: timeout`);
+    return new Error(`${what}: ${firstLine(r.stderr) || `exit code ${r.code}`}`);
   };
   return {
     async listNames() {
@@ -118,7 +118,7 @@ export function remoteTarget(deps: {
   const getHome = () =>
     (home ??= deps.exec('printf %s "$HOME"').then((r) => {
       const h = r.stdout.trim();
-      if (r.code !== 0 || !/^\/[^\0\n]*$/.test(h)) throw new Error("Home-Ordner des Hosts nicht ermittelbar");
+      if (r.code !== 0 || !/^\/[^\0\n]*$/.test(h)) throw new Error("could not determine the host's home folder");
       return h;
     })).catch((err) => {
       home = undefined;
@@ -132,12 +132,12 @@ export function remoteTarget(deps: {
       const r = await deps.exec(`test -d ${shq(await folderPath(folder))}`);
       if (r.code === 0) return true;
       if (r.code === 1) return false;
-      throw new Error(`Ordner konnte nicht geprüft werden: ${firstLine(r.stderr) || `Exit-Code ${r.code}`}`);
+      throw new Error(`could not check the folder: ${firstLine(r.stderr) || `exit code ${r.code}`}`);
     },
     async prepareFolder(folder) {
       const cwd = await folderPath(folder);
       const r = await deps.exec(`mkdir -p -- ${shq(cwd)}`);
-      if (r.code !== 0) throw new Error(`Projektordner konnte nicht angelegt werden: ${firstLine(r.stderr)}`);
+      if (r.code !== 0) throw new Error(`could not create the project folder: ${firstLine(r.stderr)}`);
       return cwd;
     },
     attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)}`),

@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { readError } from "./errors";
 import { useT } from "./LanguageContext";
 import { LanguageSwitch } from "./LanguageSwitch";
 
@@ -27,7 +28,7 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
       if (res.ok) return onDone(((await res.json()) as { username: string }).username);
       if (res.status === 429) setError(t("login.tooManyAttempts"));
       else if (res.status === 404) setError(t("setup.alreadyDone"));
-      else setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t("setup.failed"));
+      else setError((await readError(res)).text);
     } finally {
       setBusy(false);
     }

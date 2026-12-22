@@ -28,6 +28,12 @@ export function extractProblemCodes(source: string): string[] {
   return [...source.matchAll(/\bproblem\(\s*"([^"]+)"/g)].map((m) => m[1] as string);
 }
 
+// Codes, die als Objekt-Literal `code: "<code>"` stehen (setupFailure in setup.ts, Überspringgründe in backup.ts).
+// `hintCode:` zählt nicht mit (großes C, eigene Prüfung host.hint.<code>).
+export function extractLiteralCodes(source: string): string[] {
+  return [...source.matchAll(/\bcode:\s*"([^"]+)"/g)].map((m) => m[1] as string);
+}
+
 // Alle hintCodes aus `hintCode: "<code>"` (Hinweise der Host-Prüfung).
 export function extractHintCodes(source: string): string[] {
   return [...source.matchAll(/\bhintCode:\s*"([^"]+)"/g)].map((m) => m[1] as string);
@@ -65,13 +71,23 @@ describe("Fehlercodes des Servers", () => {
     expect(missingCodes(extractProblemCodes(probe))).toEqual(["demo.missing"]);
   });
 
+  it("die Prüfung erkennt Codes aus code: \"...\"-Literalen, aber keine hintCodes", () => {
+    const probe = `
+      return { code: "x.y", message: "a" };
+      return { hintCode: "z", hint: "b" };
+      return { code:   "demo.missing" };
+    `;
+    expect(extractLiteralCodes(probe)).toEqual(["x.y", "demo.missing"]);
+    expect(missingCodes(extractLiteralCodes(probe))).toEqual(["x.y", "demo.missing"]);
+  });
+
   it("jeder Code in server/src hat err.<code> in en und de", () => {
     const dir = fileURLToPath(new URL("../../server/src/", import.meta.url));
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
     expect(files.length).toBeGreaterThan(0);
     const codes = files.flatMap((f) => {
       const source = readFileSync(dir + f, "utf8");
-      return [...extractCodes(source), ...extractProblemCodes(source)];
+      return [...extractCodes(source), ...extractProblemCodes(source), ...extractLiteralCodes(source)];
     });
     expect(missingCodes(codes)).toEqual([]);
   });

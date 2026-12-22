@@ -111,7 +111,7 @@ describe("hintText", () => {
 describe("codeText", () => {
   it("übersetzt einen bekannten Code in beiden Sprachen", () => {
     setChoice("en");
-    expect(codeText("backup.skipExists", "x")).toBe("A session with this name already exists.");
+    expect(codeText("backup.skipExists", "x")).toBe("A Claude Code session with this name already exists.");
     setChoice("de");
     expect(codeText("backup.skipExists", "x")).not.toBe("x");
     expect(codeText("backup.skipExists", "x")).toMatch(/Name/);

@@ -125,9 +125,9 @@ export function registerBackup(
       try {
         for (const s of sessions) {
           if (exists.get(hostNum, s.name)) {
-            skipped.push({ name: s.name, reason: "A session with this name already exists.", code: "backup.skipExists" });
+            skipped.push({ name: s.name, reason: "A Claude Code session with this name already exists.", code: "backup.skipExists" });
           } else if (inTmux.has(s.name)) {
-            skipped.push({ name: s.name, reason: "A session with this name is already running in tmux.", code: "backup.skipInTmux" });
+            skipped.push({ name: s.name, reason: "A Claude Code session with this name is already running in tmux.", code: "backup.skipInTmux" });
           } else {
             insert.run(
               hostNum,

@@ -302,13 +302,13 @@ export function registerTmuxSessions(
       }
 
       if (db.prepare("SELECT 1 FROM tmux_sessions WHERE host_id = ? AND name = ?").get(hostNum, body.name)) {
-        return sendError(reply, 409, "sessions.nameTaken", "A session with this name already exists.");
+        return sendError(reply, 409, "sessions.nameTaken", "A Claude Code session with this name already exists.");
       }
       // Bestehende tmux-Sessions (z. B. aus den alten Diensten) nie anfassen.
       const names = await onHost(hostNum, reply, req.log, () => target.tmux.listNames());
       if (!names) return;
       if (names.has(body.name)) {
-        return sendError(reply, 409, "sessions.nameRunningInTmux", "A session with this name is already running in tmux.");
+        return sendError(reply, 409, "sessions.nameRunningInTmux", "A Claude Code session with this name is already running in tmux.");
       }
 
       // Wer ein vorhandenes Projekt übernimmt, will nichts Neues anlegen: ein Tippfehler im Ordnernamen
@@ -354,10 +354,10 @@ export function registerTmuxSessions(
       } catch (err) {
         db.prepare("DELETE FROM tmux_sessions WHERE id = ?").run(row.id);
         if (err instanceof TmuxDuplicateError) {
-          return sendError(reply, 409, "sessions.nameRunningInTmux", "A session with this name is already running in tmux.");
+          return sendError(reply, 409, "sessions.nameRunningInTmux", "A Claude Code session with this name is already running in tmux.");
         }
         req.log.error({ err }, "Session konnte nicht gestartet werden");
-        return sendError(reply, 500, "sessions.startFailed", "The session could not be started.");
+        return sendError(reply, 500, "sessions.startFailed", "The Claude Code session could not be started.");
       }
       return reply.code(201).send(toApi(find(row.id)!, new Set([row.name])));
     },
@@ -370,7 +370,7 @@ export function registerTmuxSessions(
   ): Promise<{ row: Row; target: SessionTarget } | undefined> {
     const row = find(id);
     if (!row) {
-      sendError(reply, 404, "sessions.notFound", "Session not found.");
+      sendError(reply, 404, "sessions.notFound", "Claude Code session not found.");
       return undefined;
     }
     const target = targetFor(cfg, remote, row.host_id);
@@ -387,7 +387,7 @@ export function registerTmuxSessions(
     const { row, target } = found;
     return onHost(row.host_id, reply, req.log, async () => {
       if ((await target.tmux.listNames()).has(row.name)) {
-        return sendError(reply, 409, "sessions.alreadyRunning", "The session is already running.");
+        return sendError(reply, 409, "sessions.alreadyRunning", "The Claude Code session is already running.");
       }
       await startRow(db, target, row, req.log);
       return toApi(find(row.id)!, new Set([row.name]));

@@ -159,7 +159,7 @@ Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldenam
 
 **Begriffe:** Was die App startet, heißt **Claude Code Session**. „Shell“ ist das normale Terminal auf einem Host. tmux erscheint nur in den Host-Details und als Hinweis „tmux fehlt“.
 
-**Sprache:** Die Oberfläche gibt es auf Englisch (Voreinstellung) und Deutsch. Ist die Browsersprache Deutsch, übernimmt die App sie beim ersten Besuch. Umschalten lässt sich auf der Anmeldeseite und im Profil, die Auswahl wird im Browser gespeichert.
+**Sprache:** Die Oberfläche gibt es auf Englisch (Voreinstellung) und Deutsch. Solange nichts von Hand gewählt ist („Automatisch“), folgt die App bei jedem Besuch der Browsersprache und speichert nichts. Umschalten lässt sich auf der Anmeldeseite und im Profil, nur eine Auswahl von Hand wird im Browser gespeichert (`localStorage`).
 
 **Desktop (ab 900 px Breite):** links die feste Seitenleiste, rechts der Inhalt. Die Seitenleiste hat immer dieselben Bereiche:
 

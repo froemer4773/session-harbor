@@ -344,7 +344,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     // Was schon gilt (aktueller Wert oder Vorgabe aus der Konfigurationsdatei), muss die Pfadregeln nicht erfüllen.
     const unchanged = (v: string, ...known: string[]) => known.includes(v) || known.map((k) => expandHome(k, homedir())).includes(expandHome(v, homedir()));
     if (!unchanged(b.projectsDir, cfg.sessions.projectsDir, cfg.defaults.projectsDir) && !isValidHostPath(b.projectsDir)) {
-      return sendError(reply, 400, "hosts.projectsDirRule", "Project folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
+      return sendError(reply, 400, "hosts.projectsDirRule", "Projects folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
     }
     if (!unchanged(b.claudePath, cfg.sessions.claudeBin, cfg.defaults.claudeBin) && !isValidHostPath(b.claudePath)) {
       return sendError(reply, 400, "hosts.claudePathRule", "Claude path: absolute path or starting with ~/ (letters, digits, . _ - and /).");
@@ -410,7 +410,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       if (!isValidAddress(b.address)) return sendError(reply, 400, "hosts.invalidAddress", "Invalid address.");
       if (!isValidPort(b.port)) return sendError(reply, 400, "hosts.invalidPort", "Invalid port.");
       if (!SSH_USER_RE.test(b.username)) return sendError(reply, 400, "hosts.invalidUsername", "Invalid user name.");
-      if (!isValidHostPath(b.projectsDir)) return sendError(reply, 400, "hosts.projectsDirRule", "Project folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
+      if (!isValidHostPath(b.projectsDir)) return sendError(reply, 400, "hosts.projectsDirRule", "Projects folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
       if (!isValidHostPath(b.claudePath)) return sendError(reply, 400, "hosts.claudePathRule", "Claude path: absolute path or starting with ~/ (letters, digits, . _ - and /).");
       if (reservedName(b.name)) {
         return sendError(reply, 409, "hosts.nameTaken", "This name is already taken.");

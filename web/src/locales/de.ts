@@ -1,6 +1,7 @@
 import type { Key } from "../i18n";
 
 export const de: Record<Key, string> = {
+  // Testschlüssel: nur für die Unit-Tests, nicht in der Oberfläche sichtbar.
   "i18n.probe": "Hallo {name}",
   "boot.loading": "lade …",
   "lang.label": "Sprache",
@@ -148,6 +149,7 @@ export const de: Record<Key, string> = {
   "profileName.rules": "1–64 Zeichen: Buchstaben (auch Umlaute), Ziffern, Punkt, Unterstrich, Bindestrich, einzelne Leerzeichen dazwischen. Passkeys und Passwort bleiben gültig.",
   "profileName.save": "Speichern",
   "profileName.reset": "Zurücksetzen",
+  // Testschlüssel: nur für die Unit-Tests, nicht in der Oberfläche sichtbar.
   "err.i18n.probe": "Hallo {name}",
   "nav.brandLabel": "SessionHarbor, zur Hostliste",
   "nav.dashboard": "Dashboard",
