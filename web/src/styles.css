@@ -1091,3 +1091,8 @@ code {
 .about-list dd {
   margin: 0;
 }
+
+/* Installieren-Knopf: normale Breite statt über die ganze Karte */
+.install-button {
+  align-self: flex-start;
+}

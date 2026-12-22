@@ -1,11 +1,13 @@
 import { intlLocale } from "./i18n";
 import { useT } from "./LanguageContext";
+import { useInstall } from "./install";
 import { APP_VERSION, useServerVersion } from "./version";
 
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
 export function Settings() {
   const t = useT();
   const server = useServerVersion();
+  const { state: installState, install } = useInstall();
   const known = (c: string) => c !== "" && c !== "unknown";
   const built = APP_VERSION.builtAt ? new Date(APP_VERSION.builtAt).toLocaleString(intlLocale()) : t("settings.unknownVersion");
   return (
@@ -18,6 +20,23 @@ export function Settings() {
         <p className="muted">
           {t("settings.intro")} <a href="#/profil">{t("settings.profileLink")}</a>.
         </p>
+      </section>
+      <section className="card glass" aria-label={t("settings.install.title")}>
+        <h2>{t("settings.install.title")}</h2>
+        {installState === "installed" ? (
+          <p className="muted">{t("settings.install.done")}</p>
+        ) : (
+          <>
+            <p className="muted">{t("settings.install.text")}</p>
+            {installState === "available" ? (
+              <button className="btn btn-primary install-button" onClick={() => void install()}>
+                {t("settings.install.button")}
+              </button>
+            ) : (
+              <p className="muted small">{t("settings.install.hint")}</p>
+            )}
+          </>
+        )}
       </section>
       <section className="card glass" aria-label={t("settings.about")}>
         <h2>{t("settings.about")}</h2>
