@@ -4,13 +4,14 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
-## [Unveröffentlicht]
+## [1.1.43] – 2026-12-22
 
 ### Hinzugefügt
-- Versionsnummer `MAJOR.MINOR.PATCH` (PATCH = Anzahl der Commits). Sie steht unten in der Seitenleiste und in den Einstellungen in der Karte „Über SessionHarbor“ (mit Commit und Build-Datum). Ist die Version auf dem Server nach einem Deploy neuer als die der geladenen Seite, erscheint der Hinweis „Neu laden“. `GET /api/version` liefert sie hinter der Anmeldung.
+- `CHANGELOG.md` mit rückwirkend berechneten Versionen und GitHub-Releases. (#6)
+- Versionsnummer `MAJOR.MINOR.PATCH` (PATCH = Anzahl der Commits). Sie steht unten in der Seitenleiste und in den Einstellungen in der Karte „Über SessionHarbor“ (mit Commit und Build-Datum). Ist die Version auf dem Server nach einem Deploy neuer als die der geladenen Seite, erscheint der Hinweis „Neu laden“. `GET /api/version` liefert sie hinter der Anmeldung. (#7)
 
 ### Geändert
-- `setup.sh` klont mit vollem Verlauf (vorher `--depth 1`), und `deploy.sh` holt den Verlauf eines älteren flachen Klons nach, weil sonst die Commit-Anzahl nicht bekannt ist.
+- `setup.sh` klont mit vollem Verlauf (vorher `--depth 1`), und `deploy.sh` holt den Verlauf eines älteren flachen Klons nach, weil sonst die Commit-Anzahl nicht bekannt ist. (#7)
 
 ## [1.1.39] – 2026-12-22
 
