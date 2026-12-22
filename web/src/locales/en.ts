@@ -34,4 +34,7 @@ export const en = {
   "profile.password": "Password",
   "profile.passwordOff": "Password sign-in is switched off, only the passkey works in the app.",
   "profile.passwordFallback": "As a fallback you can switch it back on on the Pi:",
+  "err.unknown": "Error {status}",
+  "err.common.unauthorized": "Not signed in.",
+  "err.i18n.probe": "Hello {name}",
 };

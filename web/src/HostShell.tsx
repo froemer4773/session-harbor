@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
-import { call, errorText } from "./api";
+import { call } from "./api";
+import { readError } from "./errors";
 import { confirmWithPasskey, usePasswordLogin } from "./authConfig";
 import { ConnState, TerminalCore } from "./TerminalCore";
 import { HostEntry } from "./useHosts";
@@ -48,9 +49,9 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
         setPassword("");
         return reconnect();
       }
-      const text = await errorText(res);
+      const { code, text } = await readError(res);
       // 401 heißt hier meist „Passwort falsch“; nur bei abgelaufener Sitzung zur Anmeldung zurück.
-      if (res.status === 401 && text === "unauthorized") return onUnauthorized();
+      if (res.status === 401 && code === "common.unauthorized") return onUnauthorized();
       setMsg(res.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
     } catch {
       setMsg("Keine Verbindung zum Server.");

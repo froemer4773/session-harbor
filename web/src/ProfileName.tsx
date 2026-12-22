@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
+import { readError } from "./errors";
 import { usePasswordLogin, withReauth } from "./authConfig";
 
 // Anmeldenamen ändern. Der Server verlangt dafür eine frische Bestätigung: im Modus „nur Passkey“ per Passkey
@@ -45,8 +46,8 @@ export function ProfileName({
           }
           const re = await call("POST", "/api/auth/reauth", { password });
           if (!re.ok) {
-            const text = await errorText(re);
-            if (re.status === 401 && text === "unauthorized") return onUnauthorized();
+            const { code, text } = await readError(re);
+            if (re.status === 401 && code === "common.unauthorized") return onUnauthorized();
             setMsg(re.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
             return;
           }

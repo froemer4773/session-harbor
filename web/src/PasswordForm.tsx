@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
-import { call, errorText } from "./api";
+import { call } from "./api";
+import { readError } from "./errors";
 
 const MIN_LENGTH = 12;
 
@@ -28,9 +29,9 @@ export function PasswordForm({ onUnauthorized }: { onUnauthorized: () => void })
         setOk(true);
         return;
       }
-      const text = await errorText(res);
+      const { code, text } = await readError(res);
       // 401 heißt hier meist „aktuelles Passwort falsch“; nur bei abgelaufener Sitzung zur Anmeldung zurück.
-      if (res.status === 401 && text === "unauthorized") return onUnauthorized();
+      if (res.status === 401 && code === "common.unauthorized") return onUnauthorized();
       setMsg(res.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
     } catch {
       setMsg("Keine Verbindung zum Server.");

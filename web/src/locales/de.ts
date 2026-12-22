@@ -35,4 +35,7 @@ export const de: Record<Key, string> = {
   "profile.password": "Passwort",
   "profile.passwordOff": "Die Anmeldung mit Passwort ist abgeschaltet, in der App geht nur noch der Passkey.",
   "profile.passwordFallback": "Als Fallback lässt sie sich auf dem Pi wieder einschalten:",
+  "err.unknown": "Fehler {status}",
+  "err.common.unauthorized": "Nicht angemeldet.",
+  "err.i18n.probe": "Hallo {name}",
 };
