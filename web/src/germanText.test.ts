@@ -79,6 +79,9 @@ const MIGRIERT = [
   "SshKeyHint.tsx",
   "HostSessions.tsx",
   "HostShell.tsx",
+  "TerminalCore.tsx",
+  "TerminalView.tsx",
+  "TerminalScreen.tsx",
 ];
 
 describe("findGermanText", () => {

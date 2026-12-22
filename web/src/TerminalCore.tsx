@@ -2,18 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { Key } from "./i18n";
+import { useT } from "./LanguageContext";
 
-export type ConnState = "verbinde" | "verbunden" | "getrennt";
+export type ConnState = "connecting" | "connected" | "disconnected";
 
-// Tasten, die auf dem Handy-Keyboard fehlen.
-const KEYS: { label: string; data: string; title: string; primary?: boolean }[] = [
-  { label: "Esc", data: "\x1b", title: "Escape" },
-  { label: "Tab", data: "\t", title: "Tabulator" },
-  { label: "↑", data: "\x1b[A", title: "Pfeil hoch" },
-  { label: "↓", data: "\x1b[B", title: "Pfeil runter" },
-  { label: "←", data: "\x1b[D", title: "Pfeil links" },
-  { label: "→", data: "\x1b[C", title: "Pfeil rechts" },
-  { label: "↵", data: "\r", title: "Eingabe (Enter)", primary: true },
+// Tasten, die auf dem Handy-Keyboard fehlen. Der Titel ist ein Wörterbuchschlüssel und wird erst beim Rendern übersetzt.
+const KEYS: { label: string; data: string; titleKey: Key; primary?: boolean }[] = [
+  { label: "Esc", data: "\x1b", titleKey: "terminalCore.escape" },
+  { label: "Tab", data: "\t", titleKey: "terminalCore.tab" },
+  { label: "↑", data: "\x1b[A", titleKey: "terminalCore.up" },
+  { label: "↓", data: "\x1b[B", titleKey: "terminalCore.down" },
+  { label: "←", data: "\x1b[D", titleKey: "terminalCore.left" },
+  { label: "→", data: "\x1b[C", titleKey: "terminalCore.right" },
+  { label: "↵", data: "\r", titleKey: "terminalCore.enter", primary: true },
 ];
 
 const FONT = '"JetBrains Mono", ui-monospace, monospace';
@@ -36,6 +38,7 @@ export function TerminalCore({
   onClosed: (code: number) => void;
   onUnauthorized: () => void;
 }) {
+  const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const sendInput = useRef<(data: string) => void>(() => {});
@@ -76,12 +79,12 @@ export function TerminalCore({
 
       const connect = () => {
         if (disposed) return;
-        cb.current.onState(retry === 0 ? "verbinde" : "getrennt");
+        cb.current.onState(retry === 0 ? "connecting" : "disconnected");
         const proto = location.protocol === "https:" ? "wss" : "ws";
         ws = new WebSocket(`${proto}://${location.host}${path}?cols=${term.cols}&rows=${term.rows}`);
         ws.onopen = () => {
           retry = 0;
-          cb.current.onState("verbunden");
+          cb.current.onState("connected");
           fit.fit();
           send({ type: "resize", cols: term.cols, rows: term.rows });
           term.focus();
@@ -100,14 +103,14 @@ export function TerminalCore({
             /* Netz weg: weiter versuchen */
           }
           if (disposed) return;
-          cb.current.onState("getrennt");
+          cb.current.onState("disconnected");
           timer = setTimeout(connect, Math.min(1000 * 2 ** retry, 15000));
           retry++;
         };
       };
 
       const dataSub = term.onData((data) => {
-        // „Strg“ aus der Tastenleiste wirkt auf das nächste getippte Zeichen.
+        // „Strg“ (Ctrl) aus der Tastenleiste wirkt auf das nächste getippte Zeichen.
         if (ctrlRef.current && data.length === 1) {
           const code = data.toUpperCase().charCodeAt(0);
           ctrlRef.current = false;
@@ -173,9 +176,9 @@ export function TerminalCore({
           className={"key" + (ctrl ? " active" : "")}
           onClick={toggleCtrl}
           aria-pressed={ctrl}
-          title="Strg für das nächste Zeichen"
+          title={t("terminalCore.ctrlTitle")}
         >
-          {ctrl ? "Strg ●" : "Strg"}
+          {ctrl ? t("terminalCore.ctrlOn") : t("terminalCore.ctrl")}
         </button>
         {KEYS.map((k) => (
           <button
@@ -183,8 +186,8 @@ export function TerminalCore({
             {...keep}
             className={"key" + (k.primary ? " primary" : "")}
             onClick={() => press(k.data)}
-            title={k.title}
-            aria-label={k.title}
+            title={t(k.titleKey)}
+            aria-label={t(k.titleKey)}
           >
             {k.label}
           </button>

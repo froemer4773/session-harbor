@@ -1,28 +1,32 @@
 import { useState } from "react";
+import { Key } from "./i18n";
+import { useT } from "./LanguageContext";
 import { ConnState, TerminalCore } from "./TerminalCore";
 import { goto, hostHref, terminalHref } from "./router";
 import { Session, useSessions } from "./useSessions";
 
-type State = "verbinde" | "verbunden" | "getrennt" | "nicht-laufend" | "nicht-gefunden" | "beendet" | "host-weg";
+type State = "connecting" | "connected" | "disconnected" | "notRunning" | "notFound" | "ended" | "hostGone";
 
-const STATUS_TEXT: Record<State, string> = {
-  verbinde: "verbinde …",
-  verbunden: "● verbunden",
-  getrennt: "○ getrennt, verbinde erneut …",
-  "nicht-laufend": "○ Claude Code läuft nicht",
-  "nicht-gefunden": "Session nicht gefunden",
-  beendet: "○ Verbindung beendet",
-  "host-weg": "? Host nicht erreichbar",
-};
+// Anzeigetexte aus dem Wörterbuch; die Zustände sind interne Kennungen.
+const STATUS_KEY = {
+  connecting: "terminalView.connecting",
+  connected: "terminalView.connected",
+  disconnected: "terminalView.disconnected",
+  notRunning: "terminalView.notRunning",
+  notFound: "terminalView.notFound",
+  ended: "terminalView.ended",
+  hostGone: "terminalView.hostGone",
+} as const satisfies Record<State, Key>;
 
 export function TerminalView({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
+  const t = useT();
   const { id, name } = session;
   const { sessions, act } = useSessions();
-  const [conn, setConn] = useState<ConnState>("verbinde");
+  const [conn, setConn] = useState<ConnState>("connecting");
   const [closedCode, setClosedCode] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const state: State =
-    closedCode === 4404 ? "nicht-gefunden" : closedCode === 4410 ? "host-weg" : closedCode === 4409 ? "nicht-laufend" : closedCode !== null ? "beendet" : conn;
+    closedCode === 4404 ? "notFound" : closedCode === 4410 ? "hostGone" : closedCode === 4409 ? "notRunning" : closedCode !== null ? "ended" : conn;
 
   function reconnect() {
     setClosedCode(null);
@@ -39,14 +43,14 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
   }
 
   const running = session.status === "läuft";
-  const flags = [session.autostart ? "Autostart an" : "Autostart aus", session.resume ? "Gespräch fortsetzen" : null]
+  const flags = [session.autostart ? t("terminalView.autostartOn") : t("terminalView.autostartOff"), session.resume ? t("terminalView.resume") : null]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <section className="term-panel glass" aria-label={`Claude Code Session ${name}`}>
+    <section className="term-panel glass" aria-label={t("terminalView.aria", { name })}>
       <div className="term-head">
-        <a className="btn btn-ghost btn-icon only-mobile" href={hostHref(session.hostId)} aria-label="Zurück zur Liste der Claude Code Sessions">
+        <a className="btn btn-ghost btn-icon only-mobile" href={hostHref(session.hostId)} aria-label={t("terminalView.back")}>
           ←
         </a>
         <div className="term-title">
@@ -54,7 +58,7 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           <select
             className="session-switch only-mobile"
             value={id}
-            aria-label="Claude Code Session wechseln"
+            aria-label={t("terminalView.switch")}
             onChange={(e) => goto(terminalHref(Number(e.target.value)))}
           >
             {sessions.map((s) => (
@@ -65,35 +69,35 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           </select>
           <div className="term-sub only-desktop">{flags}</div>
         </div>
-        <span className={"status " + (state === "verbunden" ? "on" : "off")} role="status">
-          {STATUS_TEXT[state]}
+        <span className={"status " + (state === "connected" ? "on" : "off")} role="status">
+          {t(STATUS_KEY[state])}
         </span>
         <div className="term-actions only-desktop">
           {running ? (
             <>
               <button className="btn" onClick={() => void restart()}>
-                Neustart
+                {t("terminalView.restart")}
               </button>
               <button className="btn btn-danger" onClick={() => void act("POST", `/api/sessions/${id}/stop`)}>
-                Stopp
+                {t("terminalView.stop")}
               </button>
             </>
           ) : (
             <button className="btn btn-primary" onClick={() => void startAndConnect()}>
-              Starten
+              {t("terminalView.start")}
             </button>
           )}
         </div>
       </div>
-      {(state === "nicht-laufend" || state === "beendet" || state === "getrennt" || state === "host-weg") && (
+      {(state === "notRunning" || state === "ended" || state === "disconnected" || state === "hostGone") && (
         <div className="term-notice">
-          {state === "nicht-laufend" ? (
+          {state === "notRunning" ? (
             <button className="btn btn-primary" onClick={() => void startAndConnect()}>
-              Starten und verbinden
+              {t("terminalView.startAndConnect")}
             </button>
           ) : (
             <button className="btn" onClick={reconnect}>
-              Neu verbinden
+              {t("terminalView.reconnect")}
             </button>
           )}
         </div>

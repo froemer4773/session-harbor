@@ -9,9 +9,9 @@ import { HostEntry } from "./useHosts";
 
 // Die Verbindungszustände (`ConnState`) sind Schnittstellenwerte; angezeigt wird der Text aus dem Wörterbuch.
 const STATUS_KEY = {
-  verbinde: "hostShell.connecting",
-  verbunden: "hostShell.connected",
-  getrennt: "hostShell.reconnecting",
+  connecting: "hostShell.connecting",
+  connected: "hostShell.connected",
+  disconnected: "hostShell.reconnecting",
 } as const satisfies Record<ConnState, Key>;
 
 // Reiter „Shell“: normales Terminal auf dem Host (nicht in einer tmux-Session), zum Beispiel für Updates.
@@ -19,7 +19,7 @@ const STATUS_KEY = {
 export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnauthorized: () => void }) {
   const t = useT();
   const hostId = host.id;
-  const [conn, setConn] = useState<ConnState>("verbinde");
+  const [conn, setConn] = useState<ConnState>("connecting");
   const [closedCode, setClosedCode] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [password, setPassword] = useState("");
@@ -29,7 +29,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
 
   function reconnect() {
     setClosedCode(null);
-    setConn("verbinde");
+    setConn("connecting");
     setAttempt((a) => a + 1);
   }
 
@@ -91,7 +91,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
               : t("hostShell.subLocal")}
           </div>
         </div>
-        <span className={"status " + (conn === "verbunden" && closedCode === null ? "on" : "off")} role="status">
+        <span className={"status " + (conn === "connected" && closedCode === null ? "on" : "off")} role="status">
           {status}
         </span>
       </div>
