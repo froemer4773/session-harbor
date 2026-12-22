@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "./LanguageContext";
-import { hostHome, hostHref, LOCAL_HOST, Route, terminalHref } from "./router";
+import { hostHome, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
 import { sessionLabel, useSessions } from "./useSessions";
@@ -147,8 +147,8 @@ function GroupHead({
   title: string;
   open: boolean;
   onToggle: () => void;
-  addHref: string;
-  addLabel: string;
+  addHref?: string;
+  addLabel?: string;
 }) {
   return (
     <div className="sb-ghead">
@@ -156,9 +156,11 @@ function GroupHead({
         <Icon name="chevron" />
         {title}
       </button>
-      <a className="sb-add" href={addHref} aria-label={addLabel} title={addLabel}>
-        <Icon name="plus" />
-      </a>
+      {addHref && (
+        <a className="sb-add" href={addHref} aria-label={addLabel} title={addLabel}>
+          <Icon name="plus" />
+        </a>
+      )}
     </div>
   );
 }
@@ -237,13 +239,7 @@ export function Shell({
           </nav>
 
           <nav className="sb-group" aria-label={t("nav.sessions")}>
-            <GroupHead
-              title={t("nav.claudeCode")}
-              open={ccOpen}
-              onToggle={() => toggleGroup("cc")}
-              addHref={hostHref(LOCAL_HOST.id, "neu")}
-              addLabel={t("nav.newSession")}
-            />
+            <GroupHead title={t("nav.claudeCode")} open={ccOpen} onToggle={() => toggleGroup("cc")} />
             {ccOpen && sessions.length === 0 && <p className="muted small sb-empty sb-text">{t("nav.noSessions")}</p>}
             {ccOpen &&
               sortedSessions.map((s) => {

@@ -162,7 +162,6 @@ export const de: Record<Key, string> = {
   "nav.hostTip": "Host {name}",
   "nav.sessions": "Claude Code Sessions",
   "nav.claudeCode": "Claude Code",
-  "nav.newSession": "Neue Claude Code Session",
   "nav.noSessions": "Keine Claude Code Sessions",
   "nav.sessionTip": "{name}, {status}",
   "nav.sessionTipHost": "{name}, {status}, {host}",

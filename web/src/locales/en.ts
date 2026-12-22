@@ -161,7 +161,6 @@ export const en = {
   "nav.hostTip": "Host {name}",
   "nav.sessions": "Claude Code sessions",
   "nav.claudeCode": "Claude Code",
-  "nav.newSession": "New Claude Code session",
   "nav.noSessions": "No Claude Code sessions",
   "nav.sessionTip": "{name}, {status}",
   "nav.sessionTipHost": "{name}, {status}, {host}",
