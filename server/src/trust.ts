@@ -30,7 +30,7 @@ export function trustFolder(configFile: string, folder: string): void {
   root.projects = map;
 
   // Atomar ersetzen: Temporärdatei im selben Ordner, gleiche Zugriffsrechte, dann umbenennen.
-  const tmp = path.join(path.dirname(configFile), `.claude.json.tmux-manager-${process.pid}.tmp`);
+  const tmp = path.join(path.dirname(configFile), `.claude.json.session-harbor-${process.pid}.tmp`);
   writeFileSync(tmp, JSON.stringify(root, null, 2), { mode });
   renameSync(tmp, configFile);
 }

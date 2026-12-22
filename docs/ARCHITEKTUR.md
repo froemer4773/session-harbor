@@ -7,7 +7,7 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 - **Server** (`server/`): Node.js 22, TypeScript, Fastify, SQLite (`node:sqlite`, kein natives Modul), `node-pty`. Baut in `server/src/app.ts` die Fastify-App und liefert das gebaute Frontend (`web/dist`) mit aus.
 - **Frontend** (`web/`): React, Vite, TypeScript, xterm.js. Responsiv für Desktop und Handy.
 - **Arbeitsweise:** npm workspaces. tmux und `node-pty` gibt es nicht auf jedem Entwicklungsrechner (z. B. nicht unter Windows). Alles, was davon abhängt, steckt hinter Schnittstellen (`TmuxDriver`, `SpawnPty`, `SshDeps`), damit die Logik mit Attrappen getestet werden kann.
-- Konfiguration über Umgebungsvariablen bzw. die Datei `~/.config/tmux-manager.env`, siehe README.
+- Konfiguration über Umgebungsvariablen bzw. die Datei `~/.config/session-harbor.env`, siehe README.
 
 ## Befehle
 

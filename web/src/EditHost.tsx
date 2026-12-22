@@ -156,7 +156,7 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
             <>
               {" "}
               {t("editHost.localBefore")}
-              <code>~/.config/tmux-manager.env</code>
+              <code>~/.config/session-harbor.env</code>
               {t("editHost.localAfter")}
             </>
           )}

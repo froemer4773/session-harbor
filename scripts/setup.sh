@@ -174,7 +174,9 @@ fi
 
 # --- 5. Konfiguration ------------------------------------------------------------------------
 step "4/5  Konfiguration"
-ENV_FILE="$HOME/.config/tmux-manager.env"
+ENV_FILE="$HOME/.config/session-harbor.env"
+# Frühere Installationen nannten die Datei tmux-manager.env.
+if [ -f "$HOME/.config/tmux-manager.env" ] && [ ! -e "$ENV_FILE" ] && [ "$DRY" != 1 ]; then mv "$HOME/.config/tmux-manager.env" "$ENV_FILE"; fi
 PORT="${PORT_ARG:-3100}"
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -f "$ENV_FILE" ]; then

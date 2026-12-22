@@ -2,7 +2,7 @@
 
 Fehlermeldungen, Ideen und Verbesserungen sind willkommen.
 
-- **Fehler und Wünsche:** als Issue, mit der Version, dem System (Distribution, Node-, tmux-Version) und – wenn möglich – den Schritten zum Nachstellen und dem Log (`journalctl --user -u tmux-manager`). **Bitte keine Zugangsdaten, Schlüssel, Hostnamen oder Adressen in Issues posten.**
+- **Fehler und Wünsche:** als Issue, mit der Version, dem System (Distribution, Node-, tmux-Version) und – wenn möglich – den Schritten zum Nachstellen und dem Log (`journalctl --user -u session-harbor`). **Bitte keine Zugangsdaten, Schlüssel, Hostnamen oder Adressen in Issues posten.**
 - **Sicherheitslücken:** nicht öffentlich, siehe [SECURITY.md](SECURITY.md).
 - **Code:** Vor größeren Änderungen bitte zuerst ein Issue. Regeln für den Code stehen in [CLAUDE.md](CLAUDE.md), der Aufbau in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md). Vor dem Pull Request müssen `npm run check`, `npm test` und `npm run build` fehlerfrei laufen (Node ≥ 22). Tests nutzen Attrappen und starten nie echtes tmux oder ssh.
 - **Sprache:** Oberfläche, Kommentare und Doku sind deutsch. Issues und Pull Requests sind auf Deutsch oder Englisch möglich.

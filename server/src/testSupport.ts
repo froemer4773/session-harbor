@@ -26,12 +26,12 @@ export class FakeTmux implements TmuxDriver {
 }
 
 export function tempProjectsDir(): string {
-  return mkdtempSync(path.join(tmpdir(), "tmux-manager-test-"));
+  return mkdtempSync(path.join(tmpdir(), "session-harbor-test-"));
 }
 
 // Legt eine Claude-Konfigurationsdatei mit dem angegebenen Inhalt in einem Wegwerf-Ordner an.
 export function tempClaudeConfig(content: unknown = { numStartups: 7, projects: {} }): string {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "tmux-manager-claude-")), ".claude.json");
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "session-harbor-claude-")), ".claude.json");
   writeFileSync(file, JSON.stringify(content, null, 2));
   return file;
 }
@@ -84,7 +84,7 @@ export class FakeSsh implements SshDeps {
   result: RunResult = { stdout: "", stderr: "", code: 0 };
   known = new Map<number, string>();
   async ensureKey() {
-    return { keyFile: "/data/ssh/id_ed25519", publicKey: "ssh-ed25519 AAAAFAKEKEY tmux-manager" };
+    return { keyFile: "/data/ssh/id_ed25519", publicKey: "ssh-ed25519 AAAAFAKEKEY session-harbor" };
   }
   async scanHostKeys(address: string, port: number) {
     this.scans.push([address, port]);

@@ -26,16 +26,16 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
 fi
 echo "Node $(node -v)"
 
+echo "==> Dienstdatei aktualisieren"
+./scripts/install.sh >/dev/null
+
 # PORT aus der Dienst-Konfiguration übernehmen, falls gesetzt.
-ENV_FILE="$HOME/.config/tmux-manager.env"
+ENV_FILE="$HOME/.config/session-harbor.env"
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
 PORT="${PORT:-3100}"
 # Die App lauscht auf HOST aus der Konfiguration (z. B. die LAN-Adresse), nicht auf 127.0.0.1: dort würde der Health-Check ins Leere laufen.
 CHECK_HOST="${HOST:-127.0.0.1}"
 [ "$CHECK_HOST" = "0.0.0.0" ] && CHECK_HOST="127.0.0.1"
-
-echo "==> Dienstdatei aktualisieren"
-./scripts/install.sh >/dev/null
 
 echo "==> npm ci"
 npm ci
@@ -44,7 +44,7 @@ echo "==> build"
 npm run build
 
 echo "==> Dienst neu starten"
-systemctl --user restart tmux-manager.service
+systemctl --user restart session-harbor.service
 
 echo "==> Health-Check ($CHECK_HOST:$PORT)"
 for _ in $(seq 1 15); do
@@ -56,5 +56,5 @@ for _ in $(seq 1 15); do
 done
 
 echo "FEHLER: App antwortet nicht. Log:" >&2
-journalctl --user -u tmux-manager.service -n 30 --no-pager >&2
+journalctl --user -u session-harbor.service -n 30 --no-pager >&2
 exit 1

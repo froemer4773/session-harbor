@@ -63,7 +63,7 @@ echo "${B}Prüfen${N}"
 IP="$(px hostname -I | awk '{print $1}')"
 URL="http://$IP:3100"
 getc() { px curl -fsS --max-time 10 "$@"; }
-check "Dienst läuft" px systemctl --user is-active --quiet tmux-manager
+check "Dienst läuft" px systemctl --user is-active --quiet session-harbor
 check "Gesundheitsprüfung antwortet" getc "$URL/api/health"
 check "Ersteinrichtung ist angeboten" bash -c "$(declare -f px getc); NAME='$NAME'; getc '$URL/api/auth/config' | grep -q '\"setupRequired\":true'"
 CODE="$(px cat /home/pi/session-harbor/data/setup-code 2>/dev/null || true)"
@@ -78,7 +78,7 @@ check "Claude Code ist installiert (~/.local/bin/claude)" px bash -c '~/.local/b
 check "doctor sagt, dass der Claude-Login noch fehlt (Hinweis, kein Fehler)" bash -c "$(declare -f px); NAME='$NAME'; px bash -c 'cd ~/session-harbor && ./scripts/doctor.sh' | grep -q 'Nicht bei Claude angemeldet'"
 echo "${B}Setup ein zweites Mal ausführen (muss verlaufen, ohne etwas zu zerstören)${N}"
 check "Zweiter Lauf geht durch" px bash -c "cd ~/session-harbor && ./scripts/setup.sh $SETUP_ARGS"
-check "Konfiguration enthält INSECURE_HTTP=1 (gewählt mit --http)" px grep -qx 'INSECURE_HTTP=1' /home/pi/.config/tmux-manager.env
+check "Konfiguration enthält INSECURE_HTTP=1 (gewählt mit --http)" px grep -qx 'INSECURE_HTTP=1' /home/pi/.config/session-harbor.env
 check "Anmeldung setzt ein Cookie ohne Secure (sonst speichert der Browser es über http nicht)" bash -c "$(declare -f px); NAME='$NAME'; H=\"\$(px curl -si -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/login)\"; echo \"\$H\" | grep -qi '^set-cookie: sid=' && ! echo \"\$H\" | grep -i '^set-cookie:' | grep -qi secure"
 check "Benutzer ist noch da (Anmeldung geht)" bash -c "$(declare -f px); NAME='$NAME'; px curl -fsS -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/login | grep -q tester"
 

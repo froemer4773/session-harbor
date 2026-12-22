@@ -157,7 +157,7 @@ export function realSshDeps(dir: string): SshDeps {
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         if (!existsSync(keyFile)) {
           // Ohne Passwortsatz (-N ""), nur erzeugen, wenn es noch keinen gibt (ssh-keygen würde sonst nachfragen).
-          const r = await execFileResult("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "tmux-manager", "-f", keyFile], { timeout: 15_000 });
+          const r = await execFileResult("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "session-harbor", "-f", keyFile], { timeout: 15_000 });
           if (r.code !== 0) throw new Error("Der SSH-Schlüssel konnte nicht erzeugt werden (ist ssh-keygen installiert?).");
         }
         chmodSync(keyFile, 0o600);
