@@ -387,32 +387,14 @@ Neuaufbau auf einem frischen Pi: installieren, Admin anlegen, Sicherung einspiel
 
 ## Entwicklung
 
-Entwickelt werden kann auch unter Windows, ausgeführt wird auf einem Linux-Rechner. tmux und node-pty gibt es unter Windows nicht, Tests nutzen Attrappen. Vite 7 und Vitest 5 brauchen Node ab 22.12. Echte SSH-Verbindungen gibt es nur auf dem Pi, in Tests ersetzt eine Attrappe `ssh`. Bei jedem Push prüft GitHub Actions Typen, Tests und Build (`.github/workflows/ci.yml`).
+Mitmachen, Entwicklungsumgebung, Tests und Hinweise zum Testen der Installation stehen in [CONTRIBUTING.md](CONTRIBUTING.md). Die Kurzfassung (Node ab 22.12):
 
 ```bash
 npm install
-npm run check      # Typprüfung beider Pakete
-npm test           # Vitest im Server
+npm run check   # Typprüfung
+npm test        # Tests
 npm run build
-npm audit          # sollte 0 Schwachstellen melden
-npm run dev -w server   # und in einem zweiten Terminal:
-npm run dev -w web      # Vite leitet /api an Port 3100 weiter
 ```
-
-Bilder für diese README neu aufnehmen (nach Änderungen an der Oberfläche): `npm run build`, dann den Demo-Server mit erfundenen Daten starten (`cd server && npx tsx ../scripts/screenshots/demo-server.mts`) und in einem zweiten Terminal `node scripts/screenshots/take.mjs`. Dafür braucht es `playwright-core` und ein Chromium (Hinweise im Kopf von `take.mjs`).
-
-Installation testen (braucht Docker): `./scripts/test-install.sh` startet ein frisches Debian 12 mit systemd in einem Wegwerf-Container, führt dort `setup.sh` aus und prüft Dienst, Ersteinrichtung im Browser, `doctor` und einen zweiten Lauf (Download rund 500 MB, einige Minuten, auf dem Rechner bleibt nichts zurück).
-
-Nur auf dem Pi prüfbar (echtes tmux und node-pty):
-
-```bash
-npm run tmux-check -w server       # tmux-Treiber mit Wegwerf-Session
-npm run pty-check -w server        # node-pty und tmux attach
-npm run terminal-check -w server   # Terminal-Start wie in der App
-npm run ssh-check -w server -- BENUTZER ADRESSE [PORT]   # echter SSH-Weg zu einem Fremdhost (Fingerabdruck, Anmeldetest)
-```
-
-Zeilenenden sind über `.gitattributes` auf LF festgelegt, auch unter Windows (wichtig für die Skripte auf dem Pi).
 
 ## Fehlersuche
 
