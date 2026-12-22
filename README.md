@@ -213,37 +213,7 @@ Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und H
 
 ## Aktualisieren
 
-Ausgeliefert wird nur, was nach GitHub gepusht ist: Der Pi holt per `git pull`.
-
-**Von Windows aus**, im Repo-Ordner (Terminal auf dem Notebook, nicht auf dem Pi):
-
-```powershell
-$env:TMUX_PI_HOST = "pi@HOST"        # Benutzer und Name oder Adresse des Pi
-.\scripts\deploy.ps1 -Dir session-harbor
-```
-
-Das Skript verbindet sich per SSH und ruft auf dem Pi `scripts/deploy.sh` auf. Ohne SSH-Schlüssel fragt es jedes Mal nach dem Passwort. Einmalig einen Schlüssel einrichten:
-
-```powershell
-ssh-keygen -t ed25519
-type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh pi@HOST "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
-```
-
-Hat der Schlüssel eine Passphrase („Enter passphrase for key …“), fragt ssh bei jedem Deploy danach, solange unter Windows kein `ssh-agent` läuft (der Dienst ist standardmäßig deaktiviert). Einmalig einrichten:
-
-```powershell
-# PowerShell als Administrator
-Set-Service ssh-agent -StartupType Manual
-Start-Service ssh-agent
-# normale PowerShell, Passphrase einmal eingeben (gilt bis zum Neustart oder Stoppen des Dienstes)
-ssh-add $env:USERPROFILE\.ssh\id_ed25519
-```
-
-Den Host muss man nicht jedes Mal mit `-PiHost` angeben: `[Environment]::SetEnvironmentVariable("TMUX_PI_HOST", "pi@HOST", "User")` setzt ihn dauerhaft. Das gilt aber erst, wenn das Terminalprogramm (z. B. Windows Terminal) komplett geschlossen und neu gestartet wurde; ein neuer Tab erbt den alten Stand. Im offenen Fenster hilft `$env:TMUX_PI_HOST = "pi@HOST"`.
-
-Danach läuft `deploy.ps1` ohne Abfrage. „pi@HOST's password:“ statt der Passphrase heißt dagegen, dass der öffentliche Schlüssel noch nicht auf dem Pi in `~/.ssh/authorized_keys` steht (siehe oben).
-
-**Auf dem Pi selbst** genügt `./scripts/deploy.sh` im Repo-Ordner. Das Skript holt den Stand, nutzt dieselbe Node-Version wie der Dienst (`.nvmrc`, mindestens 22), aktualisiert die Dienstdatei, installiert mit `npm ci`, baut neu, startet den Dienst neu und prüft `/api/health`. Am Ende steht „OK: App läuft.“. Laufende tmux-Sessions bleiben beim Neustart bestehen.
+Zum Aktualisieren rufst du im Ordner der App `./scripts/deploy.sh` auf. Das Skript holt den Stand, nutzt dieselbe Node-Version wie der Dienst (`.nvmrc`, mindestens 22), aktualisiert die Dienstdatei, installiert mit `npm ci`, baut neu, startet den Dienst neu und prüft `/api/health`. Am Ende steht „OK: App läuft.“. Laufende tmux-Sessions bleiben beim Neustart bestehen.
 
 Nach einem Update die Seite im Browser mit `Strg+F5` neu laden, am Handy den Tab schließen und neu öffnen, sonst kann noch die alte Version im Cache liegen.
 
@@ -401,7 +371,6 @@ npm run build
 - **Zuerst:** `npm run doctor` im Ordner der App prüft Voraussetzungen, Dienst und Konfiguration und nennt bei jedem Problem die Abhilfe.
 - **Log:** `journalctl --user -u tmux-manager -n 50 --no-pager`. Das Terminal protokolliert Öffnen, erste Ausgabe, Ende des tmux-Clients und beim Schließen die Zähler `bytesOut` und `messagesIn`.
 - **Erreichbar?** `curl http://HOST:PORT/api/health` liefert `{"status":"ok"}`.
-- **Terminal bleibt leer, obwohl „verbunden“ steht:** Das Build-Ziel `es2022` in `web/vite.config.ts` nicht zurückdrehen (Fehler in `@xterm/xterm` 6.0.0, Details in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)). Zum Eingrenzen hilft `npm run terminal-check -w server` auf dem Pi.
 - **Proxy meldet 500:** Felder im Proxy-Eintrag prüfen (siehe oben). Meldet er 502, lauscht die App nicht auf der eingetragenen Adresse (`HOST` in der Konfiguration, danach Dienst neu starten).
 - **Claude fragt im Terminal nach „Trust this folder?“:** Der Ordner ist nicht als vertraut eingetragen (z. B. ein bestehender Ordner oder ein eingespielter). Im Web-Terminal bestätigen, markiert ist zuerst „No, exit“, mit den Pfeiltasten auf „Yes, I trust this folder“ wechseln.
 - **Session erscheint nicht in der Claude-App am Handy:** Im Terminal der Session nachsehen, ob Claude noch auf eine Frage wartet, und in den Host-Details prüfen, ob der Login gültig ist.

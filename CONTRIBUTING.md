@@ -36,6 +36,40 @@ npm run ssh-check -w server -- BENUTZER ADRESSE [PORT]   # echter SSH-Weg zu ein
 
 Zeilenenden sind über `.gitattributes` auf LF festgelegt, auch unter Windows (wichtig für die Skripte auf dem Pi).
 
+### Deploy von Windows aus
+
+Für Entwickler, die unter Windows arbeiten und auf einen Pi ausliefern (Terminal auf dem Entwicklungsrechner, nicht auf dem Pi). Ausgeliefert wird nur, was nach GitHub gepusht ist: Der Pi holt per `git pull`.
+
+```powershell
+$env:TMUX_PI_HOST = "pi@HOST"        # Benutzer und Name oder Adresse des Pi
+.\scripts\deploy.ps1 -Dir session-harbor
+```
+
+Das Skript verbindet sich per SSH und ruft auf dem Pi `scripts/deploy.sh` auf. Ohne SSH-Schlüssel fragt es jedes Mal nach dem Passwort. Einmalig einen Schlüssel einrichten:
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh pi@HOST "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+Hat der Schlüssel eine Passphrase („Enter passphrase for key …“), fragt ssh bei jedem Deploy danach, solange unter Windows kein `ssh-agent` läuft (der Dienst ist standardmäßig deaktiviert). Einmalig einrichten:
+
+```powershell
+# PowerShell als Administrator
+Set-Service ssh-agent -StartupType Manual
+Start-Service ssh-agent
+# normale PowerShell, Passphrase einmal eingeben (gilt bis zum Neustart oder Stoppen des Dienstes)
+ssh-add $env:USERPROFILE\.ssh\id_ed25519
+```
+
+Den Host muss man nicht jedes Mal mit `-PiHost` angeben: `[Environment]::SetEnvironmentVariable("TMUX_PI_HOST", "pi@HOST", "User")` setzt ihn dauerhaft. Das gilt aber erst, wenn das Terminalprogramm (z. B. Windows Terminal) komplett geschlossen und neu gestartet wurde; ein neuer Tab erbt den alten Stand. Im offenen Fenster hilft `$env:TMUX_PI_HOST = "pi@HOST"`.
+
+Danach läuft `deploy.ps1` ohne Abfrage. „pi@HOST's password:“ statt der Passphrase heißt dagegen, dass der öffentliche Schlüssel noch nicht auf dem Pi in `~/.ssh/authorized_keys` steht (siehe oben).
+
+### Typische Stolperfallen
+
+- **Terminal bleibt leer, obwohl „verbunden“ steht:** Das Build-Ziel `es2022` in `web/vite.config.ts` nicht zurückdrehen (Fehler in `@xterm/xterm` 6.0.0, Details in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)). Zum Eingrenzen hilft `npm run terminal-check -w server` auf dem Pi.
+
 ## Lizenz von Beiträgen
 
 Das Projekt steht unter der [PolyForm Shield License 1.0.0](LICENSE). Mit einem Pull Request erklärst du, dass du die Rechte an deinem Beitrag hast und ihn unter dieser Lizenz zur Verfügung stellst. Du räumst dem Lizenzgeber außerdem das Recht ein, ihn auch unter späteren oder anderen Lizenzen des Projekts zu veröffentlichen (damit sich die Lizenz später ändern lässt, ohne alle Beitragenden einzeln fragen zu müssen). Wenn du damit nicht einverstanden bist, reiche den Beitrag bitte nicht ein.
