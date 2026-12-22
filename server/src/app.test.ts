@@ -562,7 +562,7 @@ test("Terminal hängt per tmux attach an die Session und leitet Ein- und Ausgabe
   await until(() => ptys.length === 1);
 
   expect(ptys[0]!.file).toBe("tmux");
-  expect(ptys[0]!.args).toEqual(["-u", "attach-session", "-t", "=mein-proj"]);
+  expect(ptys[0]!.args).toEqual(["-u", "attach-session", "-t", "=mein-proj", ";", "set-option", "mouse", "on"]);
   expect(ptys[0]!.size).toEqual({ cols: 100, rows: 30 });
 
   ptys[0]!.emit("hallo\r\n");

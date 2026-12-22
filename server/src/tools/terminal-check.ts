@@ -9,7 +9,7 @@ await realTmux.start(name, process.cwd(), ["sh", "-c", "echo terminal-ok; sleep 
 
 let ok = false;
 try {
-  const term = await realSpawnPty("tmux", ["-u", "attach-session", "-t", `=${name}`], { cols: 100, rows: 30 });
+  const term = await realSpawnPty("tmux", ["-u", "attach-session", "-t", `=${name}`, ";", "set-option", "mouse", "on"], { cols: 100, rows: 30 });
   let out = "";
   let exited: { exitCode: number; signal?: number } | undefined;
   term.onData((d) => (out += d));
