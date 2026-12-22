@@ -5,6 +5,7 @@
 # Einzeiler:  curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh | bash
 # Im Repo:    ./scripts/setup.sh
 # Optionen:   --yes (alle Rückfragen mit Ja, außer der Installation von Claude Code), --lan (auch von anderen Geräten im Netz erreichbar),
+#             --http (mit --lan: reiner Heimnetzbetrieb ohne HTTPS, setzt INSECURE_HTTP=1; ohne diese Option verlangt die Anmeldung HTTPS),
 #             --install-claude (Claude Code ohne Rückfrage installieren), --port N,
 #             --dry-run (nur anzeigen, was passieren würde)
 set -euo pipefail
@@ -13,15 +14,16 @@ REPO_URL="${SESSION_HARBOR_REPO:-https://github.com/froemer4773/session-harbor.g
 TARGET="${SESSION_HARBOR_DIR:-$HOME/session-harbor}"
 NVM_VERSION="v0.40.1"
 
-YES=0; LAN=""; PORT_ARG=""; DRY=0; INSTALL_CLAUDE=0
+YES=0; LAN=""; HTTP_ONLY=0; PORT_ARG=""; DRY=0; INSTALL_CLAUDE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
     --lan) LAN=1 ;;
+    --http) HTTP_ONLY=1 ;;
     --install-claude) INSTALL_CLAUDE=1 ;;
     --port) PORT_ARG="${2:?--port braucht eine Zahl}"; shift ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,10p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 2 ;;
   esac
   shift
@@ -171,23 +173,44 @@ PORT="${PORT_ARG:-3100}"
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -f "$ENV_FILE" ]; then
   good "Vorhandene Konfiguration bleibt unverändert ($ENV_FILE)"
+  if [ "$HTTP_ONLY" = 1 ] && ! grep -q '^INSECURE_HTTP=1' "$ENV_FILE"; then
+    note "--http wirkt nur bei neuer Konfiguration. Für HTTP im Heimnetz die Zeile INSECURE_HTTP=1 selbst in $ENV_FILE eintragen und neu starten."
+  fi
 else
   HOSTADDR=127.0.0.1
   if [ -z "$LAN" ] && [ -n "$LAN_IP" ]; then
     say "  Standardmäßig ist die App nur auf diesem Rechner erreichbar (sicherste Einstellung)."
     ask "Soll sie auch von anderen Geräten im Netzwerk erreichbar sein (z. B. vom Handy)?" n && LAN=1
   fi
+  INSECURE=0
   if [ -n "$LAN" ]; then
     [ -n "$LAN_IP" ] || die "Die Netzwerkadresse dieses Rechners wurde nicht gefunden."
     HOSTADDR="$LAN_IP"
-    note "Ohne HTTPS nur im vertrauten Heimnetz verwenden. Für den Zugriff von außen einen Reverse Proxy mit HTTPS davorsetzen (siehe README)."
+    if [ "$HTTP_ONLY" = 1 ]; then
+      INSECURE=1
+    elif [ "$YES" = 0 ]; then
+      say
+      say "  Die Anmeldung verlangt standardmäßig HTTPS: Browser speichern das Sitzungs-Cookie über einfaches http:// nur auf diesem Rechner (localhost)."
+      say "  Von anderen Geräten gibt es dann zwei Wege:"
+      say "    1. HTTPS: ein Reverse Proxy davor (siehe README). Sicher, auch von außen. Das ist die Vorgabe."
+      say "    2. Nur HTTP im Heimnetz, ohne Proxy. ${Y}Achtung:${N} Passwort und Sitzung laufen unverschlüsselt durch dein Netz,"
+      say "       und Passkeys gehen so nicht. Nur in einem vertrauten Heimnetz, nie aus dem Internet erreichbar machen."
+      ask "Nur HTTP im Heimnetz verwenden (INSECURE_HTTP=1)?" n && INSECURE=1
+    fi
+    if [ "$INSECURE" = 1 ]; then
+      note "HTTP ohne Verschlüsselung gewählt. Nur im vertrauten Heimnetz verwenden, nie aus dem Internet erreichbar machen."
+    else
+      note "Mit HTTPS-Pflicht: von anderen Geräten brauchst du einen Reverse Proxy mit HTTPS (siehe README). Nur HTTP im Heimnetz: ./scripts/setup.sh --lan --http"
+    fi
   fi
-  if [ "$DRY" = 1 ]; then say "  [Probelauf] $ENV_FILE schreiben: HOST=$HOSTADDR PORT=$PORT"
+  INSECURE_NOTE=""; [ "$INSECURE" = 1 ] && INSECURE_NOTE=" INSECURE_HTTP=1"
+  if [ "$DRY" = 1 ]; then say "  [Probelauf] $ENV_FILE schreiben: HOST=$HOSTADDR PORT=$PORT${INSECURE_NOTE}"
   else
     mkdir -p "$(dirname "$ENV_FILE")"
     printf 'HOST=%s\nPORT=%s\n' "$HOSTADDR" "$PORT" > "$ENV_FILE"
+    [ "$INSECURE" = 1 ] && printf 'INSECURE_HTTP=1\n' >> "$ENV_FILE"
     chmod 600 "$ENV_FILE"
-    good "Konfiguration geschrieben: HOST=$HOSTADDR, PORT=$PORT"
+    good "Konfiguration geschrieben: HOST=$HOSTADDR, PORT=$PORT${INSECURE_NOTE}"
   fi
 fi
 
@@ -200,21 +223,29 @@ DEPLOY_PULLED=1 run ./scripts/deploy.sh
 [ "$DRY" = 1 ] && { say; note "Probelauf beendet, nichts wurde verändert."; exit 0; }
 set -a; [ -f "$ENV_FILE" ] && . "$ENV_FILE"; set +a
 HOSTADDR="${HOST:-127.0.0.1}"; PORT="${PORT:-3100}"; DATA="${DATA_DIR:-$APPDIR/data}"
+HTTP_MODE=0; [ "${INSECURE_HTTP:-}" = 1 ] && HTTP_MODE=1
 SHOWN="$HOSTADDR"; [ "$SHOWN" = 0.0.0.0 ] && SHOWN="${LAN_IP:-127.0.0.1}"
 for _ in $(seq 1 20); do [ -f "$DATA/setup-code" ] && break; sleep 1; done
 
 say
 say "${G}${B}Fertig.${N} SessionHarbor läuft."
 say
-say "  Adresse:  ${B}http://$SHOWN:$PORT${N}"
+if [ "$SHOWN" != 127.0.0.1 ] && [ "$HTTP_MODE" = 0 ]; then
+  say "  Adresse:  ${B}http://$SHOWN:$PORT${N}   (nur hinter einem Reverse Proxy mit HTTPS, siehe README)"
+  say "  ${Y}!${N} Die Anmeldung verlangt HTTPS. Über http://$SHOWN:$PORT wirst du nach der Einrichtung nicht angemeldet bleiben."
+else
+  say "  Adresse:  ${B}http://$SHOWN:$PORT${N}"
+fi
+[ "$HTTP_MODE" = 1 ] && say "  ${Y}!${N} Betrieb ohne HTTPS (INSECURE_HTTP=1): nur im vertrauten Heimnetz verwenden, Passkeys gehen so nicht."
 if [ -f "$DATA/setup-code" ]; then
   say "  Einrichtungscode:  ${B}$(cat "$DATA/setup-code")${N}"
   say
   say "  1. Öffne die Adresse im Browser."
   say "  2. Gib den Einrichtungscode ein und lege deinen Zugang an."
-  say "  3. Lege im Profil einen Passkey an (Anmeldung ohne Passwort)."
+  NEXT=3
+  if [ "$HTTP_MODE" = 0 ]; then say "  3. Lege im Profil einen Passkey an (Anmeldung ohne Passwort)."; NEXT=4; fi
   if [ -n "${CLAUDE:-}" ] && [ -x "$CLAUDE" ] && [ "$CLAUDE_LOGIN" = 0 ]; then
-    say "  4. Melde Claude Code auf diesem Rechner an:  ${B}$CLAUDE auth login${N}"
+    say "  $NEXT. Melde Claude Code auf diesem Rechner an:  ${B}$CLAUDE auth login${N}"
   fi
 else
   say "  Es gibt schon einen Benutzer: melde dich mit deinem Zugang an."

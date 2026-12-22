@@ -3,14 +3,18 @@
 # Braucht Docker. Der Container hat systemd und einen Benutzer „pi“, aber weder tmux noch git noch Build-Werkzeuge.
 # Es wird nichts auf dem Rechner verändert, auf dem du das ausführst; der Container wird am Ende gelöscht.
 #
-# Aufruf im Repo-Ordner: ./scripts/test-install.sh [--keep]   (--keep: Container nicht löschen, zum Nachsehen)
+# Aufruf im Repo-Ordner: ./scripts/test-install.sh [--keep] [--github]
+#   --keep:   Container nicht löschen, zum Nachsehen
+#   --github: den ganzen Weg wie ein neuer Benutzer testen: kein Kopieren des Arbeitsordners, sondern der Einzeiler aus der README
+#             (curl … | bash, Programm kommt per git clone von GitHub). Prüft also den gepushten Stand von main.
 # Dauer: einige Minuten (Pakete laden, App bauen). Download: rund 500 MB.
 set -euo pipefail
 
 APPDIR="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="session-harbor-install-test"
 NAME="session-harbor-install-test-$$"
-KEEP=0; [ "${1:-}" = "--keep" ] && KEEP=1
+KEEP=0; GITHUB=0
+for a in "$@"; do case "$a" in --keep) KEEP=1 ;; --github) GITHUB=1 ;; *) echo "Unbekannte Option: $a" >&2; exit 2 ;; esac; done
 command -v docker >/dev/null || { echo "Docker fehlt." >&2; exit 1; }
 
 if [ -t 1 ]; then G=$'\e[32m'; R=$'\e[31m'; B=$'\e[1m'; N=$'\e[0m'; else G=""; R=""; B=""; N=""; fi
@@ -38,13 +42,21 @@ for _ in $(seq 1 30); do docker exec "$NAME" systemctl is-system-running 2>/dev/
 docker exec "$NAME" systemctl start user@1000.service
 for _ in $(seq 1 20); do px systemctl --user show-environment >/dev/null 2>&1 && break; sleep 1; done
 
-echo "${B}Programm in den Container kopieren (Stand deines Arbeitsordners)${N}"
-docker exec "$NAME" install -d -o pi -g pi /home/pi/session-harbor
-( cd "$APPDIR" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - ) | docker exec -i -u pi "$NAME" tar -x -C /home/pi/session-harbor
+SETUP_ARGS="--yes --lan --http --install-claude"
+if [ "$GITHUB" = 1 ]; then
+  echo "${B}Setup wie in der README: curl … | bash (Programm per git clone von GitHub, setup.sh $SETUP_ARGS)${N}"
+  if ! px bash -c "curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh | bash -s -- $SETUP_ARGS" 2>&1 | sed 's/^/    /'; then
+    printf '  %s✗%s setup.sh ist mit einem Fehler beendet worden (Ausgabe oben)\n' "$R" "$N"; FAILS=$((FAILS + 1))
+  fi
+else
+  echo "${B}Programm in den Container kopieren (Stand deines Arbeitsordners)${N}"
+  docker exec "$NAME" install -d -o pi -g pi /home/pi/session-harbor
+  ( cd "$APPDIR" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - ) | docker exec -i -u pi "$NAME" tar -x -C /home/pi/session-harbor
 
-echo "${B}Setup ausführen (setup.sh --yes --lan --install-claude)${N}"
-if ! px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan --install-claude' 2>&1 | sed 's/^/    /'; then
-  printf '  %s✗%s setup.sh ist mit einem Fehler beendet worden (Ausgabe oben)\n' "$R" "$N"; FAILS=$((FAILS + 1))
+  echo "${B}Setup ausführen (setup.sh $SETUP_ARGS)${N}"
+  if ! px bash -c "cd ~/session-harbor && ./scripts/setup.sh $SETUP_ARGS" 2>&1 | sed 's/^/    /'; then
+    printf '  %s✗%s setup.sh ist mit einem Fehler beendet worden (Ausgabe oben)\n' "$R" "$N"; FAILS=$((FAILS + 1))
+  fi
 fi
 
 echo "${B}Prüfen${N}"
@@ -65,7 +77,9 @@ check "Linger ist aktiviert" bash -c "$(declare -f px); NAME='$NAME'; [ \"\$(px 
 check "Claude Code ist installiert (~/.local/bin/claude)" px bash -c '~/.local/bin/claude --version'
 check "doctor sagt, dass der Claude-Login noch fehlt (Hinweis, kein Fehler)" bash -c "$(declare -f px); NAME='$NAME'; px bash -c 'cd ~/session-harbor && ./scripts/doctor.sh' | grep -q 'Nicht bei Claude angemeldet'"
 echo "${B}Setup ein zweites Mal ausführen (muss verlaufen, ohne etwas zu zerstören)${N}"
-check "Zweiter Lauf geht durch" px bash -c 'cd ~/session-harbor && ./scripts/setup.sh --yes --lan --install-claude'
+check "Zweiter Lauf geht durch" px bash -c "cd ~/session-harbor && ./scripts/setup.sh $SETUP_ARGS"
+check "Konfiguration enthält INSECURE_HTTP=1 (gewählt mit --http)" px grep -qx 'INSECURE_HTTP=1' /home/pi/.config/tmux-manager.env
+check "Anmeldung setzt ein Cookie ohne Secure (sonst speichert der Browser es über http nicht)" bash -c "$(declare -f px); NAME='$NAME'; H=\"\$(px curl -si -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/login)\"; echo \"\$H\" | grep -qi '^set-cookie: sid=' && ! echo \"\$H\" | grep -i '^set-cookie:' | grep -qi secure"
 check "Benutzer ist noch da (Anmeldung geht)" bash -c "$(declare -f px); NAME='$NAME'; px curl -fsS -X POST -H 'content-type: application/json' -H 'Origin: $URL' -d '{\"username\":\"tester\",\"password\":\"ein-langes-passwort\"}' $URL/api/auth/login | grep -q tester"
 
 echo

@@ -23,6 +23,11 @@ declare module "fastify" {
 }
 
 const COOKIE = "sid";
+
+// Sitzungs-Cookie nur über HTTPS (Secure), im Produktivbetrieb. Ausnahme: INSECURE_HTTP=1 für den reinen Heimnetzbetrieb
+// ohne HTTPS, den der Betreiber bei der Einrichtung bewusst gewählt hat. Nur genau „1“ schaltet es ab.
+export const insecureHttp = () => process.env.INSECURE_HTTP === "1";
+const secureCookie = () => process.env.NODE_ENV === "production" && !insecureHttp();
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_FAILURES = 5;
 // Je Benutzername unabhängig von der Adresse (falls jemand die Adresse fälschen kann oder viele Adressen nutzt).
@@ -105,7 +110,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
     ).run(sha256(token), userId, now, now + SESSION_MS);
     reply.setCookie(COOKIE, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie(),
       sameSite: "strict",
       path: "/",
       maxAge: SESSION_MS / 1000,

@@ -6,7 +6,7 @@ SessionHarbor gibt über den Browser Zugriff auf eine **Shell** und auf **Claude
 
 ## Empfehlungen für den Betrieb
 
-- **Nur hinter HTTPS** betreiben (Reverse Proxy mit Zertifikat, WebSockets weiterleiten). Den App-Port nicht ins Internet öffnen, nur den Proxy.
+- **Nur hinter HTTPS** betreiben (Reverse Proxy mit Zertifikat, WebSockets weiterleiten). Den App-Port nicht ins Internet öffnen, nur den Proxy. Ausnahme ist `INSECURE_HTTP=1` (siehe README): Betrieb ohne HTTPS nur in einem vertrauten Heimnetz, mit dem Wissen, dass Passwort und Sitzung dort unverschlüsselt übertragen werden und Passkeys nicht gehen.
 - **Nach der Einrichtung auf „nur Passkey“ umstellen** (`npm run login-mode -w server -- passkey`) und mindestens zwei Passkeys auf zwei Geräten anlegen. Dann gibt es von außen kein Passwort mehr zum Durchprobieren. Details und Notfallwege stehen in der README.
 - Die App **nie als root** starten, sie braucht keine Root-Rechte. Dem App-Benutzer nur das erlauben, was er für seine Arbeit braucht.
 - `ALLOWED_ORIGIN` auf die öffentliche Adresse setzen.

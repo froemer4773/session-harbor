@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import path from "node:path";
 import { claudeBin, claudeConfigFile, dataDir, dbFile, projectsDir } from "./config.js";
+import { insecureHttp } from "./auth.js";
 import { openDb } from "./db.js";
 import { realTmux } from "./tmux.js";
 import { autostartAll } from "./tmuxSessions.js";
@@ -18,4 +19,7 @@ const sessions = {
 
 const app = await buildApp({ db, sessions, setupCodeFile: path.join(dataDir(), "setup-code") });
 await app.listen({ host, port });
+if (insecureHttp()) {
+  app.log.warn("INSECURE_HTTP=1: Anmeldung und Sitzungen laufen ohne HTTPS (Cookie ohne Secure). Nur im vertrauten Heimnetz verwenden, nie aus dem Internet erreichbar machen.");
+}
 await autostartAll(db, app.localConfig, app.log, app.remoteSupport);

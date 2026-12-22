@@ -30,7 +30,9 @@ less setup.sh
 bash setup.sh            # mit --dry-run zeigt es nur, was es täte; mit --yes fragt es nichts
 ```
 
-Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude Code), `--install-claude` (Claude Code ohne Rückfrage installieren), `--lan` (App auch von anderen Geräten im Netzwerk erreichbar machen, sonst nur auf diesem Rechner), `--port N`, `--dry-run`.
+Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude Code), `--install-claude` (Claude Code ohne Rückfrage installieren), `--lan` (App auch von anderen Geräten im Netzwerk erreichbar machen, sonst nur auf diesem Rechner), `--http` (zusammen mit `--lan`: Betrieb ohne HTTPS im Heimnetz, siehe unten), `--port N`, `--dry-run`.
+
+**HTTPS oder nur HTTP im Heimnetz:** Die Anmeldung verlangt standardmäßig HTTPS, weil Browser das Sitzungs-Cookie über einfaches `http://` nur auf dem eigenen Rechner (`localhost`) speichern. Möchtest du die App von anderen Geräten nutzen, fragt das Skript, welchen Weg du willst: **HTTPS** über einen Reverse Proxy (Vorgabe, siehe [Reverse Proxy](#reverse-proxy-nginx-proxy-manager)) oder **nur HTTP im Heimnetz** ohne Proxy. Die zweite Wahl schreibt `INSECURE_HTTP=1` in die Konfiguration. Dann laufen Passwort und Sitzung unverschlüsselt durch dein Netz und Passkeys gehen nicht (Browser erlauben sie nur über HTTPS). Wähle das nur in einem vertrauten Heimnetz und mache die App nie aus dem Internet erreichbar. Mit `--yes` bleibt es bei HTTPS, es sei denn, du gibst `--http` an.
 
 **Läuft etwas nicht?** `npm run doctor` im Ordner `~/session-harbor` prüft alles und sagt bei jedem Problem, was zu tun ist. Zur Not die [manuelle Installation](#manuelle-installation) weiter unten.
 
@@ -160,6 +162,7 @@ Optionale Datei `~/.config/tmux-manager.env` (eine Variable pro Zeile, nach Änd
 | `HOST` | Adresse, auf der die App lauscht. Läuft der Proxy auf einem anderen Gerät, die LAN-Adresse des Pi eintragen | `127.0.0.1` |
 | `PORT` | Port der App | `3100` |
 | `ALLOWED_ORIGIN` | Fester Origin für Anfragen, z. B. `https://tmux.example.com`. Ohne Angabe wird der Origin gegen den Host-Header geprüft | nicht gesetzt |
+| `INSECURE_HTTP` | `1` = Sitzungs-Cookie ohne `Secure`, damit die Anmeldung auch über `http://` von anderen Geräten klappt. Nur für den Heimnetzbetrieb ohne HTTPS (Passwort und Sitzung unverschlüsselt, keine Passkeys), nie aus dem Internet erreichbar machen. Nur der Wert `1` zählt | nicht gesetzt (HTTPS nötig) |
 | `TRUSTED_PROXIES` | Adressen oder Netze (kommagetrennt), deren `X-Forwarded-For` die App für die Client-Adresse (Sperre, Log) glaubt. `none` = nie | lokales Netz (`loopback, linklocal, uniquelocal`) |
 | `DATA_DIR` | Ordner der SQLite-Datenbank | `data/` im Repo-Ordner |
 | `PROJECTS_DIR` | Basisordner der Projekte dieses Pi (Vorgabe; in der App unter Details → Einstellungen änderbar, das gilt dann vor der Datei) | `~/tmux_projects` |

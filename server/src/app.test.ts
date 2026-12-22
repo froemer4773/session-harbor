@@ -968,3 +968,51 @@ test("Passwort-Bestätigung: Sperre nach fünf falschen Passwörtern", async () 
   for (let i = 0; i < 5; i++) await api("POST", "/api/auth/reauth", cookie, { password: "falsch" });
   expect((await api("POST", "/api/auth/reauth", cookie, { password: PASSWORD })).statusCode).toBe(429);
 });
+
+// Sitzungs-Cookie: im Produktivbetrieb „Secure“ (Browser speichern es nur über HTTPS), außer der Betreiber hat
+// ausdrücklich INSECURE_HTTP=1 gesetzt (reiner Heimnetzbetrieb ohne HTTPS).
+async function loginCookieHeader(): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    headers: HEADERS,
+    payload: { username: "alice", password: PASSWORD },
+  });
+  expect(res.statusCode).toBe(200);
+  return String(res.headers["set-cookie"]);
+}
+
+test("Cookie ist im Produktivbetrieb Secure", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("INSECURE_HTTP", "");
+  try {
+    expect(await loginCookieHeader()).toMatch(/;\s*Secure/i);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("INSECURE_HTTP=1 setzt das Cookie ohne Secure (Heimnetz ohne HTTPS), HttpOnly und Strict bleiben", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("INSECURE_HTTP", "1");
+  try {
+    const cookie = await loginCookieHeader();
+    expect(cookie).not.toMatch(/;\s*Secure/i);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=Strict/i);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("Nur der Wert 1 schaltet Secure ab (kein „true“, kein „0“)", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  try {
+    for (const v of ["0", "true", "yes"]) {
+      vi.stubEnv("INSECURE_HTTP", v);
+      expect(await loginCookieHeader()).toMatch(/;\s*Secure/i);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
