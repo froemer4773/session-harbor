@@ -15,7 +15,7 @@ export function HostSessions({ hostId, focusForm }: { hostId: string; focusForm:
   const running = sessions.filter((s) => s.status === "läuft").length;
   const autostart = sessions.filter((s) => s.autostart).length;
   const q = query.trim().toLowerCase();
-  const shown = q ? sessions.filter((s) => s.name.toLowerCase().includes(q)) : sessions;
+  const shown = q ? sessions.filter((s) => `${s.name} ${s.displayName ?? ""}`.toLowerCase().includes(q)) : sessions;
 
   return (
     <div className="dash-main">

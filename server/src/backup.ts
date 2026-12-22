@@ -2,7 +2,7 @@ import { sendError } from "./errors.js";
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { LOCAL_HOST_NUM, localTarget, type LocalTargetConfig, type RemoteSupport } from "./sessionTargets.js";
-import { parseHostId } from "./tmuxSessions.js";
+import { cleanDisplayName, DISPLAY_NAME_MAX, parseHostId } from "./tmuxSessions.js";
 
 // Gleiche Regeln wie beim Anlegen einer Session (siehe tmuxSessions.ts).
 const NAME_PATTERN = "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$";
@@ -15,10 +15,12 @@ interface ExportRow {
   folder: string;
   autostart: number;
   resume: number;
+  display_name: string | null;
 }
 
 interface ImportSession {
   name: string;
+  displayName?: string;
   folder?: string;
   autostart?: boolean;
   resume?: boolean;
@@ -42,7 +44,7 @@ export function registerBackup(
     const hostNum = parseHostId((req.query as { host?: string }).host)!;
     if (hostNum !== LOCAL_HOST_NUM && !remote?.resolve(hostNum)) return sendError(reply, 404, "hosts.notFound", "Host not found.");
     const rows = db
-      .prepare("SELECT name, folder, autostart, resume FROM tmux_sessions WHERE host_id = ? ORDER BY name")
+      .prepare("SELECT name, folder, autostart, resume, display_name FROM tmux_sessions WHERE host_id = ? ORDER BY name")
       .all(hostNum) as unknown as ExportRow[];
     const now = new Date();
     const payload = {
@@ -54,6 +56,8 @@ export function registerBackup(
         folder: r.folder,
         autostart: r.autostart === 1,
         resume: r.resume === 1,
+        // Nur wenn gesetzt; alte Sicherungen ohne das Feld bleiben gültig (Version 1).
+        ...(r.display_name ? { displayName: r.display_name } : {}),
       })),
     };
     return reply
@@ -91,6 +95,7 @@ export function registerBackup(
                   folder: { type: "string", pattern: NAME_PATTERN },
                   autostart: { type: "boolean" },
                   resume: { type: "boolean" },
+                  displayName: { type: "string", maxLength: DISPLAY_NAME_MAX * 2 },
                 },
               },
             },
@@ -117,8 +122,8 @@ export function registerBackup(
       const skipped: { name: string; reason: string; code: string }[] = [];
       const exists = db.prepare("SELECT 1 FROM tmux_sessions WHERE host_id = ? AND name = ?");
       const insert = db.prepare(
-        `INSERT INTO tmux_sessions (host_id, name, folder, autostart, resume, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tmux_sessions (host_id, name, folder, autostart, resume, created_at, display_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
 
       db.exec("BEGIN");
@@ -136,6 +141,8 @@ export function registerBackup(
               s.autostart === false ? 0 : 1,
               s.resume === false ? 0 : 1,
               Date.now(),
+              // Ungültiger Anzeigename (Steuerzeichen, zu lang) wird ignoriert, die Session trotzdem angelegt.
+              (s.displayName === undefined ? null : cleanDisplayName(s.displayName)) ?? null,
             );
             created += 1;
           }

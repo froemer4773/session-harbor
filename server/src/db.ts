@@ -94,6 +94,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE hosts ADD COLUMN projects_dir TEXT;
   ALTER TABLE hosts ADD COLUMN claude_path TEXT;
   `,
+  // Anzeigename einer Session nur in der App (NULL = tmux-Name). Der tmux-Name bleibt die Kennung.
+  `
+  ALTER TABLE tmux_sessions ADD COLUMN display_name TEXT;
+  `,
 ];
 
 export function openDb(file: string): Db {

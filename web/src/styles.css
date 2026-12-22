@@ -1058,3 +1058,16 @@ code {
   top: 12px;
   right: 12px;
 }
+
+/* Umbenennen einer Session (Anzeigename) */
+.rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  width: 100%;
+}
+.rename-buttons {
+  display: flex;
+  gap: 8px;
+}

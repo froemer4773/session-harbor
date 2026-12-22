@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Session, useSessions } from "./useSessions";
+import { Session, sessionLabel, useSessions } from "./useSessions";
+import { RenameSession } from "./RenameSession";
 import { terminalHref } from "./router";
 import { t } from "./i18n";
 import { useT } from "./LanguageContext";
@@ -16,6 +17,7 @@ export function SessionRow({ s }: { s: Session }) {
   const t = useT();
   const { act, remove } = useSessions();
   const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const running = s.status === "läuft";
   const unknown = s.status === "unbekannt";
   const flags = [s.autostart && t("sessionRow.autostart"), s.resume && t("sessionRow.resume")].filter(Boolean).join(" · ");
@@ -24,8 +26,9 @@ export function SessionRow({ s }: { s: Session }) {
     <li className={"session-row" + (running ? "" : " is-stopped")}>
       <div className="session-main">
         <div className="session-info">
-          <div className="session-name">{s.name}</div>
+          <div className="session-name">{sessionLabel(s)}</div>
           <div className="session-meta">
+            {s.displayName && `${s.name} · `}
             {s.folder}
             {flags && ` · ${flags}`}
           </div>
@@ -43,14 +46,26 @@ export function SessionRow({ s }: { s: Session }) {
         <button
           className="btn btn-ghost btn-icon"
           aria-expanded={open}
-          aria-label={t("sessionRow.moreActions", { name: s.name })}
+          aria-label={t("sessionRow.moreActions", { name: sessionLabel(s) })}
           onClick={() => setOpen((v) => !v)}
         >
           ⋯
         </button>
       </div>
-      {open && (
+      {open && renaming && (
+        <RenameSession
+          session={s}
+          onDone={() => {
+            setRenaming(false);
+            setOpen(false);
+          }}
+        />
+      )}
+      {open && !renaming && (
         <div className="session-actions">
+          <button className="btn" onClick={() => setRenaming(true)}>
+            {t("sessionRow.rename")}
+          </button>
           <button
             className="btn"
             onClick={() => {
@@ -74,7 +89,7 @@ export function SessionRow({ s }: { s: Session }) {
           <button
             className="btn btn-danger"
             onClick={() => {
-              if (confirm(t("sessionRow.confirmDelete", { name: s.name }))) void remove(s.id);
+              if (confirm(t("sessionRow.confirmDelete", { name: sessionLabel(s) }))) void remove(s.id);
             }}
           >
             {t("sessionRow.delete")}

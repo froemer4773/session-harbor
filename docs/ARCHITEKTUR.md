@@ -43,6 +43,8 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 
 ## Web-Terminal
 
+- Anzeigename einer Session: Spalte `tmux_sessions.display_name` (Migration 8, NULL = tmux-Name), `PATCH /api/sessions/:id` mit `{displayName}` (höchstens 60 Zeichen, keine Steuerzeichen, leer oder null setzt zurück; Code `sessions.displayNameInvalid`). Die Kennung bleibt der tmux-Name (Start, Terminal, Autostart, Fortsetzen nutzen ihn). Frontend: `sessionLabel()` in `useSessions.tsx` überall, wo ein Name angezeigt wird; `RenameSession.tsx`. Die Sicherung enthält `displayName` als optionales Feld (Version bleibt 1).
+- Trennen: In `TerminalView` und `HostShell` baut „Trennen“ das `TerminalCore` ab (WebSocket zu) und setzt eine Sperre gegen das automatische Wiederverbinden, bis „Neu verbinden“ gedrückt wird.
 - WebSocket `/api/sessions/:id/terminal` (`terminal.ts`), hinter Anmeldung und Origin-Prüfung. Pro Verbindung startet `node-pty` `tmux -u attach-session -t =NAME`; Schließen beendet nur diesen tmux-Client.
 - Protokoll: Server → Browser Rohtext; Browser → Server JSON `{type:"input",data}` oder `{type:"resize",cols,rows}`, alles andere schließt mit 4400. Eigene Close-Codes: 4401 (nicht bestätigt), 4404 (unbekannt), 4409 (läuft nicht), 4410 (Host nicht erreichbar), 4429 (zu viele Terminals, max. 8). Der gemeinsame Kern von Terminal und Shell liegt in `ptyBridge.ts`, im Frontend in `TerminalCore.tsx`.
 - `web/vite.config.ts` setzt `build.target: "es2022"` wegen `@xterm/xterm` 6.0.0 (bei es2020 entsteht ein `ReferenceError` in `InputHandler.requestMode`, xtermjs/xterm.js#5800). Nicht zurückdrehen, solange xterm 6.0.0 im Einsatz ist.

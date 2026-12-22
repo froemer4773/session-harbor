@@ -5,13 +5,19 @@ export interface Session {
   id: number;
   /** „pi“ für diesen Pi, sonst die Host-Nummer als Text. */
   hostId: string;
+  /** tmux-Name: die Kennung der Session. */
   name: string;
+  /** Anzeigename nur in der App (null = tmux-Name). */
+  displayName: string | null;
   folder: string;
   autostart: boolean;
   resume: boolean;
   /** „unbekannt“: der Host ist nicht erreichbar. */
   status: "läuft" | "beendet" | "unbekannt";
 }
+
+/** Name, wie die App die Session zeigt. */
+export const sessionLabel = (s: { name: string; displayName: string | null }) => s.displayName ?? s.name;
 
 interface SessionsApi {
   sessions: Session[];
@@ -31,6 +37,8 @@ interface SessionsApi {
     folderMustExist?: boolean;
   }) => Promise<Session | null>;
   remove: (id: number) => Promise<boolean>;
+  /** Setzt den Anzeigename (null = zurücksetzen). true bei Erfolg. */
+  rename: (id: number, displayName: string | null) => Promise<boolean>;
 }
 
 const Ctx = createContext<SessionsApi | null>(null);
@@ -124,9 +132,24 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
     [act],
   );
 
+  const rename = useCallback(
+    async (id: number, displayName: string | null) => {
+      setError("");
+      const res = await call("PATCH", `/api/sessions/${id}`, { displayName });
+      if (res.status === 401) {
+        unauthorized.current();
+        return false;
+      }
+      if (!res.ok) setError(await errorText(res));
+      await reload();
+      return res.ok;
+    },
+    [reload],
+  );
+
   const value = useMemo<SessionsApi>(
-    () => ({ sessions, loaded, error, clearError: () => setError(""), act, create, remove }),
-    [sessions, loaded, error, act, create, remove],
+    () => ({ sessions, loaded, error, clearError: () => setError(""), act, create, remove, rename }),
+    [sessions, loaded, error, act, create, remove, rename],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

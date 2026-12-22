@@ -3,7 +3,7 @@ import { sessionStatusText } from "./SessionRow";
 import { useHosts } from "./useHosts";
 import { hostHref, LOCAL_HOST, terminalHref } from "./router";
 import { TerminalView } from "./TerminalView";
-import { useSessions } from "./useSessions";
+import { sessionLabel, useSessions } from "./useSessions";
 
 export function TerminalScreen({ id, onUnauthorized }: { id: number | null; onUnauthorized: () => void }) {
   const t = useT();
@@ -26,7 +26,7 @@ export function TerminalScreen({ id, onUnauthorized }: { id: number | null; onUn
                 <li key={s.id} className="session-row">
                   <a className="session-pick" href={terminalHref(s.id)}>
                     <span className="session-info">
-                      <span className="session-name">{s.name}</span>
+                      <span className="session-name">{sessionLabel(s)}</span>
                       {hosts.length > 1 && <span className="session-meta">{hosts.find((h) => h.id === s.hostId)?.name}</span>}
                     </span>
                     <span className={"status " + (s.status === "läuft" ? "on" : "off")}>{sessionStatusText(s)}</span>

@@ -22,12 +22,15 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
   const [conn, setConn] = useState<ConnState>("connecting");
   const [closedCode, setClosedCode] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Vom Nutzer getrennt: die Shell wird beendet und verbindet nicht von selbst neu.
+  const [detached, setDetached] = useState(false);
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const passwordLogin = usePasswordLogin();
 
   function reconnect() {
+    setDetached(false);
     setClosedCode(null);
     setConn("connecting");
     setAttempt((a) => a + 1);
@@ -68,7 +71,9 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
   const gone = closedCode === 4404;
   const ended = closedCode === 1000;
   const setupFailed = closedCode === 4410;
-  const status = needAuth
+  const status = detached
+    ? t("hostShell.detached")
+    : needAuth
     ? t("hostShell.needConfirm")
     : gone
       ? t("hostShell.notFound")
@@ -91,9 +96,14 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
               : t("hostShell.subLocal")}
           </div>
         </div>
-        <span className={"status " + (conn === "connected" && closedCode === null ? "on" : "off")} role="status">
+        <span className={"status " + (conn === "connected" && closedCode === null && !detached ? "on" : "off")} role="status">
           {status}
         </span>
+        {!detached && !needAuth && !gone && closedCode === null && (
+          <button className="btn" title={t("hostShell.disconnectTitle")} onClick={() => setDetached(true)}>
+            {t("hostShell.disconnect")}
+          </button>
+        )}
       </div>
       {needAuth && passwordLogin === false && (
         <div className="term-notice shell-auth">
@@ -123,7 +133,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
           {msg && <p role="alert">{msg}</p>}
         </form>
       )}
-      {(ended || (closedCode !== null && !needAuth && !gone)) && (
+      {(detached || ended || (closedCode !== null && !needAuth && !gone)) && (
         <div className="term-notice">
           {setupFailed && <p role="alert">{t("hostShell.setupFailed")}</p>}
           <button className="btn btn-primary" onClick={reconnect}>
@@ -131,7 +141,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
           </button>
         </div>
       )}
-      {!needAuth && !gone && (
+      {!needAuth && !gone && !detached && (
         <TerminalCore
           path={`/api/hosts/${hostId}/shell`}
           attempt={attempt}
