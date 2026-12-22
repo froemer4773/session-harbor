@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
 import { withReauth } from "./authConfig";
+import { useT } from "./LanguageContext";
 import { goto, hostHref } from "./router";
 import { SshKeyHint } from "./SshKeyHint";
 import { useHosts } from "./useHosts";
@@ -12,6 +13,7 @@ interface ScanKey {
 
 // Neuen Host anlegen: Angaben → Fingerabdruck abrufen → mit dem Host vergleichen und bestätigen → speichern.
 export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUnauthorized: () => void }) {
+  const t = useT();
   const { reload } = useHosts();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -36,7 +38,7 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
     try {
       await fn();
     } catch {
-      setMsg("Keine Verbindung zum Server.");
+      setMsg(t("addHost.noConnection"));
     } finally {
       setBusy(false);
     }
@@ -68,51 +70,48 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
     });
 
   return (
-    <section className="card glass" aria-label="Host hinzufügen">
-      <h2>Host hinzufügen</h2>
+    <section className="card glass" aria-label={t("addHost.title")}>
+      <h2>{t("addHost.title")}</h2>
       <form className="new-form" onSubmit={scan}>
         <label className="field">
-          <span>Name</span>
-          <input value={name} onChange={edit(setName)} maxLength={40} required placeholder="z. B. Docker" />
+          <span>{t("addHost.name")}</span>
+          <input value={name} onChange={edit(setName)} maxLength={40} required placeholder={t("addHost.namePlaceholder")} />
         </label>
         <label className="field">
-          <span>Adresse (IP oder DNS-Name)</span>
+          <span>{t("addHost.address")}</span>
           <input value={address} onChange={edit(setAddress)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="192.168.1.20" />
         </label>
         <div className="inline-form">
           <label className="field">
-            <span>Port</span>
+            <span>{t("addHost.port")}</span>
             <input value={port} onChange={edit(setPort)} inputMode="numeric" required />
           </label>
           <label className="field">
-            <span>SSH-Benutzer</span>
+            <span>{t("addHost.sshUser")}</span>
             <input value={username} onChange={edit(setUsername)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </label>
         </div>
         <div className="inline-form">
           <button className="btn" type="submit" disabled={busy}>
-            Fingerabdruck abrufen
+            {t("addHost.getFingerprint")}
           </button>
           <button className="btn btn-ghost" type="button" onClick={onClose}>
-            Abbrechen
+            {t("addHost.cancel")}
           </button>
         </div>
       </form>
       {msg && <p role="alert">{msg}</p>}
       {shown && (
         <div className="fp">
-          <p>
-            Fingerabdruck des Hosts ({shown.type}):
-          </p>
+          <p>{t("addHost.fingerprintOf", { type: shown.type })}</p>
           <code className="fp-value">{shown.fingerprint}</code>
           <p className="muted small">
-            Vergleiche ihn auf dem Host mit <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>. Nur wenn
-            beide gleich sind, bestätigen. Danach merkt sich die App diesen Host-Schlüssel und bricht ab, falls er sich
-            ändert.
+            {t("addHost.compareBefore")} <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>.{" "}
+            {t("addHost.compareAfter")}
           </p>
           <SshKeyHint username={username} />
           <button className="btn btn-primary" onClick={save} disabled={busy}>
-            Stimmt, Host hinzufügen
+            {t("addHost.confirm")}
           </button>
         </div>
       )}

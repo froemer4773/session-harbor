@@ -6,6 +6,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HostScreen } from "./HostScreen";
 import { HostsScreen } from "./HostsScreen";
+import { LanguageProvider, useT } from "./LanguageContext";
 import { Login } from "./Login";
 import { Profile } from "./Profile";
 import { Settings } from "./Settings";
@@ -63,6 +64,7 @@ function Home({ username, onLogout, onRenamed }: { username: string; onLogout: (
 }
 
 function App() {
+  const t = useT();
   const [auth, setAuth] = useState<Auth>("laden");
 
   useEffect(() => {
@@ -71,13 +73,15 @@ function App() {
       .catch(() => setAuth("abgemeldet"));
   }, []);
 
-  if (auth === "laden") return <p className="boot muted">lade …</p>;
+  if (auth === "laden") return <p className="boot muted">{t("boot.loading")}</p>;
   if (auth === "abgemeldet") return <Login onLogin={(username) => setAuth({ username })} />;
   return <Home username={auth.username} onLogout={() => setAuth("abgemeldet")} onRenamed={(username) => setAuth({ username })} />;
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </StrictMode>,
 );

@@ -1045,3 +1045,16 @@ code {
     transition: none;
   }
 }
+
+/* Sprachwahl */
+.lang-switch {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.login-lang {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+}

@@ -37,7 +37,7 @@ const Ctx = createContext<SessionsApi | null>(null);
 
 export function useSessions(): SessionsApi {
   const api = useContext(Ctx);
-  if (!api) throw new Error("useSessions braucht den SessionsProvider");
+  if (!api) throw new Error("useSessions needs the SessionsProvider");
   return api;
 }
 

@@ -2,7 +2,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE, upsertUser } from "./users.js";
+import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE, USERNAME_RULE_EN, upsertUser } from "./users.js";
+import { sendError } from "./errors.js";
 
 // Ersteinrichtung im Browser: Solange es keinen Benutzer gibt, erzeugt der Server einen Einrichtungscode und legt ihn
 // nur in eine Datei auf dem Rechner (DATA_DIR/setup-code, 0600). Wer die App zuerst erreicht, wird dadurch nicht
@@ -12,6 +13,23 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // ohne I, O, 0, 1
 // Der Code hat 50 Bit: Raten ist aussichtslos. Gesperrt wird nur je Adresse, einen gemeinsamen Zähler gäbe es nicht,
 // weil ihn sonst jeder füllen und die Einrichtung blockieren könnte.
 const MAX_FAILURES_PER_ADDRESS = 5;
+
+/**
+ * Ordnet einen Fehler von `upsertUser` einem Fehlercode zu. Die Regeln für Name und Passwort prüft die Route
+ * schon vorher, hier landet im Alltag nur Unerwartetes (z. B. ein Datenbankfehler): kein Rohtext an den Browser.
+ */
+export function setupFailure(err: unknown): { code: string; message: string; params?: Record<string, number> } {
+  const text = err instanceof Error ? err.message : "";
+  if (text === USERNAME_RULE) return { code: "auth.usernameRule", message: USERNAME_RULE_EN };
+  if (text.startsWith("Passwort muss mindestens")) {
+    return {
+      code: "auth.passwordTooShort",
+      message: `The password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+      params: { min: MIN_PASSWORD_LENGTH },
+    };
+  }
+  return { code: "setup.failed", message: "Setup failed." };
+}
 
 export function newSetupCode(): string {
   const bytes = randomBytes(10);
@@ -83,20 +101,20 @@ export async function registerSetup(app: FastifyInstance, db: DatabaseSync, deps
     },
     async (req, reply) => {
       // Gibt es schon einen Benutzer, existiert dieser Weg nicht mehr.
-      if (userCount() > 0) return reply.code(404).send({ error: "Not Found" });
+      if (userCount() > 0) return sendError(reply, 404, "common.notFound", "Not found.");
       const expected = ensureCode();
       const b = req.body as { code: string; username: string; password: string };
       const perAddress = `setup|${req.ip}`;
       if (deps.lockout.isLocked(perAddress, MAX_FAILURES_PER_ADDRESS)) {
-        return reply.code(429).send({ error: "zu viele Versuche" });
+        return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
       if (!sameCode(b.code, expected)) {
         deps.lockout.recordFailure(perAddress);
-        return reply.code(401).send({ error: "Der Einrichtungscode stimmt nicht." });
+        return sendError(reply, 401, "setup.codeWrong", "The setup code is wrong.");
       }
-      if (!USERNAME_RE.test(b.username)) return reply.code(400).send({ error: USERNAME_RULE });
+      if (!USERNAME_RE.test(b.username)) return sendError(reply, 400, "auth.usernameRule", USERNAME_RULE_EN);
       if (b.password.length < MIN_PASSWORD_LENGTH) {
-        return reply.code(400).send({ error: `Das Passwort muss mindestens ${MIN_PASSWORD_LENGTH} Zeichen haben.` });
+        return sendError(reply, 400, "auth.passwordTooShort", `The password must be at least ${MIN_PASSWORD_LENGTH} characters long.`, { min: MIN_PASSWORD_LENGTH });
       }
       // Den Code sofort verbrauchen (vor dem langsamen Passwort-Hash), damit nur eine Einrichtung gelingt.
       code = null;
@@ -104,7 +122,8 @@ export async function registerSetup(app: FastifyInstance, db: DatabaseSync, deps
         await upsertUser(db, b.username, b.password);
       } catch (err) {
         ensureCode();
-        return reply.code(400).send({ error: (err as Error).message });
+        const f = setupFailure(err);
+        return sendError(reply, 400, f.code, f.message, f.params);
       }
       const user = db.prepare("SELECT id, username FROM users WHERE username = ?").get(b.username) as { id: number; username: string };
       removeFile();

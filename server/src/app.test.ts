@@ -69,6 +69,7 @@ test("Geschützte Schnittstellen verlangen Anmeldung", async () => {
   for (const url of ["/api/auth/me", "/api/sessions/1/terminal", "/api/gibt-es-nicht"]) {
     const res = await app.inject({ method: "GET", url });
     expect(res.statusCode, url).toBe(401);
+    expect(res.json(), url).toEqual({ error: "Not signed in.", code: "common.unauthorized" });
   }
 });
 
@@ -79,6 +80,8 @@ test("Prozent-kodierte Pfade umgehen die Anmeldung nicht", async () => {
   }
   const post = await app.inject({ method: "POST", url: "/%61pi/sessions", headers: { host: "tmux.test", origin: "http://evil.test" }, payload: { name: "x" } });
   expect(post.statusCode).toBe(403);
+  expect(post.json().code).toBe("common.origin");
+  // Eine kaputte Adresse weist schon Fastify selbst ab (FST_ERR_BAD_URL), noch vor unseren Hooks.
   expect((await app.inject({ method: "GET", url: "/api/%zz" })).statusCode).toBe(400);
 });
 
@@ -91,7 +94,9 @@ test("Anmeldung: gleichzeitige Fehlversuche überschreiten die Sperre nicht, auc
   const codes = tries.map((r) => r.statusCode);
   expect(codes.filter((c) => c === 401).length).toBeLessThanOrEqual(20);
   expect(codes).toContain(429);
-  expect((await login(PASSWORD)).statusCode).toBe(429);
+  const gesperrt = await login(PASSWORD);
+  expect(gesperrt.statusCode).toBe(429);
+  expect(gesperrt.json().code).toBe("common.tooManyAttempts");
 });
 
 test("Login, Sitzung und Logout", async () => {
@@ -118,7 +123,9 @@ test("Cookie ist HttpOnly und SameSite=Strict", async () => {
 });
 
 test("Falsches Passwort und unbekannter Benutzer: 401", async () => {
-  expect((await login("falsch")).statusCode).toBe(401);
+  const falsch = await login("falsch");
+  expect(falsch.statusCode).toBe(401);
+  expect(falsch.json()).toEqual({ error: "Wrong username or password.", code: "auth.badCredentials" });
   const res = await app.inject({
     method: "POST",
     url: "/api/auth/login",
@@ -126,6 +133,7 @@ test("Falsches Passwort und unbekannter Benutzer: 401", async () => {
     payload: { username: "niemand", password: PASSWORD },
   });
   expect(res.statusCode).toBe(401);
+  expect(res.json().code).toBe("auth.badCredentials");
 });
 
 test("Login ohne passenden Origin: 403", async () => {
@@ -215,7 +223,9 @@ test("Stoppen, Starten und Liste mit Status", async () => {
   expect((await api("POST", `/api/sessions/${id}/stop`, cookie)).json().status).toBe("beendet");
   expect((await api("GET", "/api/sessions", cookie)).json()[0].status).toBe("beendet");
   expect((await api("POST", `/api/sessions/${id}/start`, cookie)).json().status).toBe("läuft");
-  expect((await api("POST", `/api/sessions/${id}/start`, cookie)).statusCode).toBe(409);
+  const again = await api("POST", `/api/sessions/${id}/start`, cookie);
+  expect(again.statusCode).toBe(409);
+  expect(again.json().code).toBe("sessions.alreadyRunning");
 });
 
 test("Löschen beendet die Session und behält den Ordner", async () => {
@@ -236,7 +246,9 @@ test("Namen: Duplikate und fremde tmux-Sessions werden nicht angefasst", async (
   expect((await api("GET", "/api/sessions", cookie)).json()).toEqual([]);
 
   expect((await api("POST", "/api/sessions", cookie, { name: "neu" })).statusCode).toBe(201);
-  expect((await api("POST", "/api/sessions", cookie, { name: "NEU" })).statusCode).toBe(409);
+  const dup = await api("POST", "/api/sessions", cookie, { name: "NEU" });
+  expect(dup.statusCode).toBe(409);
+  expect(dup.json().code).toBe("sessions.nameTaken");
 });
 
 test("Ungültige Namen und Ordner werden abgelehnt", async () => {
@@ -259,7 +271,41 @@ test("Ungültige Namen und Ordner werden abgelehnt", async () => {
 
 test("Unbekannte Session: 404", async () => {
   const cookie = await loginCookie();
-  expect((await api("POST", "/api/sessions/999/stop", cookie)).statusCode).toBe(404);
+  const res = await api("POST", "/api/sessions/999/stop", cookie);
+  expect(res.statusCode).toBe(404);
+  expect(res.json().code).toBe("sessions.notFound");
+});
+
+test("Name läuft schon in tmux → 409 sessions.nameRunningInTmux", async () => {
+  const cookie = await loginCookie();
+  tmux.names.add("fremd");
+  const res = await api("POST", "/api/sessions", cookie, { name: "fremd" });
+  expect(res.statusCode).toBe(409);
+  expect(res.json().code).toBe("sessions.nameRunningInTmux");
+});
+
+test("Start schlägt fehl → 500 sessions.startFailed, Eintrag wird entfernt", async () => {
+  const cookie = await loginCookie();
+  tmux.start = async () => {
+    throw new Error("kaputt");
+  };
+  const res = await api("POST", "/api/sessions", cookie, { name: "kaputt" });
+  expect(res.statusCode).toBe(500);
+  expect(res.json().code).toBe("sessions.startFailed");
+  expect(((await api("GET", "/api/sessions", cookie)).json() as unknown[]).length).toBe(0);
+});
+
+test("Unbekannter Host bei Session und Sicherung → 404 hosts.notFound", async () => {
+  const cookie = await loginCookie();
+  const a = await api("POST", "/api/sessions", cookie, { name: "x", hostId: "99" });
+  expect(a.statusCode).toBe(404);
+  expect(a.json().code).toBe("hosts.notFound");
+  const b = await api("GET", "/api/config/export?host=99", cookie);
+  expect(b.statusCode).toBe(404);
+  expect(b.json().code).toBe("hosts.notFound");
+  const c = await api("POST", "/api/config/import?host=99", cookie, { format: "tmux-manager-config", version: 1, sessions: [] });
+  expect(c.statusCode).toBe(404);
+  expect(c.json().code).toBe("hosts.notFound");
 });
 
 test("Autostart legt nur fehlende Autostart-Sessions an", async () => {
@@ -384,7 +430,8 @@ test("Ordner muss schon existieren: fehlender Ordner → 409, nichts wird angele
   const cookie = await loginCookie();
   const res = await api("POST", "/api/sessions", cookie, { name: "tippfehler", folderMustExist: true });
   expect(res.statusCode).toBe(409);
-  expect(res.json().error).toContain("existiert nicht");
+  expect(res.json().code).toBe("sessions.folderMissing");
+  expect(res.json().params).toEqual({ folder: "tippfehler" });
   expect(existsSync(path.join(projectsDir, "tippfehler"))).toBe(false);
   expect(tmux.starts).toHaveLength(0);
   expect(((await api("GET", "/api/sessions", cookie)).json() as unknown[]).length).toBe(0);
@@ -673,10 +720,10 @@ test("Import überschreibt nichts und fasst fremde tmux-Sessions nicht an", asyn
   expect(res.json()).toEqual({
     created: 1,
     skipped: [
-      { name: "vorhanden", reason: expect.stringContaining("existiert schon") },
-      { name: "VORHANDEN", reason: expect.stringContaining("existiert schon") },
-      { name: "fremdprojekt", reason: expect.stringContaining("tmux") },
-      { name: "neu", reason: expect.stringContaining("existiert schon") },
+      { name: "vorhanden", reason: expect.stringContaining("already exists"), code: "backup.skipExists" },
+      { name: "VORHANDEN", reason: expect.stringContaining("already exists"), code: "backup.skipExists" },
+      { name: "fremdprojekt", reason: expect.stringContaining("tmux"), code: "backup.skipInTmux" },
+      { name: "neu", reason: expect.stringContaining("already exists"), code: "backup.skipExists" },
     ],
   });
   const list = (await api("GET", "/api/sessions", cookie)).json();
@@ -844,9 +891,17 @@ test("Passwort ändern: nur mit aktuellem Passwort, andere Sitzungen enden, neue
   // Ohne Anmeldung, mit falschem aktuellem Passwort, zu kurz, gleich: abgelehnt.
   const anon = await app.inject({ method: "POST", url: "/api/auth/password", headers: HEADERS, payload: { current: PASSWORD, next: NEU } });
   expect(anon.statusCode).toBe(401);
-  expect((await api("POST", "/api/auth/password", cookie, { current: "falsch", next: NEU })).statusCode).toBe(401);
-  expect((await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: "kurz" })).statusCode).toBe(400);
-  expect((await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: PASSWORD })).statusCode).toBe(400);
+  expect(anon.json().code).toBe("common.unauthorized");
+  const falsch = await api("POST", "/api/auth/password", cookie, { current: "falsch", next: NEU });
+  expect(falsch.statusCode).toBe(401);
+  expect(falsch.json().code).toBe("auth.currentPasswordWrong");
+  // Zu kurz: das Schema von Fastify lehnt ab, die Antwort trägt trotzdem einen Code.
+  const kurz = await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: "kurz" });
+  expect(kurz.statusCode).toBe(400);
+  expect(kurz.json()).toEqual({ error: "Invalid request.", code: "common.badRequest" });
+  const gleich = await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: PASSWORD });
+  expect(gleich.statusCode).toBe(400);
+  expect(gleich.json().code).toBe("auth.passwordUnchanged");
 
   const ok = await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: NEU });
   expect(ok.statusCode).toBe(200);
@@ -865,6 +920,7 @@ test("Passwort ändern: Sperre nach fünf falschen aktuellen Passwörtern", asyn
   }
   const res = await api("POST", "/api/auth/password", cookie, { current: PASSWORD, next: "ein-ganz-neues-passwort" });
   expect(res.statusCode).toBe(429);
+  expect(res.json().code).toBe("common.tooManyAttempts");
 });
 
 async function openShell(cookie: string, host = "pi", query = "") {
@@ -912,7 +968,7 @@ test("Passwort-Bestätigung: falsches Passwort 401, ohne Anmeldung 401, richtige
   expect((await app.inject({ method: "POST", url: "/api/auth/reauth", headers: HEADERS, payload: { password: PASSWORD } })).statusCode).toBe(401);
   const bad = await api("POST", "/api/auth/reauth", cookie, { password: "falsch" });
   expect(bad.statusCode).toBe(401);
-  expect(bad.json().error).toBe("Das Passwort ist falsch.");
+  expect(bad.json().code).toBe("auth.passwordWrong");
   expect((await api("POST", "/api/auth/reauth", cookie, { password: PASSWORD })).statusCode).toBe(200);
 });
 
@@ -966,7 +1022,9 @@ test("Passwort-Bestätigung läuft nach fünf Minuten ab", async () => {
 test("Passwort-Bestätigung: Sperre nach fünf falschen Passwörtern", async () => {
   const cookie = await loginCookie();
   for (let i = 0; i < 5; i++) await api("POST", "/api/auth/reauth", cookie, { password: "falsch" });
-  expect((await api("POST", "/api/auth/reauth", cookie, { password: PASSWORD })).statusCode).toBe(429);
+  const gesperrt = await api("POST", "/api/auth/reauth", cookie, { password: PASSWORD });
+  expect(gesperrt.statusCode).toBe(429);
+  expect(gesperrt.json().code).toBe("common.tooManyAttempts");
 });
 
 // Sitzungs-Cookie: im Produktivbetrieb „Secure“ (Browser speichern es nur über HTTPS), außer der Betreiber hat

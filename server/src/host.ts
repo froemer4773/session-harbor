@@ -30,7 +30,7 @@ export type LoginState = "angemeldet" | "nicht angemeldet" | "nicht prüfbar" | 
 export interface HostInfo {
   tmux: { installed: boolean; version?: string; path?: string };
   claude: { installed: boolean; version?: string; path: string };
-  login: { state: LoginState; expiresAt?: string; expired?: boolean; hint?: string };
+  login: { state: LoginState; expiresAt?: string; expired?: boolean; hint?: string; hintCode?: string };
   user: { name: string; home: string; projectsDir: string; projectsDirExists: boolean };
 }
 
@@ -104,10 +104,10 @@ async function loginStatus(deps: HostDeps): Promise<HostInfo["login"]> {
     const e = err as { stdout?: unknown; killed?: boolean; signal?: string | null };
     if (typeof e.stdout === "string") stdout = e.stdout;
     if (!stdout.trim()) {
-      return {
-        state: "nicht prüfbar",
-        hint: e.killed || e.signal ? "Zeitüberschreitung bei der Abfrage." : "Die Abfrage ist fehlgeschlagen.",
-      };
+      // hint ist englischer Text, hintCode wählt im Frontend die Übersetzung (host.hint.<hintCode>).
+      return e.killed || e.signal
+        ? { state: "nicht prüfbar", hintCode: "queryTimeout", hint: "Timeout while querying." }
+        : { state: "nicht prüfbar", hintCode: "queryFailed", hint: "The query failed." };
     }
   }
 
@@ -121,11 +121,11 @@ export function parseLogin(stdout: string): HostInfo["login"] {
   try {
     parsed = JSON.parse(stdout);
   } catch {
-    return { state: "nicht prüfbar", hint: "Unerwartete Antwort von Claude." };
+    return { state: "nicht prüfbar", hintCode: "claudeUnexpected", hint: "Unexpected response from Claude." };
   }
   const obj = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
   if (typeof obj.loggedIn !== "boolean") {
-    return { state: "nicht prüfbar", hint: "Unerwartete Antwort von Claude." };
+    return { state: "nicht prüfbar", hintCode: "claudeUnexpected", hint: "Unexpected response from Claude." };
   }
   if (!obj.loggedIn) return { state: "nicht angemeldet" };
 

@@ -1,18 +1,24 @@
 import { useState } from "react";
 import { Session, useSessions } from "./useSessions";
 import { terminalHref } from "./router";
+import { t } from "./i18n";
+import { useT } from "./LanguageContext";
 
-export const statusText = (running: boolean) => (running ? "● läuft" : "○ beendet");
+// Die Statuswerte `läuft`/`beendet`/`unbekannt` kommen so vom Server; angezeigt wird der übersetzte Text.
+// Achtung: Die Hilfsfunktion nutzt das globale `t` ohne Hook. Aufrufer müssen in einer Komponente stehen,
+// die per `useT()` die Sprache abonniert, sonst wird bei einem Sprachwechsel nicht neu gezeichnet.
+export const statusText = (running: boolean) => (running ? t("sessionRow.running") : t("sessionRow.stopped"));
 
-// Für Sessions auf einem Host, der gerade nicht antwortet.
-export const sessionStatusText = (s: { status: string }) => (s.status === "unbekannt" ? "? Host nicht erreichbar" : statusText(s.status === "läuft"));
+// Für Sessions auf einem Host, der gerade nicht antwortet. Gleiche Regel wie bei `statusText`: Aufrufer brauchen `useT()`.
+export const sessionStatusText = (s: { status: string }) => (s.status === "unbekannt" ? t("sessionRow.unknown") : statusText(s.status === "läuft"));
 
 export function SessionRow({ s }: { s: Session }) {
+  const t = useT();
   const { act, remove } = useSessions();
   const [open, setOpen] = useState(false);
   const running = s.status === "läuft";
   const unknown = s.status === "unbekannt";
-  const flags = [s.autostart && "Autostart", s.resume && "fortsetzen"].filter(Boolean).join(" · ");
+  const flags = [s.autostart && t("sessionRow.autostart"), s.resume && t("sessionRow.resume")].filter(Boolean).join(" · ");
 
   return (
     <li className={"session-row" + (running ? "" : " is-stopped")}>
@@ -27,17 +33,17 @@ export function SessionRow({ s }: { s: Session }) {
         <span className={"status " + (running ? "on" : "off")}>{sessionStatusText(s)}</span>
         {running ? (
           <a className="btn btn-primary" href={terminalHref(s.id)}>
-            Öffnen
+            {t("sessionRow.open")}
           </a>
         ) : unknown ? null : (
           <button className="btn" onClick={() => void act("POST", `/api/sessions/${s.id}/start`)}>
-            Starten
+            {t("sessionRow.start")}
           </button>
         )}
         <button
           className="btn btn-ghost btn-icon"
           aria-expanded={open}
-          aria-label={`Weitere Aktionen für ${s.name}`}
+          aria-label={t("sessionRow.moreActions", { name: s.name })}
           onClick={() => setOpen((v) => !v)}
         >
           ⋯
@@ -52,7 +58,7 @@ export function SessionRow({ s }: { s: Session }) {
               void act("POST", `/api/sessions/${s.id}/restart`);
             }}
           >
-            Neustarten
+            {t("sessionRow.restart")}
           </button>
           {running && (
             <button
@@ -62,16 +68,16 @@ export function SessionRow({ s }: { s: Session }) {
                 void act("POST", `/api/sessions/${s.id}/stop`);
               }}
             >
-              Stoppen
+              {t("sessionRow.stop")}
             </button>
           )}
           <button
             className="btn btn-danger"
             onClick={() => {
-              if (confirm(`Session „${s.name}“ löschen? Der Projektordner bleibt erhalten.`)) void remove(s.id);
+              if (confirm(t("sessionRow.confirmDelete", { name: s.name }))) void remove(s.id);
             }}
           >
-            Löschen
+            {t("sessionRow.delete")}
           </button>
         </div>
       )}

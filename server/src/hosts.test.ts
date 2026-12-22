@@ -104,7 +104,10 @@ test("Fehlerarten von ssh werden unterschieden", () => {
   expect(r("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@").connection).toBe("hostkey");
   expect(r("pi@192.0.2.9: Permission denied (publickey).").connection).toBe("auth");
   expect(r("ssh: connect to host 192.0.2.9 port 22: Connection refused").connection).toBe("unreachable");
-  expect(r("", null)).toMatchObject({ connection: "unreachable", hint: "Zeitüberschreitung beim Verbinden." });
+  expect(r("", null)).toMatchObject({ connection: "unreachable", hintCode: "connectTimeout", hint: "Timeout while connecting." });
+  expect(r("ssh: connect to host 192.0.2.9 port 22: Connection refused")).toMatchObject({ hintCode: "unreachable" });
+  expect(r("Host key verification failed.")).toMatchObject({ hintCode: "hostkey" });
+  expect(r("pi@192.0.2.9: Permission denied (publickey).")).toMatchObject({ hintCode: "authMissing" });
 });
 
 test("Prüfskript-Ausgabe: nur loggedIn und Ablauf werden übernommen, E-Mail wird verworfen", () => {
@@ -157,7 +160,7 @@ test("Host anlegen und ändern verlangen eine frische Bestätigung (403 reauth)"
   const c = `sid=${login.cookies[0]!.value}`;
   const res = await api("POST", "/api/hosts", c, HOST);
   expect(res.statusCode).toBe(403);
-  expect(res.json()).toEqual({ error: "reauth" });
+  expect(res.json()).toMatchObject({ code: "common.reauth" });
   expect((await api("PATCH", "/api/hosts/pi", c, { name: "x", projectsDir: "~/tmux_projects", claudePath: "~/.local/bin/claude" })).statusCode).toBe(403);
 });
 
@@ -279,11 +282,19 @@ const OK_OUT = "USER=pi\nHOME=/home/pi\nTMUX_PATH=/usr/bin/tmux\nTMUX_V=tmux 3.8
 
 // Bildet tmux auf dem Fremdhost nach: merkt sich Sessions und antwortet auf die Befehle der App.
 function remoteHost(checkOut = OK_OUT) {
-  const state = { names: new Set<string>(), commands: [] as string[], down: false, checkOut, dirs: new Set<string>() };
+  const state = {
+    names: new Set<string>(),
+    commands: [] as string[],
+    down: false,
+    // Antwort bei down = true (Standard: Verbindung abgelehnt).
+    downResult: { stdout: "", stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused", code: 255 as number | null },
+    checkOut,
+    dirs: new Set<string>(),
+  };
   ssh.handler = (command) => {
     state.commands.push(command);
     const ok = (stdout = ""): { stdout: string; stderr: string; code: number } => ({ stdout, stderr: "", code: 0 });
-    if (state.down) return { stdout: "", stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused", code: 255 };
+    if (state.down) return state.downResult;
     if (command === "sh -s") return ok(state.checkOut);
     if (command.startsWith("printf")) return ok("/home/pi");
     if (command.startsWith("mkdir")) return ok();
@@ -330,13 +341,14 @@ test("Session auf Fremdhost: gesperrt, solange tmux oder Claude fehlt", async ()
   const r = remoteHost("USER=pi\nHOME=/home/pi\n");
   const noTmux = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
   expect(noTmux.statusCode).toBe(409);
-  expect(noTmux.json().error).toContain("tmux fehlt");
+  expect(noTmux.json().code).toBe("hosts.needTmux");
 
   r.checkOut = "USER=pi\nHOME=/home/pi\nTMUX_PATH=/usr/bin/tmux\nTMUX_V=tmux 3.8\n";
   await new Promise((res) => setTimeout(res, 5100)); // Zwischenspeicher der Prüfung
   const noClaude = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
   expect(noClaude.statusCode).toBe(409);
-  expect(noClaude.json().error).toContain("Claude Code fehlt");
+  expect(noClaude.json().code).toBe("hosts.needClaude");
+  expect(noClaude.json().params).toEqual({ path: "/home/pi/.local/bin/claude" });
   expect(r.commands.some((x) => x.startsWith("tmux new-session"))).toBe(false);
 }, 15_000);
 
@@ -381,7 +393,10 @@ test("Session auf Fremdhost: Host nicht erreichbar → Status unbekannt in der L
   r.down = true;
   const list = (await api("GET", "/api/sessions", c)).json() as { hostId: string; status: string }[];
   expect(list.find((s) => s.hostId === id)!.status).toBe("unbekannt");
-  expect((await api("POST", `/api/sessions/${sid}/restart`, c)).statusCode).toBe(502);
+  const down = await api("POST", `/api/sessions/${sid}/restart`, c);
+  expect(down.statusCode).toBe(502);
+  expect(down.json().code).toBe("hosts.noResponse");
+  expect(down.json().params.detail).toEqual(expect.any(String));
   expect((await api("POST", `/api/sessions/${sid}/stop`, c)).statusCode).toBe(502);
   // Eintrag bleibt erhalten.
   expect(((await api("GET", "/api/sessions", c)).json() as unknown[]).length).toBe(1);
@@ -450,6 +465,12 @@ test("Sicherung je Host: Export und Import gelten nur für den gewählten Host",
   });
   expect(imp.json().created).toBe(1);
   expect(imp.json().skipped.map((s: { name: string }) => s.name)).toEqual(["remote-a"]);
+  expect(imp.json().skipped[0].code).toBe("backup.skipExists");
+  r.down = true;
+  const impDown = await api("POST", `/api/config/import?host=${id}`, c, { format: "tmux-manager-config", version: 1, sessions: [{ name: "x" }] });
+  expect(impDown.statusCode).toBe(502);
+  expect(impDown.json().code).toBe("backup.hostUnreachable");
+  r.down = false;
   expect(r.commands.some((x) => x.startsWith("tmux new-session") && x.includes("remote-b"))).toBe(false);
 });
 
@@ -601,7 +622,7 @@ test("Host ändern: neue Adresse oder neuer Port verlangt einen bestätigten, ne
 
   const none = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, address: "192.0.2.20" });
   expect(none.statusCode).toBe(409);
-  expect(none.json().fingerprintRequired).toBe(true);
+  expect(none.json()).toMatchObject({ code: "hosts.fingerprintRequired", fingerprintRequired: true });
   expect(ssh.scans).toEqual([]);
 
   const wrong = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, address: "192.0.2.20", fingerprint: "SHA256:falsch" });
@@ -629,7 +650,7 @@ test("Host ändern: Projektordner lässt sich nicht ändern, solange der Host Se
 
   const res = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, projectsDir: "/srv/neu" });
   expect(res.statusCode).toBe(409);
-  expect(res.json().error).toContain("1 Claude Code Session");
+  expect(res.json()).toMatchObject({ code: "hosts.projectsDirLockedOne", params: { count: 1 } });
   expect(db.prepare("SELECT projects_dir FROM hosts").get()).toEqual({ projects_dir: null });
   // Der Claude-Pfad und der Name dürfen sich trotzdem ändern.
   expect((await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, name: "Neu", claudePath: "/opt/claude" })).statusCode).toBe(200);
@@ -643,7 +664,7 @@ test("Host ändern: der SSH-Benutzer lässt sich mit Sessions nur bei absolutem 
 
   const res = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, username: "alice" });
   expect(res.statusCode).toBe(409);
-  expect(res.json().error).toContain("SSH-Benutzer");
+  expect(res.json()).toMatchObject({ code: "hosts.sshUserLockedOne", params: { count: 1 } });
   expect(db.prepare("SELECT username, projects_dir FROM hosts").get()).toEqual({ username: "pi", projects_dir: null });
 
   // Mit absolutem Projektordner (unverändert gesetzt, solange noch keine Session davon abhängt) geht der Wechsel.
@@ -747,7 +768,7 @@ test("Lokaler Host ändern: ungültige Angaben, belegter Name und Projektordner 
   expect((await api("POST", "/api/sessions", c, { name: "eins" })).statusCode).toBe(201);
   const blocked = await api("PATCH", "/api/hosts/pi", c, { ...ok, projectsDir: "/srv/anders" });
   expect(blocked.statusCode).toBe(409);
-  expect(blocked.json().error).toContain("1 Claude Code Session");
+  expect(blocked.json()).toMatchObject({ code: "hosts.localProjectsDirLockedOne", params: { count: 1 } });
   expect((await api("PATCH", "/api/hosts/pi", c, { ...ok, name: "Pi 2", claudePath: "/opt/c3" })).statusCode).toBe(200);
 });
 
@@ -765,4 +786,121 @@ test("Lokaler Host: eine Änderung des Claude-Pfads gilt auch für die Prüfung 
   expect((await api("GET", "/api/hosts/pi/info", c)).json().claude.path).toBe("/opt/claude");
   await api("PATCH", "/api/hosts/pi", c, { name: "Raspberry Pi", projectsDir: cur.projectsDir, claudePath: "/opt/neu/claude" });
   expect((await api("GET", "/api/hosts/pi/info", c)).json().claude.path).toBe("/opt/neu/claude");
+});
+
+// --- Fehlercodes (Übersetzung im Frontend) ---
+
+const code = (r: { json(): { code?: string } }) => r.json().code;
+
+test("Fehlercodes beim Anlegen und Prüfen: Adresse, Port, Name, Benutzer, Fingerabdruck, doppelter Host", async () => {
+  const c = await cookie();
+  expect(code(await api("POST", "/api/hosts/scan", c, { address: "a@b", port: 22 }))).toBe("hosts.invalidAddress");
+  expect(code(await api("POST", "/api/hosts/scan", c, { address: "192.0.2.9", port: 0 }))).toBe("hosts.invalidPort");
+  ssh.keys = [];
+  expect(code(await api("POST", "/api/hosts/scan", c, { address: "192.0.2.9", port: 22 }))).toBe("hosts.noSshResponse");
+  ssh.keys = [{ type: "ssh-ed25519", fingerprint: FAKE_FINGERPRINT, line: `192.0.2.9 ssh-ed25519 ${FAKE_KEY_BLOB}` }];
+
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, name: "" }))).toBe("hosts.nameRule");
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, address: "a@b" }))).toBe("hosts.invalidAddress");
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, port: 0 }))).toBe("hosts.invalidPort");
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, username: "a b" }))).toBe("hosts.invalidUsername");
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, name: "Raspberry Pi" }))).toBe("hosts.nameTaken");
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, fingerprint: "SHA256:falsch" }))).toBe("hosts.fingerprintMismatch");
+  expect((await api("POST", "/api/hosts", c, HOST)).statusCode).toBe(201);
+  expect(code(await api("POST", "/api/hosts", c, { ...HOST, name: "Anderer" }))).toBe("hosts.duplicate");
+});
+
+test("Fehlercodes: SSH-Schlüssel nicht verfügbar, Host unbekannt", async () => {
+  const c = await cookie();
+  ssh.ensureKey = async () => {
+    throw new Error("kein Platz");
+  };
+  const res = await api("GET", "/api/hosts/ssh-key", c);
+  expect(res.statusCode).toBe(500);
+  expect(res.json()).toMatchObject({ code: "hosts.keyUnavailable", params: { detail: "kein Platz" } });
+  expect(code(await api("GET", "/api/hosts/99/info", c))).toBe("hosts.notFound");
+  expect(code(await api("DELETE", "/api/hosts/99", c))).toBe("hosts.notFound");
+  expect(code(await api("PATCH", "/api/hosts/99", c, EDIT))).toBe("hosts.notFound");
+});
+
+test("Fehlercodes beim Ändern eines Fremdhosts", async () => {
+  const c = await cookie();
+  const id = await addHost(c);
+  const patch = async (body: object) => code(await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, ...body }));
+  expect(await patch({ name: "" })).toBe("hosts.nameRule");
+  expect(await patch({ address: "a@b" })).toBe("hosts.invalidAddress");
+  expect(await patch({ port: 0 })).toBe("hosts.invalidPort");
+  expect(await patch({ username: "a b" })).toBe("hosts.invalidUsername");
+  expect(await patch({ projectsDir: "relativ" })).toBe("hosts.projectsDirRule");
+  expect(await patch({ claudePath: "~/a b" })).toBe("hosts.claudePathRule");
+  expect(await patch({ name: "pi" })).toBe("hosts.nameTaken");
+  expect(code(await api("PATCH", `/api/hosts/${id}`, c, { name: "Docker", projectsDir: "~/tmux_projects", claudePath: "~/.local/bin/claude" }))).toBe("hosts.connectionDataMissing");
+  expect(await patch({ address: "192.0.2.20", fingerprint: "SHA256:falsch" })).toBe("hosts.fingerprintMismatch");
+  await api("POST", "/api/hosts", c, { ...HOST, name: "Zweiter", address: "192.0.2.10" });
+  const second = ((await api("GET", "/api/hosts", c)).json() as { id: string; name: string }[]).find((h) => h.name === "Zweiter")!.id;
+  const dup = await api("PATCH", `/api/hosts/${second}`, c, { ...EDIT, name: "Zweiter", address: "192.0.2.9", port: 22, username: "pi", fingerprint: FAKE_FINGERPRINT });
+  expect(code(dup)).toBe("hosts.duplicate");
+});
+
+test("Fehlercodes: Sperren mit mehreren Sessions nennen die Anzahl (Einzahl und Mehrzahl)", async () => {
+  const c = await cookie();
+  const id = await addHost(c);
+  remoteHost();
+  await api("POST", "/api/sessions", c, { name: "eins", hostId: id });
+  await api("POST", "/api/sessions", c, { name: "zwei", hostId: id });
+  const dir = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, projectsDir: "/srv/neu" });
+  expect(dir.json()).toMatchObject({ code: "hosts.projectsDirLockedOther", params: { count: 2 } });
+  const user = await api("PATCH", `/api/hosts/${id}`, c, { ...EDIT, username: "alice" });
+  expect(user.json()).toMatchObject({ code: "hosts.sshUserLockedOther", params: { count: 2 } });
+
+  await api("POST", "/api/sessions", c, { name: "lokal1" });
+  await api("POST", "/api/sessions", c, { name: "lokal2" });
+  const cur = (await api("GET", "/api/hosts", c)).json()[0];
+  const local = await api("PATCH", "/api/hosts/pi", c, { name: "Raspberry Pi", projectsDir: "/srv/anders", claudePath: cur.claudePath });
+  expect(local.json()).toMatchObject({ code: "hosts.localProjectsDirLockedOther", params: { count: 2 } });
+});
+
+test("Fehlercodes beim lokalen Host: keine Verbindungsdaten, Name, Pfade", async () => {
+  const c = await cookie();
+  const cur = (await api("GET", "/api/hosts", c)).json()[0];
+  const ok = { name: "Raspberry Pi", projectsDir: cur.projectsDir, claudePath: cur.claudePath };
+  const patch = async (body: object) => code(await api("PATCH", "/api/hosts/pi", c, { ...ok, ...body }));
+  expect(await patch({ port: 22 })).toBe("hosts.noConnectionData");
+  expect(await patch({ name: "" })).toBe("hosts.nameRule");
+  expect(await patch({ projectsDir: "relativ" })).toBe("hosts.projectsDirRule");
+  expect(await patch({ claudePath: "~/a b" })).toBe("hosts.claudePathRule");
+  expect(await patch({ name: "pi" })).toBe("hosts.nameTaken");
+});
+
+const UNAVAILABLE: [string, string, number | null, string][] = [
+  ["unreachable", "ssh: connect to host 192.0.2.9 port 22: Connection refused", 255, "hosts.unavailableUnreachable"],
+  ["Zeitüberschreitung", "", null, "hosts.unavailableTimeout"],
+  ["Host-Schlüssel", "Host key verification failed.", 255, "hosts.unavailableHostkey"],
+  ["fehlender Schlüssel", "pi@192.0.2.9: Permission denied (publickey).", 255, "hosts.unavailableAuth"],
+];
+for (const [label, stderr, code, expected] of UNAVAILABLE) {
+  test(`Fehlercode: nicht verfügbarer Host (${label}) sperrt das Anlegen einer Session (${expected})`, async () => {
+    const c = await cookie();
+    const id = await addHost(c);
+    const r = remoteHost();
+    r.down = true;
+    r.downResult = { stdout: "", stderr, code };
+    const res = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe(expected);
+    expect(res.json().params).toBeUndefined();
+  });
+}
+
+test("Fehlercode: Prüfung, die nicht starten kann, meldet hosts.unavailableCheckNotStarted", async () => {
+  const c = await cookie();
+  const id = await addHost(c);
+  ssh.handler = () => {
+    throw new Error("boom");
+  };
+  const info = await api("GET", `/api/hosts/${id}/info`, c);
+  expect(info.json()).toMatchObject({ connection: "unreachable", hintCode: "checkNotStarted", hint: "The check could not be started (see log)." });
+  const res = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
+  expect(res.statusCode).toBe(409);
+  expect(res.json().code).toBe("hosts.unavailableCheckNotStarted");
 });

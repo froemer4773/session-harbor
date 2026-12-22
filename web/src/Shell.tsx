@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { useT } from "./LanguageContext";
 import { hostHome, hostHref, LOCAL_HOST, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
@@ -96,8 +97,9 @@ function Icon({ name }: { name: "dashboard" | "settings" | "chevron" | "plus" })
 }
 
 function Brand() {
+  const t = useT();
   return (
-    <a className="brand" href="#/hosts" aria-label="SessionHarbor, zur Hostliste">
+    <a className="brand" href="#/hosts" aria-label={t("nav.brandLabel")}>
       <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
       <span className="sb-text">SessionHarbor</span>
     </a>
@@ -173,6 +175,7 @@ export function Shell({
   lastTerminal: number | null;
   children: ReactNode;
 }) {
+  const t = useT();
   const { sessions, error, clearError } = useSessions();
   const { hosts } = useHosts();
   const [rail, toggleRail] = useNavRail();
@@ -206,8 +209,8 @@ export function Shell({
           className="sb-handle"
           onClick={toggleRail}
           aria-expanded={!rail}
-          aria-label={rail ? "Navigation ausklappen" : "Navigation einklappen"}
-          title="Ein- und ausklappen (Strg+B)"
+          aria-label={rail ? t("nav.expand") : t("nav.collapse")}
+          title={t("nav.toggleTitle")}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m15 6-6 6 6 6" />
@@ -216,32 +219,32 @@ export function Shell({
         <Brand />
         <div className="sb-scroll">
           {/* Fester erster Eintrag: führt immer zur Startseite (Hostliste, dort auch „Host hinzufügen“). */}
-          <SideItem href="#/hosts" active={route.name === "hosts"} tip="Dashboard" label="Dashboard" icon={<Icon name="dashboard" />} />
+          <SideItem href="#/hosts" active={route.name === "hosts"} tip={t("nav.dashboard")} label={t("nav.dashboard")} icon={<Icon name="dashboard" />} />
 
-          <nav className="sb-group" aria-label="Hosts">
-            <GroupHead title="Hosts" open={hostsOpen} onToggle={() => toggleGroup("hosts")} addHref="#/hosts/neu" addLabel="Host hinzufügen" />
+          <nav className="sb-group" aria-label={t("nav.hosts")}>
+            <GroupHead title={t("nav.hosts")} open={hostsOpen} onToggle={() => toggleGroup("hosts")} addHref="#/hosts/neu" addLabel={t("nav.addHost")} />
             {hostsOpen &&
               hosts.map((h) => (
                 <SideItem
                   key={h.id}
                   href={hostHome(h)}
                   active={route.name === "host" && route.id === h.id}
-                  tip={`Host ${h.name}`}
+                  tip={t("nav.hostTip", { name: h.name })}
                   label={h.name}
                   icon={<span className="sb-tile">{h.name.charAt(0).toLowerCase()}</span>}
                 />
               ))}
           </nav>
 
-          <nav className="sb-group" aria-label="Claude Code Sessions">
+          <nav className="sb-group" aria-label={t("nav.sessions")}>
             <GroupHead
-              title="Claude Code"
+              title={t("nav.claudeCode")}
               open={ccOpen}
               onToggle={() => toggleGroup("cc")}
               addHref={hostHref(LOCAL_HOST.id, "neu")}
-              addLabel="Neue Claude Code Session"
+              addLabel={t("nav.newSession")}
             />
-            {ccOpen && sessions.length === 0 && <p className="muted small sb-empty sb-text">Keine Claude Code Sessions</p>}
+            {ccOpen && sessions.length === 0 && <p className="muted small sb-empty sb-text">{t("nav.noSessions")}</p>}
             {ccOpen &&
               sortedSessions.map((s) => {
                 const active = route.name === "terminal" && route.id === s.id;
@@ -252,7 +255,7 @@ export function Shell({
                     key={s.id}
                     href={terminalHref(s.id)}
                     active={active}
-                    tip={`${s.name}, ${text}${hosts.length > 1 ? `, ${hostName(s.hostId)}` : ""}`}
+                    tip={hosts.length > 1 ? t("nav.sessionTipHost", { name: s.name, status: text, host: hostName(s.hostId) }) : t("nav.sessionTip", { name: s.name, status: text })}
                     label={s.name}
                     icon={
                       <span className="sb-tile">
@@ -271,11 +274,11 @@ export function Shell({
           </nav>
         </div>
         <div className="sb-bottom">
-          <SideItem href="#/einstellungen" active={route.name === "einstellungen"} tip="Einstellungen" label="Einstellungen" icon={<Icon name="settings" />} />
+          <SideItem href="#/einstellungen" active={route.name === "einstellungen"} tip={t("nav.settings")} label={t("nav.settings")} icon={<Icon name="settings" />} />
           <SideItem
             href="#/profil"
             active={route.name === "profil"}
-            tip={`Profil von ${username}`}
+            tip={t("nav.profileTip", { name: username })}
             label={username}
             icon={
               <span className="avatar" aria-hidden="true">
@@ -291,7 +294,7 @@ export function Shell({
           <div className="banner" role="alert">
             <span>{error}</span>
             <button className="btn btn-ghost" onClick={clearError}>
-              Schließen
+              {t("nav.close")}
             </button>
           </div>
         )}
@@ -299,18 +302,18 @@ export function Shell({
       </main>
 
       {!fullTerminal && (
-        <nav className="tabbar glass only-mobile" aria-label="Hauptnavigation">
+        <nav className="tabbar glass only-mobile" aria-label={t("nav.main")}>
           <a className={"tab" + (hostsActive ? " active" : "")} href="#/hosts">
-            Dashboard
+            {t("nav.dashboard")}
           </a>
           <a className={"tab" + (inTerminal ? " active" : "")} href={terminalHref(last)}>
-            Claude Code
+            {t("nav.claudeCode")}
           </a>
           <a className={"tab" + (route.name === "einstellungen" ? " active" : "")} href="#/einstellungen">
-            Einstellungen
+            {t("nav.settings")}
           </a>
           <a className={"tab" + (route.name === "profil" ? " active" : "")} href="#/profil">
-            Profil
+            {t("nav.profile")}
           </a>
         </nav>
       )}

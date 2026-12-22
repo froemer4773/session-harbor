@@ -16,12 +16,18 @@ import {
   type SshDeps,
   type SshTarget,
 } from "./ssh.js";
-import { remoteTarget, type RemoteSupport, type SessionTarget } from "./sessionTargets.js";
+import { remoteTarget, type RemoteSupport, type RequirementProblem, type SessionTarget } from "./sessionTargets.js";
+import { sendError } from "./errors.js";
 import type { ShellCommand } from "./shell.js";
 import { DEFAULT_LOCAL_NAME, getSetting, localName, setSetting } from "./localHost.js";
 import type { SessionConfig } from "./tmuxSessions.js";
 
 export const LOCAL_HOST_ID = "pi";
+
+// Der Code steht hier als Zeichenkette im Aufruf, damit der Vollständigkeitstest der Wörterbücher ihn findet.
+function problem(code: string, message: string, params?: Record<string, string | number>): RequirementProblem {
+  return params ? { code, message, params } : { code, message };
+}
 const CACHE_MS = 5_000;
 const CHECK_TIMEOUT_MS = 25_000;
 
@@ -34,7 +40,7 @@ interface HostRow extends SshTarget {
 }
 
 export type Connection = "ok" | "unreachable" | "hostkey" | "auth";
-export type HostCheck = ({ connection: "ok" } & HostInfo) | { connection: Exclude<Connection, "ok">; hint: string };
+export type HostCheck = ({ connection: "ok" } & HostInfo) | { connection: Exclude<Connection, "ok">; hint: string; hintCode: string };
 
 // Läuft auf dem Fremdhost (per `sh -s` über stdin). Jeder Befehl liest von /dev/null, damit er dem Skript auf
 // stdin nichts wegliest. Ausgegeben werden nur Markierungszeilen. Die zwei Pfade des Hosts werden vorn als
@@ -76,18 +82,21 @@ exit 0
 export const REMOTE_SCRIPT = remoteScript();
 
 // Ordnet einen fehlgeschlagenen ssh-Aufruf ein (LC_ALL=C, daher englische Meldungen).
-export function classifyFailure(r: RunResult): { connection: Exclude<Connection, "ok">; hint: string } {
+export function classifyFailure(r: RunResult): { connection: Exclude<Connection, "ok">; hint: string; hintCode: string } {
   const err = r.stderr;
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No (?:\w+ )?host key is known/i.test(err)) {
-    return { connection: "hostkey", hint: "Der Host-Schlüssel stimmt nicht mit dem bestätigten Fingerabdruck überein. Host entfernen und neu anlegen, wenn die Änderung beabsichtigt ist." };
+    return {
+      connection: "hostkey",
+      hintCode: "hostkey",
+      hint: "The host key does not match the confirmed fingerprint. Remove the host and add it again if the change is intended.",
+    };
   }
   if (/Permission denied/i.test(err)) {
-    return { connection: "auth", hint: "Der SSH-Schlüssel der App ist auf dem Host noch nicht eingetragen (authorized_keys)." };
+    return { connection: "auth", hintCode: "authMissing", hint: "The app's SSH key is not yet entered on the host (authorized_keys)." };
   }
-  return {
-    connection: "unreachable",
-    hint: r.code === null ? "Zeitüberschreitung beim Verbinden." : "Der Host ist nicht erreichbar (SSH-Dienst, Adresse, Netzwerk?).",
-  };
+  return r.code === null
+    ? { connection: "unreachable", hintCode: "connectTimeout", hint: "Timeout while connecting." }
+    : { connection: "unreachable", hintCode: "unreachable", hint: "The host is not reachable (SSH service, address, network?)." };
 }
 
 // Wertet die Markierungszeilen des Prüfskripts aus.
@@ -163,7 +172,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       r = await ssh.run(await connectArgs(row, { command: ["sh", "-s"] }), { input: script, timeout: CHECK_TIMEOUT_MS });
     } catch (err) {
       app.log.error({ err, host: row.id }, "Host-Prüfung konnte nicht gestartet werden");
-      return { connection: "unreachable", hint: "Die Prüfung konnte nicht gestartet werden (siehe Log)." };
+      return { connection: "unreachable", hintCode: "checkNotStarted", hint: "The check could not be started (see log)." };
     }
     if (r.code !== 0) return classifyFailure(r);
     return { connection: "ok", ...parseRemoteOutput(r.stdout) };
@@ -200,14 +209,30 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     return target;
   }
 
+  // Ein fester Code je Grund (statt den Hinweis in einen Satz einzubetten, der dann Sprachen mischen würde).
+  function unavailable(hintCode: string): RequirementProblem {
+    switch (hintCode) {
+      case "hostkey":
+        return problem("hosts.unavailableHostkey", "The host is not available: the host key does not match the confirmed fingerprint. Remove the host and add it again if the change is intended.");
+      case "authMissing":
+        return problem("hosts.unavailableAuth", "The host is not available: the app's SSH key is not yet entered on the host (authorized_keys).");
+      case "connectTimeout":
+        return problem("hosts.unavailableTimeout", "The host is not available: timeout while connecting.");
+      case "checkNotStarted":
+        return problem("hosts.unavailableCheckNotStarted", "The host is not available: the check could not be started (see log).");
+      default:
+        return problem("hosts.unavailableUnreachable", "The host is not available: the host is not reachable (SSH service, address, network?).");
+    }
+  }
+
   // Was fehlt, bevor auf dem Host eine Session angelegt werden kann? (Anlegen verlangt tmux und Claude Code.)
-  async function requirements(hostNum: number): Promise<string | undefined> {
+  async function requirements(hostNum: number): Promise<RequirementProblem | undefined> {
     const row = getRow(String(hostNum));
-    if (!row) return "Host nicht gefunden.";
+    if (!row) return problem("hosts.notFound", "Host not found.");
     const c = await cached(String(row.id), () => check(row));
-    if (c.connection !== "ok") return `Der Host ist nicht verfügbar: ${c.hint}`;
-    if (!c.tmux.installed) return "tmux fehlt auf dem Host. Im Reiter Shell installieren (z. B. sudo apt install tmux).";
-    if (!c.claude.installed) return `Claude Code fehlt auf dem Host (erwartet unter ${c.claude.path}). Im Reiter Shell installieren.`;
+    if (c.connection !== "ok") return unavailable(c.hintCode);
+    if (!c.tmux.installed) return problem("hosts.needTmux", "tmux is missing on the host. Install it in the Shell tab (e.g. sudo apt install tmux).");
+    if (!c.claude.installed) return problem("hosts.needClaude", `Claude Code is missing on the host (expected at ${c.claude.path}). Install it in the Shell tab.`, { path: c.claude.path });
     return undefined;
   }
 
@@ -232,7 +257,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     try {
       return { publicKey: (await ssh.ensureKey()).publicKey };
     } catch (err) {
-      return reply.code(500).send({ error: err instanceof Error ? err.message : "Schlüssel nicht verfügbar" });
+      return sendError(reply, 500, "hosts.keyUnavailable", "The SSH key is not available.", { detail: err instanceof Error ? err.message : "unknown" });
     }
   });
 
@@ -245,10 +270,10 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
   // Holt die Host-Schlüssel zum Vergleich. Der Fingerabdruck wird auf dem Host selbst nachgeprüft.
   app.post("/api/hosts/scan", { schema: { body: { ...hostBody, additionalProperties: false } } }, async (req, reply) => {
     const { address, port } = req.body as { address: string; port: number };
-    if (!isValidAddress(address)) return reply.code(400).send({ error: "Ungültige Adresse." });
-    if (!isValidPort(port)) return reply.code(400).send({ error: "Ungültiger Port." });
+    if (!isValidAddress(address)) return sendError(reply, 400, "hosts.invalidAddress", "Invalid address.");
+    if (!isValidPort(port)) return sendError(reply, 400, "hosts.invalidPort", "Invalid port.");
     const keys = await ssh.scanHostKeys(address, port);
-    if (keys.length === 0) return reply.code(502).send({ error: "Keine Antwort vom SSH-Dienst (Adresse, Port, Netzwerk?)." });
+    if (keys.length === 0) return sendError(reply, 502, "hosts.noSshResponse", "No answer from the SSH service (address, port, network?).");
     return { keys: keys.map((k) => ({ type: k.type, fingerprint: k.fingerprint })) };
   });
 
@@ -272,14 +297,14 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     },
     async (req, reply) => {
       // Hosts anlegen und ändern (Adresse, Benutzer, Claude-Pfad) wirkt wie die Shell: frische Bestätigung nötig.
-      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
+      if (!req.reauthed) return sendError(reply, 403, "common.reauth", "Please confirm again.");
       const b = req.body as { name: string; address: string; port: number; username: string; fingerprint: string };
-      if (!HOST_NAME_RE.test(b.name)) return reply.code(400).send({ error: "Name: 1–40 Zeichen (Buchstaben, Ziffern, Leerzeichen, . _ -)." });
-      if (!isValidAddress(b.address)) return reply.code(400).send({ error: "Ungültige Adresse." });
-      if (!isValidPort(b.port)) return reply.code(400).send({ error: "Ungültiger Port." });
-      if (!SSH_USER_RE.test(b.username)) return reply.code(400).send({ error: "Ungültiger Benutzername." });
+      if (!HOST_NAME_RE.test(b.name)) return sendError(reply, 400, "hosts.nameRule", "Name: 1-40 characters (letters, digits, spaces, . _ -).");
+      if (!isValidAddress(b.address)) return sendError(reply, 400, "hosts.invalidAddress", "Invalid address.");
+      if (!isValidPort(b.port)) return sendError(reply, 400, "hosts.invalidPort", "Invalid port.");
+      if (!SSH_USER_RE.test(b.username)) return sendError(reply, 400, "hosts.invalidUsername", "Invalid user name.");
       if (reservedName(b.name)) {
-        return reply.code(409).send({ error: "Dieser Name ist schon vergeben." });
+        return sendError(reply, 409, "hosts.nameTaken", "This name is already taken.");
       }
 
       // Schlüsselmaterial kommt nie aus dem Browser: neu abrufen und nur speichern, wenn der bestätigte Fingerabdruck dabei ist.
@@ -287,7 +312,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       // Gespeichert wird nur der Schlüssel, dessen Fingerabdruck bestätigt wurde, nicht alles, was der Host sonst noch anbietet.
       const confirmed = keys.filter((k) => k.fingerprint === b.fingerprint);
       if (confirmed.length === 0) {
-        return reply.code(409).send({ error: "Der Fingerabdruck stimmt nicht mehr (oder der Host antwortet nicht). Bitte neu abrufen und vergleichen." });
+        return sendError(reply, 409, "hosts.fingerprintMismatch", "The fingerprint no longer matches (or the host is not responding). Please fetch it again and compare.");
       }
 
       try {
@@ -298,7 +323,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
         return reply.code(201).send({ id: String(res.lastInsertRowid) });
       } catch (err) {
         if (String((err as Error).message).includes("UNIQUE")) {
-          return reply.code(409).send({ error: "Einen Host mit diesem Namen oder dieser Adresse und diesem Benutzer gibt es schon." });
+          return sendError(reply, 409, "hosts.duplicate", "A host with this name, or with this address and user, already exists.");
         }
         throw err;
       }
@@ -313,19 +338,19 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     user: string | undefined,
   ) {
     if (b.address !== undefined || b.port !== undefined || b.username !== undefined || b.fingerprint !== undefined) {
-      return reply.code(400).send({ error: "Für diesen Host gibt es keine Adresse, keinen Port und keinen SSH-Benutzer." });
+      return sendError(reply, 400, "hosts.noConnectionData", "This host has no address, port or SSH user.");
     }
-    if (!HOST_NAME_RE.test(b.name)) return reply.code(400).send({ error: "Name: 1–40 Zeichen (Buchstaben, Ziffern, Leerzeichen, . _ -)." });
+    if (!HOST_NAME_RE.test(b.name)) return sendError(reply, 400, "hosts.nameRule", "Name: 1-40 characters (letters, digits, spaces, . _ -).");
     // Was schon gilt (aktueller Wert oder Vorgabe aus der Konfigurationsdatei), muss die Pfadregeln nicht erfüllen.
     const unchanged = (v: string, ...known: string[]) => known.includes(v) || known.map((k) => expandHome(k, homedir())).includes(expandHome(v, homedir()));
     if (!unchanged(b.projectsDir, cfg.sessions.projectsDir, cfg.defaults.projectsDir) && !isValidHostPath(b.projectsDir)) {
-      return reply.code(400).send({ error: "Projektordner: absoluter Pfad oder mit ~/ am Anfang (Buchstaben, Ziffern, . _ - und /)." });
+      return sendError(reply, 400, "hosts.projectsDirRule", "Projects folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
     }
     if (!unchanged(b.claudePath, cfg.sessions.claudeBin, cfg.defaults.claudeBin) && !isValidHostPath(b.claudePath)) {
-      return reply.code(400).send({ error: "Claude-Pfad: absoluter Pfad oder mit ~/ am Anfang (Buchstaben, Ziffern, . _ - und /)." });
+      return sendError(reply, 400, "hosts.claudePathRule", "Claude path: absolute path or starting with ~/ (letters, digits, . _ - and /).");
     }
     if (b.name.toLowerCase() === LOCAL_HOST_ID || db.prepare("SELECT 1 FROM hosts WHERE name = ?").get(b.name)) {
-      return reply.code(409).send({ error: "Dieser Name ist schon vergeben." });
+      return sendError(reply, 409, "hosts.nameTaken", "This name is already taken.");
     }
     const home = homedir();
     const newProjects = expandHome(b.projectsDir, home);
@@ -333,7 +358,9 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       // Wie bei Fremdhosts: Die Ordner der Sessions werden relativ zum Projektordner aufgelöst.
       const n = (db.prepare("SELECT COUNT(*) AS n FROM tmux_sessions WHERE host_id = 0").get() as { n: number }).n;
       if (n > 0) {
-        return reply.code(409).send({ error: `Der Projektordner lässt sich nicht ändern, solange es ${n} Claude Code Session${n === 1 ? "" : "s"} in der App gibt. Erst die Sessions entfernen oder die Ordner verschieben und neu anlegen.` });
+        return n === 1
+          ? sendError(reply, 409, "hosts.localProjectsDirLockedOne", "The project folder cannot be changed while the app has 1 Claude Code session. Remove the sessions first, or move the folders and create them again.", { count: n })
+          : sendError(reply, 409, "hosts.localProjectsDirLockedOther", `The project folder cannot be changed while the app has ${n} Claude Code sessions. Remove the sessions first, or move the folders and create them again.`, { count: n });
       }
     }
     const keep = (value: string, fallback: string) => (expandHome(value, home) === expandHome(fallback, home) ? undefined : value);
@@ -369,47 +396,50 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       },
     },
     async (req, reply) => {
-      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
+      if (!req.reauthed) return sendError(reply, 403, "common.reauth", "Please confirm again.");
       const { id } = req.params as { id: string };
       type Body = { name: string; address?: string; port?: number; username?: string; projectsDir: string; claudePath: string; fingerprint?: string };
       if (id === LOCAL_HOST_ID) return patchLocal(req.body as Body, reply, req.user?.username);
       const row = getRow(id);
-      if (!row) return reply.code(404).send({ error: "Host nicht gefunden" });
+      if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");
       const b = req.body as Body & { address: string; port: number; username: string };
       if (b.address === undefined || b.port === undefined || b.username === undefined) {
-        return reply.code(400).send({ error: "Adresse, Port und Benutzer fehlen." });
+        return sendError(reply, 400, "hosts.connectionDataMissing", "Address, port and user are missing.");
       }
-      if (!HOST_NAME_RE.test(b.name)) return reply.code(400).send({ error: "Name: 1–40 Zeichen (Buchstaben, Ziffern, Leerzeichen, . _ -)." });
-      if (!isValidAddress(b.address)) return reply.code(400).send({ error: "Ungültige Adresse." });
-      if (!isValidPort(b.port)) return reply.code(400).send({ error: "Ungültiger Port." });
-      if (!SSH_USER_RE.test(b.username)) return reply.code(400).send({ error: "Ungültiger Benutzername." });
-      if (!isValidHostPath(b.projectsDir)) return reply.code(400).send({ error: "Projektordner: absoluter Pfad oder mit ~/ am Anfang (Buchstaben, Ziffern, . _ - und /)." });
-      if (!isValidHostPath(b.claudePath)) return reply.code(400).send({ error: "Claude-Pfad: absoluter Pfad oder mit ~/ am Anfang (Buchstaben, Ziffern, . _ - und /)." });
+      if (!HOST_NAME_RE.test(b.name)) return sendError(reply, 400, "hosts.nameRule", "Name: 1-40 characters (letters, digits, spaces, . _ -).");
+      if (!isValidAddress(b.address)) return sendError(reply, 400, "hosts.invalidAddress", "Invalid address.");
+      if (!isValidPort(b.port)) return sendError(reply, 400, "hosts.invalidPort", "Invalid port.");
+      if (!SSH_USER_RE.test(b.username)) return sendError(reply, 400, "hosts.invalidUsername", "Invalid user name.");
+      if (!isValidHostPath(b.projectsDir)) return sendError(reply, 400, "hosts.projectsDirRule", "Projects folder: absolute path or starting with ~/ (letters, digits, . _ - and /).");
+      if (!isValidHostPath(b.claudePath)) return sendError(reply, 400, "hosts.claudePathRule", "Claude path: absolute path or starting with ~/ (letters, digits, . _ - and /).");
       if (reservedName(b.name)) {
-        return reply.code(409).send({ error: "Dieser Name ist schon vergeben." });
+        return sendError(reply, 409, "hosts.nameTaken", "This name is already taken.");
       }
 
       // Die Ordner der Sessions werden relativ zum Projektordner aufgelöst, und „~/“ zeigt auf das Home des SSH-Benutzers.
       // Ein anderer Ordner oder ein anderes Home würde beim nächsten Start leer angelegt, und Claude fände seinen Verlauf nicht mehr.
       const oldProjects = row.projects_dir ?? DEFAULT_PROJECTS_DIR;
       const n = (db.prepare("SELECT COUNT(*) AS n FROM tmux_sessions WHERE host_id = ?").get(row.id) as { n: number }).n;
-      const sessions = `${n} Claude Code Session${n === 1 ? "" : "s"}`;
       if (n > 0 && b.projectsDir !== oldProjects) {
-        return reply.code(409).send({ error: `Der Projektordner lässt sich nicht ändern, solange der Host ${sessions} in der App hat. Erst die Sessions entfernen oder die Ordner auf dem Host verschieben und neu anlegen.` });
+        return n === 1
+          ? sendError(reply, 409, "hosts.projectsDirLockedOne", "The project folder cannot be changed while the host has 1 Claude Code session in the app. Remove the sessions first, or move the folders on the host and create them again.", { count: n })
+          : sendError(reply, 409, "hosts.projectsDirLockedOther", `The project folder cannot be changed while the host has ${n} Claude Code sessions in the app. Remove the sessions first, or move the folders on the host and create them again.`, { count: n });
       }
       if (n > 0 && b.username !== row.username && b.projectsDir.startsWith("~/")) {
-        return reply.code(409).send({ error: `Den SSH-Benutzer kannst du nicht ändern, solange der Host ${sessions} in der App hat und der Projektordner mit ~/ beginnt: Er zeigt beim neuen Benutzer auf ein anderes Home. Mit einem absoluten Projektordner (z. B. /home/pi/tmux_projects) geht es.` });
+        return n === 1
+          ? sendError(reply, 409, "hosts.sshUserLockedOne", "The SSH user cannot be changed while the host has 1 Claude Code session in the app and the project folder starts with ~/: with the new user it points to a different home. It works with an absolute project folder (e.g. /home/pi/tmux_projects).", { count: n })
+          : sendError(reply, 409, "hosts.sshUserLockedOther", `The SSH user cannot be changed while the host has ${n} Claude Code sessions in the app and the project folder starts with ~/: with the new user it points to a different home. It works with an absolute project folder (e.g. /home/pi/tmux_projects).`, { count: n });
       }
 
       let knownHosts = row.known_hosts;
       if (b.address !== row.address || b.port !== row.port) {
         if (!b.fingerprint) {
-          return reply.code(409).send({ error: "Adresse oder Port haben sich geändert: Fingerabdruck neu abrufen und bestätigen.", fingerprintRequired: true });
+          return sendError(reply, 409, "hosts.fingerprintRequired", "Address or port have changed: fetch the fingerprint again and confirm it.", undefined, { fingerprintRequired: true });
         }
         const keys = await ssh.scanHostKeys(b.address, b.port);
         const confirmed = keys.filter((k) => k.fingerprint === b.fingerprint);
         if (confirmed.length === 0) {
-          return reply.code(409).send({ error: "Der Fingerabdruck stimmt nicht mehr (oder der Host antwortet nicht). Bitte neu abrufen und vergleichen." });
+          return sendError(reply, 409, "hosts.fingerprintMismatch", "The fingerprint no longer matches (or the host is not responding). Please fetch it again and compare.");
         }
         knownHosts = confirmed.map((k) => k.line).join("\n");
       }
@@ -427,7 +457,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
         );
       } catch (err) {
         if (String((err as Error).message).includes("UNIQUE")) {
-          return reply.code(409).send({ error: "Einen Host mit diesem Namen oder dieser Adresse und diesem Benutzer gibt es schon." });
+          return sendError(reply, 409, "hosts.duplicate", "A host with this name, or with this address and user, already exists.");
         }
         throw err;
       }
@@ -443,7 +473,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
   app.delete("/api/hosts/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const row = getRow(id);
-    if (!row) return reply.code(404).send({ error: "Host nicht gefunden" });
+    if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");
     // Die Session-Einträge des Hosts gehen mit; laufende tmux-Sessions auf dem Host bleiben unberührt.
     db.prepare("DELETE FROM tmux_sessions WHERE host_id = ?").run(row.id);
     db.prepare("DELETE FROM hosts WHERE id = ?").run(row.id);
@@ -462,7 +492,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       return cached(id, async () => ({ connection: "ok", ...(await collectHostInfo(cfg.local)) }));
     }
     const row = getRow(id);
-    if (!row) return reply.code(404).send({ error: "Host nicht gefunden" });
+    if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");
     return cached(id, () => check(row));
   });
 

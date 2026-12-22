@@ -1,10 +1,13 @@
 import { FormEvent, useState } from "react";
-import { call, errorText } from "./api";
+import { call } from "./api";
+import { readError } from "./errors";
+import { useT } from "./LanguageContext";
 
 const MIN_LENGTH = 12;
 
 // Passwort ändern. Die anderen angemeldeten Geräte werden dabei abgemeldet, dieses bleibt angemeldet.
 export function PasswordForm({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const t = useT();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -15,8 +18,8 @@ export function PasswordForm({ onUnauthorized }: { onUnauthorized: () => void })
   async function submit(e: FormEvent) {
     e.preventDefault();
     setOk(false);
-    if (next.length < MIN_LENGTH) return setMsg(`Das neue Passwort braucht mindestens ${MIN_LENGTH} Zeichen.`);
-    if (next !== again) return setMsg("Die beiden neuen Passwörter sind nicht gleich.");
+    if (next.length < MIN_LENGTH) return setMsg(t("password.tooShort", { min: MIN_LENGTH }));
+    if (next !== again) return setMsg(t("password.mismatch"));
     setBusy(true);
     setMsg("");
     try {
@@ -28,41 +31,41 @@ export function PasswordForm({ onUnauthorized }: { onUnauthorized: () => void })
         setOk(true);
         return;
       }
-      const text = await errorText(res);
+      const { code, text } = await readError(res);
       // 401 heißt hier meist „aktuelles Passwort falsch“; nur bei abgelaufener Sitzung zur Anmeldung zurück.
-      if (res.status === 401 && text === "unauthorized") return onUnauthorized();
-      setMsg(res.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
+      if (res.status === 401 && code === "common.unauthorized") return onUnauthorized();
+      setMsg(res.status === 429 ? t("authConfig.tooManyAttempts") : text);
     } catch {
-      setMsg("Keine Verbindung zum Server.");
+      setMsg(t("authConfig.noConnection"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="card glass" aria-label="Passwort">
-      <h2>Passwort ändern</h2>
+    <section className="card glass" aria-label={t("password.label")}>
+      <h2>{t("password.title")}</h2>
       <form className="new-form" onSubmit={(e) => void submit(e)}>
         <label className="field">
-          <span>Aktuelles Passwort</span>
+          <span>{t("password.current")}</span>
           <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
         </label>
         <label className="field">
-          <span>Neues Passwort (mindestens {MIN_LENGTH} Zeichen)</span>
+          <span>{t("password.new", { min: MIN_LENGTH })}</span>
           <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
         </label>
         <label className="field">
-          <span>Neues Passwort wiederholen</span>
+          <span>{t("password.repeat")}</span>
           <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          Passwort ändern
+          {t("password.submit")}
         </button>
       </form>
       {msg && <p role="alert">{msg}</p>}
-      {ok && <p role="status">Passwort geändert. Andere angemeldete Geräte wurden abgemeldet.</p>}
+      {ok && <p role="status">{t("password.changed")}</p>}
       <p className="muted small">
-        Das Passwort bleibt als Rückfall neben den Passkeys. Ist es vergessen, hilft auf dem Pi{" "}
+        {t("password.hint")}{" "}
         <code>npm run create-admin -w server -- NAME</code>.
       </p>
     </section>
