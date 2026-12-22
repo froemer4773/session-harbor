@@ -1,3 +1,4 @@
+import { sendError } from "./errors.js";
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { LOCAL_HOST_NUM, localTarget, type LocalTargetConfig, type RemoteSupport } from "./sessionTargets.js";
@@ -39,7 +40,7 @@ export function registerBackup(
 
   app.get("/api/config/export", { schema: { querystring: hostQuery } }, async (req, reply) => {
     const hostNum = parseHostId((req.query as { host?: string }).host)!;
-    if (hostNum !== LOCAL_HOST_NUM && !remote?.resolve(hostNum)) return reply.code(404).send({ error: "Host nicht gefunden." });
+    if (hostNum !== LOCAL_HOST_NUM && !remote?.resolve(hostNum)) return sendError(reply, 404, "hosts.notFound", "Host not found.");
     const rows = db
       .prepare("SELECT name, folder, autostart, resume FROM tmux_sessions WHERE host_id = ? ORDER BY name")
       .all(hostNum) as unknown as ExportRow[];
@@ -101,7 +102,7 @@ export function registerBackup(
       const { sessions } = req.body as { sessions: ImportSession[] };
       const hostNum = parseHostId((req.query as { host?: string }).host)!;
       const target = hostNum === LOCAL_HOST_NUM ? localTarget(local) : remote?.resolve(hostNum);
-      if (!target) return reply.code(404).send({ error: "Host nicht gefunden." });
+      if (!target) return sendError(reply, 404, "hosts.notFound", "Host not found.");
       // Bestehende tmux-Sessions (z. B. aus den alten Diensten) nie anfassen.
       let inTmux: Set<string>;
       try {
@@ -109,11 +110,11 @@ export function registerBackup(
       } catch (err) {
         if (hostNum === LOCAL_HOST_NUM) throw err;
         req.log.error({ err, host: hostNum }, "Import: Host nicht erreichbar");
-        return reply.code(502).send({ error: "Der Host ist nicht erreichbar, die Sicherung wurde nicht eingespielt." });
+        return sendError(reply, 502, "backup.hostUnreachable", "The host is not reachable, the backup was not imported.");
       }
 
       let created = 0;
-      const skipped: { name: string; reason: string }[] = [];
+      const skipped: { name: string; reason: string; code: string }[] = [];
       const exists = db.prepare("SELECT 1 FROM tmux_sessions WHERE host_id = ? AND name = ?");
       const insert = db.prepare(
         `INSERT INTO tmux_sessions (host_id, name, folder, autostart, resume, created_at)
@@ -124,9 +125,9 @@ export function registerBackup(
       try {
         for (const s of sessions) {
           if (exists.get(hostNum, s.name)) {
-            skipped.push({ name: s.name, reason: "Eine Session mit diesem Namen existiert schon." });
+            skipped.push({ name: s.name, reason: "A session with this name already exists.", code: "backup.skipExists" });
           } else if (inTmux.has(s.name)) {
-            skipped.push({ name: s.name, reason: "In tmux läuft bereits eine Session mit diesem Namen." });
+            skipped.push({ name: s.name, reason: "A session with this name is already running in tmux.", code: "backup.skipInTmux" });
           } else {
             insert.run(
               hostNum,

@@ -381,7 +381,10 @@ test("Session auf Fremdhost: Host nicht erreichbar → Status unbekannt in der L
   r.down = true;
   const list = (await api("GET", "/api/sessions", c)).json() as { hostId: string; status: string }[];
   expect(list.find((s) => s.hostId === id)!.status).toBe("unbekannt");
-  expect((await api("POST", `/api/sessions/${sid}/restart`, c)).statusCode).toBe(502);
+  const down = await api("POST", `/api/sessions/${sid}/restart`, c);
+  expect(down.statusCode).toBe(502);
+  expect(down.json().code).toBe("hosts.noResponse");
+  expect(down.json().params.detail).toEqual(expect.any(String));
   expect((await api("POST", `/api/sessions/${sid}/stop`, c)).statusCode).toBe(502);
   // Eintrag bleibt erhalten.
   expect(((await api("GET", "/api/sessions", c)).json() as unknown[]).length).toBe(1);
@@ -450,6 +453,12 @@ test("Sicherung je Host: Export und Import gelten nur für den gewählten Host",
   });
   expect(imp.json().created).toBe(1);
   expect(imp.json().skipped.map((s: { name: string }) => s.name)).toEqual(["remote-a"]);
+  expect(imp.json().skipped[0].code).toBe("backup.skipExists");
+  r.down = true;
+  const impDown = await api("POST", `/api/config/import?host=${id}`, c, { format: "tmux-manager-config", version: 1, sessions: [{ name: "x" }] });
+  expect(impDown.statusCode).toBe(502);
+  expect(impDown.json().code).toBe("backup.hostUnreachable");
+  r.down = false;
   expect(r.commands.some((x) => x.startsWith("tmux new-session") && x.includes("remote-b"))).toBe(false);
 });
 

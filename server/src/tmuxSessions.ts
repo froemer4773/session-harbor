@@ -1,5 +1,6 @@
-import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
+import { sendError } from "./errors.js";
 import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import { LOCAL_HOST_NUM, localTarget, type RemoteSupport, type SessionTarget } from "./sessionTargets.js";
 
@@ -215,7 +216,7 @@ export function registerTmuxSessions(
   // Fehler beim Zugriff auf einen Fremdhost (nicht erreichbar, tmux fehlt) werden als 502 gemeldet statt als 500.
   async function onHost<T>(
     hostNum: number,
-    reply: { code: (n: number) => { send: (b: unknown) => unknown } },
+    reply: FastifyReply,
     log: FastifyBaseLogger,
     fn: () => Promise<T>,
   ): Promise<T | undefined> {
@@ -224,7 +225,8 @@ export function registerTmuxSessions(
     } catch (err) {
       if (hostNum === LOCAL_HOST_NUM || err instanceof TmuxDuplicateError) throw err;
       log.error({ err, host: hostNum }, "Zugriff auf den Host fehlgeschlagen");
-      reply.code(502).send({ error: `Der Host hat nicht geantwortet: ${err instanceof Error ? err.message : "Fehler"}` });
+      const detail = err instanceof Error ? err.message : "Fehler";
+      sendError(reply, 502, "hosts.noResponse", `The host did not respond: ${detail}`, { detail });
       return undefined;
     }
   }
@@ -292,7 +294,7 @@ export function registerTmuxSessions(
       const folder = body.folder ?? body.name;
       const hostNum = parseHostId(body.hostId)!;
       const target = targetFor(cfg, remote, hostNum);
-      if (!target) return reply.code(404).send({ error: "Host nicht gefunden." });
+      if (!target) return sendError(reply, 404, "hosts.notFound", "Host not found.");
 
       if (hostNum !== LOCAL_HOST_NUM) {
         const problem = await remote!.requirements(hostNum);
@@ -300,15 +302,13 @@ export function registerTmuxSessions(
       }
 
       if (db.prepare("SELECT 1 FROM tmux_sessions WHERE host_id = ? AND name = ?").get(hostNum, body.name)) {
-        return reply.code(409).send({ error: "Eine Session mit diesem Namen existiert bereits." });
+        return sendError(reply, 409, "sessions.nameTaken", "A session with this name already exists.");
       }
       // Bestehende tmux-Sessions (z. B. aus den alten Diensten) nie anfassen.
       const names = await onHost(hostNum, reply, req.log, () => target.tmux.listNames());
       if (!names) return;
       if (names.has(body.name)) {
-        return reply
-          .code(409)
-          .send({ error: "In tmux läuft bereits eine Session mit diesem Namen." });
+        return sendError(reply, 409, "sessions.nameRunningInTmux", "A session with this name is already running in tmux.");
       }
 
       // Wer ein vorhandenes Projekt übernimmt, will nichts Neues anlegen: ein Tippfehler im Ordnernamen
@@ -317,9 +317,13 @@ export function registerTmuxSessions(
         const exists = await onHost(hostNum, reply, req.log, () => target.folderExists(folder));
         if (exists === undefined) return;
         if (!exists) {
-          return reply.code(409).send({
-            error: `Der Ordner „${folder}“ existiert nicht, es wurde nichts angelegt. Name prüfen oder „Vorhandenes Projekt übernehmen“ abwählen.`,
-          });
+          return sendError(
+            reply,
+            409,
+            "sessions.folderMissing",
+            `The folder "${folder}" does not exist, nothing was created. Check the name or untick "Adopt existing project".`,
+            { folder },
+          );
         }
       }
 
@@ -350,10 +354,10 @@ export function registerTmuxSessions(
       } catch (err) {
         db.prepare("DELETE FROM tmux_sessions WHERE id = ?").run(row.id);
         if (err instanceof TmuxDuplicateError) {
-          return reply.code(409).send({ error: "In tmux läuft bereits eine Session mit diesem Namen." });
+          return sendError(reply, 409, "sessions.nameRunningInTmux", "A session with this name is already running in tmux.");
         }
         req.log.error({ err }, "Session konnte nicht gestartet werden");
-        return reply.code(500).send({ error: "Session konnte nicht gestartet werden." });
+        return sendError(reply, 500, "sessions.startFailed", "The session could not be started.");
       }
       return reply.code(201).send(toApi(find(row.id)!, new Set([row.name])));
     },
@@ -362,16 +366,16 @@ export function registerTmuxSessions(
   // Liefert die Zeile und das Ziel ihres Hosts oder beantwortet die Anfrage mit 404.
   async function withRow(
     id: number,
-    reply: { code: (n: number) => { send: (b: unknown) => unknown } },
+    reply: FastifyReply,
   ): Promise<{ row: Row; target: SessionTarget } | undefined> {
     const row = find(id);
     if (!row) {
-      reply.code(404).send({ error: "Session nicht gefunden." });
+      sendError(reply, 404, "sessions.notFound", "Session not found.");
       return undefined;
     }
     const target = targetFor(cfg, remote, row.host_id);
     if (!target) {
-      reply.code(404).send({ error: "Host nicht gefunden." });
+      sendError(reply, 404, "hosts.notFound", "Host not found.");
       return undefined;
     }
     return { row, target };
@@ -383,7 +387,7 @@ export function registerTmuxSessions(
     const { row, target } = found;
     return onHost(row.host_id, reply, req.log, async () => {
       if ((await target.tmux.listNames()).has(row.name)) {
-        return reply.code(409).send({ error: "Session läuft bereits." });
+        return sendError(reply, 409, "sessions.alreadyRunning", "The session is already running.");
       }
       await startRow(db, target, row, req.log);
       return toApi(find(row.id)!, new Set([row.name]));
