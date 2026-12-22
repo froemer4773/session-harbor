@@ -217,6 +217,8 @@ Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und H
 
 Zum Aktualisieren rufst du im Ordner der App `./scripts/deploy.sh` auf. Das Skript holt den Stand, nutzt dieselbe Node-Version wie der Dienst (`.nvmrc`, mindestens 22), aktualisiert die Dienstdatei, installiert mit `npm ci`, baut neu, startet den Dienst neu und prüft `/api/health`. Am Ende steht „OK: App läuft.“. Laufende tmux-Sessions bleiben beim Neustart bestehen.
 
+**Als App installieren:** Über HTTPS bietet Chrome „App installieren“ an (Desktop: Symbol in der Adressleiste oder Menü, Android: Menü oder Hinweis unten), und in den Einstellungen gibt es die Karte „Als App installieren“ mit einem Knopf. Danach öffnet sich SessionHarbor in einem eigenen Fenster bzw. vom Startbildschirm, ohne die Browserleiste. Auf dem iPhone geht es über Teilen → „Zum Home-Bildschirm“. Ohne HTTPS (`INSECURE_HTTP=1` im Heimnetz) bietet Chrome die Installation nicht an. Die App braucht weiter die Verbindung zum Server, offline läuft sie nicht.
+
 Welche Version läuft, siehst du unten in der Seitenleiste und in den Einstellungen („Über SessionHarbor“); nach einem Update auf dem Server erscheint in offenen Tabs der Hinweis „Neu laden“. Was sich in welcher Version geändert hat, steht in [CHANGELOG.md](CHANGELOG.md).
 
 Nach einem Update die Seite im Browser mit `Strg+F5` neu laden, am Handy den Tab schließen und neu öffnen, sonst kann noch die alte Version im Cache liegen.
