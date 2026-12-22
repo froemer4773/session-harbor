@@ -697,12 +697,15 @@ a {
 /* Kopf eines Bildschirms, Reiter, Kartenkopf, Profil */
 .page-head {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 14px;
 }
 .subtabs {
   display: flex;
+  /* Nicht schrumpfen: mit overflow-x darf die Leiste sonst in der scrollenden Spalte auf Höhe 0 fallen (hoher Inhalt, z. B. Details). */
+  flex: none;
   gap: 4px;
   border-bottom: 1px solid var(--line-soft);
   /* Am Handy ist die Leiste mit „Claude Code Sessions“ zu breit: seitlich wischen statt umbrechen. */
