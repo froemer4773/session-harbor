@@ -4,6 +4,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { Key } from "./i18n";
 import { useT } from "./LanguageContext";
+import { ClipboardSheet } from "./ClipboardSheet";
+import { BufferLine, joinWrapped, takeSteps, wheelSequence } from "./terminalGestures";
 
 export type ConnState = "connecting" | "connected" | "disconnected";
 
@@ -44,6 +46,7 @@ export function TerminalCore({
   const sendInput = useRef<(data: string) => void>(() => {});
   const ctrlRef = useRef(false);
   const [ctrl, setCtrl] = useState(false);
+  const [sheet, setSheet] = useState<{ mode: "copy" | "paste"; text: string } | null>(null);
   // Als Refs, damit neue Callback-Referenzen das Terminal nicht neu verbinden.
   const cb = useRef({ onState, onClosed, onUnauthorized });
   cb.current = { onState, onClosed, onUnauthorized };
@@ -120,6 +123,35 @@ export function TerminalCore({
         send({ type: "input", data });
       });
 
+      // Wischen: Sobald tmux die Maus anfordert (mouse on), wird ein senkrechter Wisch zu Mausrad-Ereignissen.
+      // Ohne Mausmodus (Shell) scrollt xterm.js seinen Verlauf selbst.
+      let touchY: number | null = null;
+      let touchRest = 0;
+      const mouseOn = () => term.modes.mouseTrackingMode !== "none";
+      const onTouchStart = (e: TouchEvent) => {
+        touchY = e.touches.length === 1 ? e.touches[0]!.clientY : null;
+        touchRest = 0;
+      };
+      const onTouchMove = (e: TouchEvent) => {
+        if (touchY === null || e.touches.length !== 1 || !mouseOn()) return;
+        const y = e.touches[0]!.clientY;
+        const lineH = el.clientHeight / term.rows;
+        const r = takeSteps(touchRest, y - touchY, lineH);
+        touchY = y;
+        touchRest = r.rest;
+        e.preventDefault();
+        const col = Math.ceil(term.cols / 2);
+        const row = Math.ceil(term.rows / 2);
+        for (let i = 0; i < Math.abs(r.steps); i++) send({ type: "input", data: wheelSequence(r.steps > 0 ? "up" : "down", col, row) });
+      };
+      const onTouchEnd = () => {
+        touchY = null;
+      };
+      el.addEventListener("touchstart", onTouchStart, { passive: true });
+      el.addEventListener("touchmove", onTouchMove, { passive: false });
+      el.addEventListener("touchend", onTouchEnd, { passive: true });
+      el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
       const resize = new ResizeObserver(() => {
         fit.fit();
         send({ type: "resize", cols: term.cols, rows: term.rows });
@@ -130,6 +162,10 @@ export function TerminalCore({
 
       teardown = () => {
         clearTimeout(timer);
+        el.removeEventListener("touchstart", onTouchStart);
+        el.removeEventListener("touchmove", onTouchMove);
+        el.removeEventListener("touchend", onTouchEnd);
+        el.removeEventListener("touchcancel", onTouchEnd);
         resize.disconnect();
         dataSub.dispose();
         ws?.close();
@@ -158,6 +194,19 @@ export function TerminalCore({
     termRef.current?.focus();
   }
 
+  // Text des xterm-Puffers mit wieder zusammengesetzten Umbrüchen (lange Schlüssel und Adressen bleiben am Stück).
+  function openCopy() {
+    const term = termRef.current;
+    if (!term) return;
+    const buf = term.buffer.active;
+    const lines: BufferLine[] = [];
+    for (let i = 0; i < buf.length; i++) {
+      const l = buf.getLine(i);
+      if (l) lines.push({ text: l.translateToString(false), wrapped: l.isWrapped });
+    }
+    setSheet({ mode: "copy", text: joinWrapped(lines) });
+  }
+
   function toggleCtrl() {
     ctrlRef.current = !ctrlRef.current;
     setCtrl(ctrlRef.current);
@@ -170,6 +219,17 @@ export function TerminalCore({
   return (
     <>
       <div className="term-host" ref={host} />
+      {sheet && (
+        <ClipboardSheet
+          mode={sheet.mode}
+          text={sheet.text}
+          onSend={(text) => termRef.current?.paste(text)}
+          onClose={() => {
+            setSheet(null);
+            termRef.current?.focus();
+          }}
+        />
+      )}
       <div className="keybar">
         <button
           {...keep}
@@ -192,6 +252,12 @@ export function TerminalCore({
             {k.label}
           </button>
         ))}
+        <button className="key key-wide" onClick={() => setSheet({ mode: "paste", text: "" })} title={t("terminalCore.pasteTitle")}>
+          {t("terminalCore.paste")}
+        </button>
+        <button className="key key-wide" onClick={openCopy} title={t("terminalCore.copyTitle")}>
+          {t("terminalCore.copy")}
+        </button>
       </div>
     </>
   );

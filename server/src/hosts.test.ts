@@ -419,7 +419,7 @@ test("Terminal auf Fremdhost: ssh -tt mit tmux attach, nicht laufend und nicht e
   await until(() => ptys.length === 1);
   expect(ptys[0]!.file).toBe("ssh");
   expect(ptys[0]!.args).toContain("-tt");
-  expect(ptys[0]!.args.slice(-3)).toEqual(["--", "192.0.2.9", "tmux -u attach-session -t '=proj'"]);
+  expect(ptys[0]!.args.slice(-3)).toEqual(["--", "192.0.2.9", "tmux -u attach-session -t '=proj' \\; set-option mouse on"]);
   ws.terminate();
   await until(() => ptys[0]!.killed);
 

@@ -575,6 +575,7 @@ a {
 /* Tastenleiste: nur auf dem Handy bzw. bei Touch-Bedienung, am Desktop gibt es eine echte Tastatur. */
 .keybar {
   display: none;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 10px 12px;
   border-top: 1px solid var(--line-soft);
@@ -596,6 +597,49 @@ a {
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+.key.key-wide {
+  flex: 1 1 45%;
+}
+.clip-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.clip-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(640px, 100%);
+  max-height: 85dvh;
+  padding: 18px;
+}
+.clip-sheet h3 {
+  margin: 0;
+}
+.clip-sheet p {
+  margin: 0;
+}
+.clip-area {
+  flex: 1;
+  min-height: 160px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .key.primary {
   background: var(--accent);

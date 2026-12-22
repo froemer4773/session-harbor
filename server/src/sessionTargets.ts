@@ -66,7 +66,7 @@ export function localTarget(cfg: LocalTargetConfig): SessionTarget {
       }
       return cwd;
     },
-    attach: async (name) => ({ file: "tmux", args: ["-u", "attach-session", "-t", `=${name}`] }),
+    attach: async (name) => ({ file: "tmux", args: ["-u", "attach-session", "-t", `=${name}`, ";", "set-option", "mouse", "on"] }),
   };
 }
 
@@ -140,6 +140,6 @@ export function remoteTarget(deps: {
       if (r.code !== 0) throw new Error(`could not create the project folder: ${firstLine(r.stderr)}`);
       return cwd;
     },
-    attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)}`),
+    attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)} \\; set-option mouse on`),
   };
 }
