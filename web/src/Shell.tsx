@@ -263,7 +263,6 @@ export function Shell({
                     extra={
                       <span className={"status sb-text " + (running ? "on" : "off")}>
                         {text}
-                        {hosts.length > 1 ? ` · ${hostName(s.hostId)}` : ""}
                       </span>
                     }
                   />

@@ -38,6 +38,56 @@ Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude C
 
 **Claude Code:** Fehlt es, bietet das Skript an, das offizielle Installationsskript von Anthropic auszuführen (`curl -fsSL https://claude.ai/install.sh | bash`, du bekommst die Adresse vorher angezeigt). Anmelden musst du dich danach selbst auf dem Rechner mit `claude auth login`, das geht nur dort. Ohne Claude Code läuft SessionHarbor, startet aber keine Claude Code Sessions.
 
+## So sieht es aus
+
+Alle Bilder zeigen eine Demo mit erfundenen Daten (Hosts, Sessions und Adressen sind ausgedacht).
+
+### Dashboard und Navigation
+
+![Dashboard mit ausgeklappter Seitenleiste: links Dashboard, die Gruppen Hosts und Claude Code, unten Einstellungen und Profil](docs/images/dashboard.png)
+
+Links die **Seitenleiste**, auf dem Desktop immer sichtbar:
+
+- **Dashboard** ist die Startseite mit allen Hosts. Dort legst du auch einen neuen Host an.
+- **Hosts:** alle Rechner, die SessionHarbor verwaltet (der Rechner, auf dem die App läuft, und weitere per SSH). Ein Klick öffnet die Host-Seite.
+- **Claude Code:** alle Sessions auf einen Blick, mit Status als Punkt und als Text (läuft oder beendet). Ein Klick öffnet das Terminal der Session.
+- Das **+** neben einer Gruppe legt einen neuen Host bzw. eine neue Session an.
+- **Einstellungen** und **Profil** (Passwort, Passkeys, Anmeldename) stehen fest unten.
+
+### Seitenleiste einklappen
+
+![Eingeklappte Seitenleiste mit Symbolen, beim Überfahren erscheint der Name der Session](docs/images/seitenleiste-eingeklappt.png)
+
+Wenn du Platz brauchst, klappst du die Leiste mit dem runden Griff am Rand oder mit `Strg` + `B` zu einer schmalen Symbolleiste zusammen. Alle Hosts und Sessions bleiben erreichbar; beim Überfahren erscheinen Name und Status. Bei schmalen Fenstern (unter 1100 px) klappt sie von selbst zu, deine Wahl bleibt im Browser gespeichert.
+
+### Host-Seite
+
+![Host-Seite mit den Reitern Claude Code Sessions, Shell, Details und Sicherung, der Sessionliste und dem Formular für eine neue Session](docs/images/host-sessions.png)
+
+Jeder Host hat vier Reiter: **Claude Code Sessions** (Liste mit Status, Öffnen, Starten und Stoppen, daneben das Formular für eine neue Session), **Shell** (ein Terminal auf dem Host für Updates und Installationen), **Details** (was auf dem Host installiert ist) und **Sicherung** (Export und Import der Sessions). Fehlt auf einem Fremdhost tmux oder Claude Code, ist der Reiter Sessions gesperrt, und die Shell hilft beim Nachinstallieren.
+
+### Das Terminal einer Session
+
+![Terminal einer laufenden Claude Code Session im Browser](docs/images/terminal.png)
+
+Ein Klick auf **Öffnen** zeigt die laufende Session in einem Terminal im Browser. Du schließt die Seite, die Session läuft in tmux weiter. **Neustart** und **Stopp** liegen oben rechts.
+
+### Details eines Hosts
+
+![Details-Reiter mit Prüfung von tmux, Claude Code und Login sowie den Einstellungen des Hosts](docs/images/host-details.png)
+
+Die Prüfung zeigt, ob tmux und Claude Code installiert sind, ob ein Claude-Login gespeichert ist und unter welchem Benutzer alles läuft. Darunter die Einstellungen des Hosts (Name, Verbindung, Projektordner, Claude-Pfad).
+
+### Am Handy
+
+<p>
+  <img src="docs/images/handy-dashboard.png" alt="Dashboard am Handy mit Tab-Leiste unten" width="260">
+  &nbsp;
+  <img src="docs/images/handy-terminal.png" alt="Terminal am Handy mit Tastenleiste für Strg, Esc, Tab, Pfeile und Enter" width="260">
+</p>
+
+Am Handy ersetzt eine **Tab-Leiste** unten die Seitenleiste (Dashboard, Claude Code, Einstellungen, Profil). Im Terminal gehört der ganze Bildschirm der Session, und eine **Tastenleiste** liefert, was die Handytastatur nicht hat: `Strg`, `Esc`, `Tab`, Pfeile und Enter.
+
 ## Wofür das gut ist
 
 - Du arbeitest viel mit Claude Code und willst an laufenden Sessions von überall weiterarbeiten, ohne dass dein Laptop an sein muss.
@@ -348,6 +398,8 @@ npm audit          # sollte 0 Schwachstellen melden
 npm run dev -w server   # und in einem zweiten Terminal:
 npm run dev -w web      # Vite leitet /api an Port 3100 weiter
 ```
+
+Bilder für diese README neu aufnehmen (nach Änderungen an der Oberfläche): `npm run build`, dann den Demo-Server mit erfundenen Daten starten (`cd server && npx tsx ../scripts/screenshots/demo-server.mts`) und in einem zweiten Terminal `node scripts/screenshots/take.mjs`. Dafür braucht es `playwright-core` und ein Chromium (Hinweise im Kopf von `take.mjs`).
 
 Installation testen (braucht Docker): `./scripts/test-install.sh` startet ein frisches Debian 12 mit systemd in einem Wegwerf-Container, führt dort `setup.sh` aus und prüft Dienst, Ersteinrichtung im Browser, `doctor` und einen zweiten Lauf (Download rund 500 MB, einige Minuten, auf dem Rechner bleibt nichts zurück).
 
