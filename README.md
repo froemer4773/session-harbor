@@ -47,13 +47,17 @@ Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude C
 
 ## Und was ist mit Remote Control, Claude Desktop und anderen Werkzeugen?
 
-Claude Code bringt selbst vieles mit, und es gibt gute Werkzeuge drumherum. SessionHarbor **ersetzt davon nichts, sondern ergänzt es**: Die App startet deine Sessions mit `claude --remote-control`. Wo Remote Control für dich verfügbar ist, kannst du die Sessions weiter in der Claude-App und auf claude.ai/code bedienen. Ohne passenden Zugang (zum Beispiel ohne claude.ai-Abo) läuft die Session trotzdem, nur ohne Remote Control, und du bedienst sie im Terminal der App.
+Claude Code bringt selbst vieles mit, und es gibt gute Werkzeuge drumherum. SessionHarbor **ersetzt davon nichts, sondern ergänzt es**: Die App startet deine Sessions mit `claude --remote-control`.
 
 Was SessionHarbor dazu beiträgt, in einem Satz: **Claude Code Sessions auf deinen eigenen Rechnern, die nach einem Neustart von selbst wieder da sind, mit Terminal und Shell im Browser, geschützt durch Passkey, installiert mit einem Skript.**
 
+**Mit und ohne Remote Control.** SessionHarbor ist selbst eine Fernbedienung für Claude Code: eine Webseite, die du im Heimnetz oder (hinter HTTPS) auch über das Internet aufrufst, am Handy, Tablet oder an jedem Rechner mit Browser. Dort siehst du alle Sessions und arbeitest direkt im Terminal weiter.
+
+Das ist vor allem dann ein Vorteil, wenn du **kein Remote Control** hast. Remote Control und die Claude-App für unterwegs setzen eine Anmeldung bei Claude Code über ein claude.ai-Abo voraus. Mit einem API-Schlüssel, über Amazon Bedrock oder hinter einem Proxy gibt es sie nicht. SessionHarbor braucht dafür nichts davon: Die Sessions laufen auf deinem Rechner in tmux, und du bedienst sie über die eigene Seite, ohne Claude Desktop und ohne claude.ai/code. Hast du Remote Control, bleibt es zusätzlich nutzbar, weil die App jede Session mit `claude --remote-control` startet.
+
 | Werkzeug | Das kann es gut | Wo SessionHarbor etwas anderes macht |
 | --- | --- | --- |
-| **Remote Control** (Anthropic, `claude remote-control`) | Eine laufende Session vom Handy oder Browser aus bedienen (Claude-App, claude.ai/code), Push-Hinweise, Server-Modus mit mehreren Sessions | Remote Control läuft als normaler Prozess auf dem Rechner. Wird das Terminal geschlossen oder der Rechner neu gestartet, ist die Session offline, bis du sie selbst zurückholst; Anthropic empfiehlt auf entfernten Rechnern tmux oder screen. SessionHarbor übernimmt genau das: tmux, Autostart beim Start der App, Fortsetzen mit `--continue`. Dazu ein Terminal und eine Shell im Browser |
+| **Remote Control** (Anthropic, `claude remote-control`) | Eine laufende Session vom Handy oder Browser aus bedienen (Claude-App, claude.ai/code), Push-Hinweise, Server-Modus mit mehreren Sessions | Funktioniert nur mit claude.ai-Abo. SessionHarbor funktioniert auch mit API-Schlüssel, Bedrock oder Proxy, weil du die Session über deine eigene Seite bedienst. Remote Control läuft als normaler Prozess auf dem Rechner. Wird das Terminal geschlossen oder der Rechner neu gestartet, ist die Session offline, bis du sie selbst zurückholst; Anthropic empfiehlt auf entfernten Rechnern tmux oder screen. SessionHarbor übernimmt genau das: tmux, Autostart beim Start der App, Fortsetzen mit `--continue`. Dazu ein Terminal und eine Shell im Browser |
 | **Claude Desktop, Reiter Code** (Anthropic, auch per SSH auf andere Rechner) | Komfortable Oberfläche, mehrere Sessions parallel, lokal, in der Cloud oder per SSH | Du brauchst das Programm auf dem Rechner, an dem du sitzt. Auf dem entfernten Rechner installiert es Claude Code und ein Hilfsprogramm. SessionHarbor läuft im Browser, auf jedem Gerät, ohne Programm auf dem Client |
 | **Claude Code im Web** (Anthropic, Cloud-Sessions) | Aufgaben ohne eigene Hardware, Repo bei GitHub | Läuft in der Cloud von Anthropic. SessionHarbor ist für Sessions gedacht, die auf deinen Rechnern laufen sollen: eigene Dateien, eigene Werkzeuge, eigene MCP-Server |
 | **Happy** (Open Source, Handy-App und Desktop) | Claude Code vom Handy aus bedienen, Ende-zu-Ende-Verschlüsselung, Sprache, Push-Hinweise | Eigene App für iOS und Android im Zentrum. SessionHarbor ist eine selbst gehostete Webseite ohne weitere App, mit Verwaltung mehrerer Rechner und einer Host-Shell |
@@ -71,6 +75,8 @@ Es gibt weitere kleine Projekte, die tmux mit einer Weboberfläche für Claude C
 **„Ich nutze schon Happy oder CloudCLI.“** Dann musst du nicht wechseln. SessionHarbor passt, wenn du eine kleine, selbst gehostete Seite willst, die nur Sessions und Hosts verwaltet, und Wert auf Passkey-Anmeldung und ein Setup ohne Docker legst.
 
 **„tmux und SSH reichen mir.“** Dann brauchst du SessionHarbor vermutlich nicht. Es lohnt sich, sobald du mehrere Sessions oder Rechner hast, vom Handy aus arbeitest oder willst, dass nach einem Neustart alles wieder läuft, ohne dass du dich einloggst.
+
+**„Ich habe kein Abo, nur einen API-Schlüssel.“** Dann gibt es für dich kein Remote Control, und die Claude-App für unterwegs bleibt dir verschlossen. Mit SessionHarbor arbeitest du trotzdem von überall an deinen laufenden Sessions: im Browser-Terminal, auf deinem eigenen Rechner, ohne weiteres Konto.
 
 **„Eine Shell im Browser ist ein Risiko.“** Ja, deshalb steht die Sicherheit vorn: Passkey-Pflicht möglich, erneute Bestätigung vor der Host-Shell, eigener SSH-Schlüssel und bestätigte Fingerabdrücke, HTTPS als Vorgabe. Was die App kann und wovor sie nicht schützt, steht offen in [SECURITY.md](SECURITY.md).
 
