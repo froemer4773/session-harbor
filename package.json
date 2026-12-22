@@ -7,7 +7,7 @@
   "scripts": {
     "build": "npm run build -w web && npm run build -w server",
     "check": "npm run check -w server && npm run check -w web",
-    "test": "npm run test -w server",
+    "test": "npm run test -w server && npm run test -w web",
     "start": "node server/dist/index.js",
     "doctor": "bash scripts/doctor.sh"
   }
