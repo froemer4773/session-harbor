@@ -7,6 +7,8 @@ import { useT } from "./LanguageContext";
 import { ClipboardSheet } from "./ClipboardSheet";
 import { BufferLine, joinWrapped, takeSteps, wheelSequence } from "./terminalGestures";
 
+export type PasteFn = (text: string, send: boolean) => void;
+
 export type ConnState = "connecting" | "connected" | "disconnected";
 
 // Tasten, die auf dem Handy-Keyboard fehlen. Der Titel ist ein Wörterbuchschlüssel und wird erst beim Rendern übersetzt.
@@ -33,12 +35,15 @@ export function TerminalCore({
   onState,
   onClosed,
   onUnauthorized,
+  registerPaste,
 }: {
   path: string;
   attempt: number;
   onState: (s: ConnState) => void;
   onClosed: (code: number) => void;
   onUnauthorized: () => void;
+  /** Meldet eine Funktion an, die Text ins Terminal einfügt (optional mit Enter); beim Abbau `null`. */
+  registerPaste?: (fn: PasteFn | null) => void;
 }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
@@ -48,8 +53,8 @@ export function TerminalCore({
   const [ctrl, setCtrl] = useState(false);
   const [sheet, setSheet] = useState<{ mode: "copy" | "paste"; text: string } | null>(null);
   // Als Refs, damit neue Callback-Referenzen das Terminal nicht neu verbinden.
-  const cb = useRef({ onState, onClosed, onUnauthorized });
-  cb.current = { onState, onClosed, onUnauthorized };
+  const cb = useRef({ onState, onClosed, onUnauthorized, registerPaste });
+  cb.current = { onState, onClosed, onUnauthorized, registerPaste };
 
   useEffect(() => {
     const el = host.current;
@@ -79,6 +84,12 @@ export function TerminalCore({
         if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
       };
       sendInput.current = (data) => send({ type: "input", data });
+      // Einfügen als Block (Bracketed Paste, wenn die Anwendung es anfordert); Enter erst danach.
+      cb.current.registerPaste?.((text, enter) => {
+        term.paste(text);
+        if (enter) send({ type: "input", data: "\r" });
+        term.focus();
+      });
 
       const connect = () => {
         if (disposed) return;
@@ -162,6 +173,7 @@ export function TerminalCore({
 
       teardown = () => {
         clearTimeout(timer);
+        cb.current.registerPaste?.(null);
         el.removeEventListener("touchstart", onTouchStart);
         el.removeEventListener("touchmove", onTouchMove);
         el.removeEventListener("touchend", onTouchEnd);

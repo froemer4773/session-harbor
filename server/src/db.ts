@@ -98,6 +98,18 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE tmux_sessions ADD COLUMN display_name TEXT;
   `,
+  // Palette je Benutzer: Texte, die ein Klick in die Claude Code Session einfügt (send = 1: mit Enter abschicken).
+  `
+  CREATE TABLE palette (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    text TEXT NOT NULL,
+    send INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX palette_user ON palette (user_id, position);
+  `,
 ];
 
 export function openDb(file: string): Db {

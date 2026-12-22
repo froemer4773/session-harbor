@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Key } from "./i18n";
 import { useT } from "./LanguageContext";
-import { ConnState, TerminalCore } from "./TerminalCore";
+import { ConnState, PasteFn, TerminalCore } from "./TerminalCore";
+import { PaletteSheet } from "./PaletteSheet";
 import { RenameSession } from "./RenameSession";
 import { goto, hostHref, terminalHref } from "./router";
 import { Session, sessionLabel, useSessions } from "./useSessions";
@@ -31,6 +32,8 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
   // Vom Nutzer getrennt: das Terminal ist abgebaut und verbindet nicht von selbst neu. Die Session läuft in tmux weiter.
   const [detached, setDetached] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const pasteRef = useRef<PasteFn | null>(null);
   const state: State = detached
     ? "detached"
     : closedCode === 4404
@@ -89,6 +92,11 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           {t(STATUS_KEY[state])}
         </span>
         {!detached && closedCode === null && (
+          <button className="btn" title={t("palette.openTitle")} onClick={() => setPalette(true)}>
+            {t("palette.open")}
+          </button>
+        )}
+        {!detached && closedCode === null && (
           <button className="btn" title={t("terminalView.disconnectTitle")} onClick={() => setDetached(true)}>
             {t("terminalView.disconnect")}
           </button>
@@ -138,8 +146,12 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           onState={setConn}
           onClosed={setClosedCode}
           onUnauthorized={onUnauthorized}
+          registerPaste={(fn) => {
+            pasteRef.current = fn;
+          }}
         />
       )}
+      {palette && <PaletteSheet onUse={(text, send) => pasteRef.current?.(text, send)} onClose={() => setPalette(false)} />}
     </section>
   );
 }

@@ -641,6 +641,49 @@ a {
   flex-wrap: wrap;
   gap: 8px;
 }
+.palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  text-align: left;
+}
+.palette-item small {
+  color: var(--muted);
+}
+.palette-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.palette-edit input[type="text"],
+.palette-edit input:not([type]),
+.palette-edit textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.palette-edit textarea {
+  min-height: 70px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+.palette-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .key.primary {
   background: var(--accent);
   color: var(--accent-ink);

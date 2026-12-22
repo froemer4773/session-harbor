@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { registerAuth } from "./auth.js";
 import { registerBackup } from "./backup.js";
+import { registerPalette } from "./palette.js";
 import { realHostDeps, registerHost, type HostDeps } from "./host.js";
 import { LOCAL_HOST_NUM, localTarget, type RemoteSupport, type TargetResolver } from "./sessionTargets.js";
 import { registerTmuxSessions, type SessionConfig } from "./tmuxSessions.js";
@@ -64,6 +65,7 @@ export async function buildApp(opts: {
 
   registerTmuxSessions(app, opts.db, sessions, hosts);
   registerBackup(app, opts.db, sessions, hosts);
+  registerPalette(app, opts.db);
   const resolve: TargetResolver = (hostNum) =>
     hostNum === LOCAL_HOST_NUM ? localTarget(sessions) : hosts.resolve(hostNum);
   registerTerminal(app, opts.db, {
