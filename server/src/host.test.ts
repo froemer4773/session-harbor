@@ -35,7 +35,7 @@ const authJson = (extra: object = {}) =>
   });
 
 function tempExecutable(): string {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "tmux-manager-bin-")), "claude");
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "session-harbor-bin-")), "claude");
   writeFileSync(file, "#!/bin/sh\n");
   chmodSync(file, 0o755);
   return file;
@@ -226,7 +226,7 @@ test("gleichzeitige und schnell aufeinanderfolgende Anfragen teilen sich eine Ab
 });
 
 test("findInPath findet ausführbare Dateien und sonst nichts", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "tmux-manager-path-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "session-harbor-path-"));
   const file = path.join(dir, "mein-tool");
   writeFileSync(file, "#!/bin/sh\n");
   chmodSync(file, 0o755);

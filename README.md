@@ -203,7 +203,7 @@ nvm install                          # Node-Version aus .nvmrc (22), danach: nvm
 Vor dem ersten Start die Konfiguration anlegen (siehe unten). Läuft ein Reverse Proxy auf einem anderen Gerät, braucht die Datei mindestens `HOST=` mit der LAN-Adresse des Pi:
 
 ```bash
-echo "HOST=192.168.1.50" >> ~/.config/tmux-manager.env   # eigene Adresse des Pi eintragen
+echo "HOST=192.168.1.50" >> ~/.config/session-harbor.env   # eigene Adresse des Pi eintragen
 ./scripts/deploy.sh                                   # pull, npm ci, Build, Dienst starten, Health-Check
 ```
 
@@ -211,7 +211,7 @@ Danach den Einrichtungscode abrufen (`cat data/setup-code`), die App im Browser 
 
 `create-admin` braucht ein interaktives Terminal. Mit demselben Befehl setzt du später das Passwort zurück, dabei werden alle Login-Sitzungen beendet. Zu Passwort und Passkey siehe den Abschnitt „Anmeldung“ unten (nach der Einrichtung der Passkeys lässt sich die Passwort-Anmeldung abschalten).
 
-Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und HTTPS übernimmt ein Reverse Proxy (siehe unten). Der Dienst lässt sich mit `systemctl --user status|restart|stop tmux-manager` bedienen.
+Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und HTTPS übernimmt ein Reverse Proxy (siehe unten). Der Dienst lässt sich mit `systemctl --user status|restart|stop session-harbor` bedienen.
 
 ## Aktualisieren
 
@@ -221,9 +221,9 @@ Nach einem Update die Seite im Browser mit `Strg+F5` neu laden, am Handy den Tab
 
 ## Konfiguration
 
-Aus Gründen der Abwärtskompatibilität heißen technische Bezeichnungen weiterhin `tmux-manager` (Dienst `tmux-manager`, Datei `~/.config/tmux-manager.env`, Datenbank `data/tmux-manager.db`, Sicherungsformat `tmux-manager-config`). Das ist gewollt und kein Fehler.
+Zwei technische Bezeichnungen heißen aus Altgründen weiterhin `tmux-manager`: die Datenbankdatei `data/tmux-manager.db` und das Sicherungsformat `tmux-manager-config` (Dateiname der Sicherung). Sie umzubenennen würde bestehende Daten und Sicherungsdateien unbrauchbar machen. Dienst und Konfigurationsdatei heißen `session-harbor`; `scripts/install.sh` stellt einen älteren Dienst `tmux-manager` und die Datei `~/.config/tmux-manager.env` beim nächsten Deploy selbst um.
 
-Optionale Datei `~/.config/tmux-manager.env` (eine Variable pro Zeile, nach Änderungen `systemctl --user restart tmux-manager`):
+Optionale Datei `~/.config/session-harbor.env` (eine Variable pro Zeile, nach Änderungen `systemctl --user restart session-harbor`):
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |
@@ -353,7 +353,7 @@ Unten in der Seitenleiste (Handy: Tab „Profil“): der **Anmeldename** (änder
 Auf der Host-Seite im Reiter „Sicherung“, jeweils für diesen Host:
 
 - **Herunterladen:** JSON-Datei mit den Claude Code Sessions des Hosts (Name, Ordner, Autostart, Fortsetzen). Passwort, Passkeys, Login-Sitzungen, Host-Einstellungen und Projektordner sind nicht enthalten.
-- **Einspielen:** Legt die Sessions aus der Datei auf diesem Host an. Vorhandene Namen und Namen laufender tmux-Sessions werden übersprungen, nichts wird überschrieben und nichts gestartet. Mit Autostart starten die Sessions beim nächsten Start der App (`systemctl --user restart tmux-manager`). Ordner, die dann neu entstehen, sind noch nicht als vertraut markiert, Claude Code fragt einmal nach, das im Web-Terminal bestätigen.
+- **Einspielen:** Legt die Sessions aus der Datei auf diesem Host an. Vorhandene Namen und Namen laufender tmux-Sessions werden übersprungen, nichts wird überschrieben und nichts gestartet. Mit Autostart starten die Sessions beim nächsten Start der App (`systemctl --user restart session-harbor`). Ordner, die dann neu entstehen, sind noch nicht als vertraut markiert, Claude Code fragt einmal nach, das im Web-Terminal bestätigen.
 
 Neuaufbau auf einem frischen Pi: installieren, Admin anlegen, Sicherung einspielen, Passkeys neu anlegen (danach bei Bedarf `login-mode passkey`, siehe „Anmeldung“), Fremdhosts neu hinzufügen. Die Datenbank `data/tmux-manager.db` enthält auch die Zugangsdaten und die Host-Schlüssel, sie gehört nicht in das Repository und nicht in eine geteilte Ablage.
 
@@ -371,7 +371,7 @@ npm run build
 ## Fehlersuche
 
 - **Zuerst:** `npm run doctor` im Ordner der App prüft Voraussetzungen, Dienst und Konfiguration und nennt bei jedem Problem die Abhilfe.
-- **Log:** `journalctl --user -u tmux-manager -n 50 --no-pager`. Das Terminal protokolliert Öffnen, erste Ausgabe, Ende des tmux-Clients und beim Schließen die Zähler `bytesOut` und `messagesIn`.
+- **Log:** `journalctl --user -u session-harbor -n 50 --no-pager`. Das Terminal protokolliert Öffnen, erste Ausgabe, Ende des tmux-Clients und beim Schließen die Zähler `bytesOut` und `messagesIn`.
 - **Erreichbar?** `curl http://HOST:PORT/api/health` liefert `{"status":"ok"}`.
 - **Proxy meldet 500:** Felder im Proxy-Eintrag prüfen (siehe oben). Meldet er 502, lauscht die App nicht auf der eingetragenen Adresse (`HOST` in der Konfiguration, danach Dienst neu starten).
 - **Claude fragt im Terminal nach „Trust this folder?“:** Der Ordner ist nicht als vertraut eingetragen (z. B. ein bestehender Ordner oder ein eingespielter). Im Web-Terminal bestätigen, markiert ist zuerst „No, exit“, mit den Pfeiltasten auf „Yes, I trust this folder“ wechseln.

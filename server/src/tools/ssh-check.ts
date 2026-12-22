@@ -18,7 +18,7 @@ if (!username || !address || !SSH_USER_RE.test(username) || !isValidAddress(addr
 
 const ssh = realSshDeps(path.join(dataDir(), "ssh"));
 const { keyFile, publicKey } = await ssh.ensureKey();
-console.log(`Datenordner: ${dataDir()} (muss derselbe sein wie beim Dienst, siehe ~/.config/tmux-manager.env)`);
+console.log(`Datenordner: ${dataDir()} (muss derselbe sein wie beim Dienst, siehe ~/.config/session-harbor.env)`);
 console.log(`Schlüssel der App: ${keyFile}`);
 console.log(`Öffentlicher Schlüssel (in ~/.ssh/authorized_keys auf dem Host eintragen):\n${publicKey}\n`);
 

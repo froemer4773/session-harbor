@@ -85,7 +85,7 @@ fi
 
 if [ "$ONLY_PREREQ" = "0" ]; then
   head_ "Installation"
-  ENV_FILE="$HOME/.config/tmux-manager.env"
+  ENV_FILE="$HOME/.config/session-harbor.env"
   PORT=3100; HOSTADDR=127.0.0.1; DATA="$APPDIR/data"
   if [ -f "$ENV_FILE" ]; then
     ok "Konfiguration: $ENV_FILE"
@@ -97,13 +97,13 @@ if [ "$ONLY_PREREQ" = "0" ]; then
   fi
   [ -d "$APPDIR/node_modules" ] && ok "Abhängigkeiten installiert" || bad "Abhängigkeiten fehlen (node_modules)" "./scripts/deploy.sh"
   [ -f "$APPDIR/web/dist/index.html" ] && ok "Oberfläche gebaut" || bad "Oberfläche noch nicht gebaut" "./scripts/deploy.sh"
-  if systemctl --user is-active --quiet tmux-manager 2>/dev/null; then
-    ok "Dienst läuft (systemctl --user status tmux-manager)"
+  if systemctl --user is-active --quiet session-harbor 2>/dev/null; then
+    ok "Dienst läuft (systemctl --user status session-harbor)"
     check="$HOSTADDR"; [ "$check" = "0.0.0.0" ] && check=127.0.0.1
     if curl -fsS --max-time 5 "http://$check:$PORT/api/health" >/dev/null 2>&1; then ok "App antwortet unter http://$check:$PORT"
-    else bad "Dienst läuft, antwortet aber nicht unter http://$check:$PORT" "journalctl --user -u tmux-manager -n 50 --no-pager"; fi
+    else bad "Dienst läuft, antwortet aber nicht unter http://$check:$PORT" "journalctl --user -u session-harbor -n 50 --no-pager"; fi
   else
-    bad "Dienst läuft nicht" "./scripts/setup.sh  (oder: systemctl --user start tmux-manager)"
+    bad "Dienst läuft nicht" "./scripts/setup.sh  (oder: systemctl --user start session-harbor)"
   fi
   if [ -f "$DATA/setup-code" ]; then
     warn "Die Einrichtung im Browser ist noch offen (noch kein Benutzer)" "Einrichtungscode: $(cat "$DATA/setup-code")"
