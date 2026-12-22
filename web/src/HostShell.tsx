@@ -1,19 +1,23 @@
 import { FormEvent, useState } from "react";
 import { call } from "./api";
 import { readError } from "./errors";
+import { Key } from "./i18n";
 import { confirmWithPasskey, usePasswordLogin } from "./authConfig";
+import { useT } from "./LanguageContext";
 import { ConnState, TerminalCore } from "./TerminalCore";
 import { HostEntry } from "./useHosts";
 
-const STATUS_TEXT: Record<ConnState, string> = {
-  verbinde: "verbinde …",
-  verbunden: "● verbunden",
-  getrennt: "○ getrennt, verbinde erneut …",
-};
+// Die Verbindungszustände (`ConnState`) sind Schnittstellenwerte; angezeigt wird der Text aus dem Wörterbuch.
+const STATUS_KEY = {
+  verbinde: "hostShell.connecting",
+  verbunden: "hostShell.connected",
+  getrennt: "hostShell.reconnecting",
+} as const satisfies Record<ConnState, Key>;
 
 // Reiter „Shell“: normales Terminal auf dem Host (nicht in einer tmux-Session), zum Beispiel für Updates.
 // Vor dem Öffnen verlangt der Server das Passwort erneut (Close-Code 4401).
 export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnauthorized: () => void }) {
+  const t = useT();
   const hostId = host.id;
   const [conn, setConn] = useState<ConnState>("verbinde");
   const [closedCode, setClosedCode] = useState<number | null>(null);
@@ -52,9 +56,9 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
       const { code, text } = await readError(res);
       // 401 heißt hier meist „Passwort falsch“; nur bei abgelaufener Sitzung zur Anmeldung zurück.
       if (res.status === 401 && code === "common.unauthorized") return onUnauthorized();
-      setMsg(res.status === 429 ? "Zu viele Versuche, bitte später erneut versuchen." : text);
+      setMsg(res.status === 429 ? t("hostShell.tooMany") : text);
     } catch {
-      setMsg("Keine Verbindung zum Server.");
+      setMsg(t("hostShell.noConnection"));
     } finally {
       setBusy(false);
     }
@@ -65,26 +69,26 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
   const ended = closedCode === 1000;
   const setupFailed = closedCode === 4410;
   const status = needAuth
-    ? "○ Bestätigung nötig"
+    ? t("hostShell.needConfirm")
     : gone
-      ? "Host nicht gefunden"
+      ? t("hostShell.notFound")
       : ended
-        ? "○ Shell beendet"
+        ? t("hostShell.ended")
         : setupFailed
-          ? "✗ nicht vorbereitet"
+          ? t("hostShell.notPrepared")
           : closedCode !== null
-            ? "○ getrennt"
-            : STATUS_TEXT[conn];
+            ? t("hostShell.disconnected")
+            : t(STATUS_KEY[conn]);
 
   return (
-    <section className="term-panel glass" aria-label={`Shell auf ${host.name}`}>
+    <section className="term-panel glass" aria-label={t("hostShell.aria", { name: host.name })}>
       <div className="term-head">
         <div className="term-title">
-          <h2>Shell auf {host.name}</h2>
+          <h2>{t("hostShell.title", { name: host.name })}</h2>
           <div className="term-sub">
             {host.kind === "ssh"
-              ? `Anmeldung per SSH als ${host.username}@${host.address}, nicht in tmux`
-              : "Normale Eingabeaufforderung des App-Benutzers, nicht in tmux"}
+              ? t("hostShell.subSsh", { target: `${host.username}@${host.address}` })
+              : t("hostShell.subLocal")}
           </div>
         </div>
         <span className={"status " + (conn === "verbunden" && closedCode === null ? "on" : "off")} role="status">
@@ -93,9 +97,9 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
       </div>
       {needAuth && passwordLogin === false && (
         <div className="term-notice shell-auth">
-          <p>Bestätige dich mit deinem Passkey, um die Shell zu öffnen (gilt 5 Minuten).</p>
+          <p>{t("hostShell.passkeyPrompt")}</p>
           <button className="btn btn-primary" type="button" onClick={() => void confirmPasskey()} disabled={busy} autoFocus>
-            Mit Passkey bestätigen
+            {t("hostShell.passkeyButton")}
           </button>
           {msg && <p role="alert">{msg}</p>}
         </div>
@@ -103,7 +107,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
       {needAuth && passwordLogin === true && (
         <form className="term-notice shell-auth" onSubmit={(e) => void confirm(e)}>
           <label className="field">
-            <span>Passwort bestätigen, um die Shell zu öffnen (gilt 5 Minuten)</span>
+            <span>{t("hostShell.passwordLabel")}</span>
             <input
               type="password"
               value={password}
@@ -114,16 +118,16 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
             />
           </label>
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            Shell öffnen
+            {t("hostShell.open")}
           </button>
           {msg && <p role="alert">{msg}</p>}
         </form>
       )}
       {(ended || (closedCode !== null && !needAuth && !gone)) && (
         <div className="term-notice">
-          {setupFailed && <p role="alert">Die Verbindung konnte nicht vorbereitet werden (SSH-Schlüssel oder ssh fehlen?). Details stehen im Log des Dienstes.</p>}
+          {setupFailed && <p role="alert">{t("hostShell.setupFailed")}</p>}
           <button className="btn btn-primary" onClick={reconnect}>
-            Neue Shell öffnen
+            {t("hostShell.newShell")}
           </button>
         </div>
       )}

@@ -36,8 +36,10 @@ const UMLAUTE = /[äöüÄÖÜß]/;
 const WOERTER = /\b(?:Abbrechen|Speichern|Löschen|Anmelden|Passwort|Fehler|Sitzung|Hinweis|nicht|wird)\b/;
 
 // Schnittstellenwerte, die der Server so liefert und die nie angezeigt werden (angezeigt wird der Text
-// aus dem Wörterbuch): der Sessionstatus `läuft`. Nur dieses genaue Literal ist ausgenommen.
-const SCHNITTSTELLENWERTE = /"läuft"/g;
+// aus dem Wörterbuch): der Sessionstatus `läuft` und die Anmeldezustände der Host-Prüfung
+// (`login.state`: `nicht angemeldet`, `nicht prüfbar`, `nicht installiert`; `angemeldet` fällt nicht auf).
+// Nur diese genauen, vollständig in Anführungszeichen stehenden Literale sind ausgenommen.
+const SCHNITTSTELLENWERTE = /"(?:läuft|nicht angemeldet|nicht prüfbar|nicht installiert)"/g;
 
 /** Gibt die Zeilen zurück, die deutschen Text (Umlaut oder Wortliste) enthalten; Kommentare zählen nicht. */
 export function findGermanText(source: string): string[] {
@@ -70,6 +72,13 @@ const MIGRIERT = [
   "NewSessionForm.tsx",
   "Settings.tsx",
   "Backup.tsx",
+  "Host.tsx",
+  "HostStatus.tsx",
+  "AddHost.tsx",
+  "EditHost.tsx",
+  "SshKeyHint.tsx",
+  "HostSessions.tsx",
+  "HostShell.tsx",
 ];
 
 describe("findGermanText", () => {
@@ -87,6 +96,13 @@ describe("findGermanText", () => {
   it("nimmt nur den Schnittstellenwert läuft aus", () => {
     expect(findGermanText(`const r = s.status === "läuft";`)).toEqual([]);
     expect(findGermanText(`const a = "● läuft";`)).toHaveLength(1);
+  });
+
+  it("nimmt die Anmeldezustände der Host-Prüfung nur als genaue Literale aus", () => {
+    expect(findGermanText(`case "nicht angemeldet":\ncase "nicht prüfbar":\ncase "nicht installiert":`)).toEqual([]);
+    expect(findGermanText(`const a = "✗ nicht angemeldet";`)).toHaveLength(1);
+    expect(findGermanText(`const a = "nicht prüfbar (Zeitüberschreitung)";`)).toHaveLength(1);
+    expect(findGermanText(`const a = "– nicht installiert";`)).toHaveLength(1);
   });
 });
 

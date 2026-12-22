@@ -5,9 +5,11 @@ import { t } from "./i18n";
 import { useT } from "./LanguageContext";
 
 // Die Statuswerte `läuft`/`beendet`/`unbekannt` kommen so vom Server; angezeigt wird der übersetzte Text.
+// Achtung: Die Hilfsfunktion nutzt das globale `t` ohne Hook. Aufrufer müssen in einer Komponente stehen,
+// die per `useT()` die Sprache abonniert, sonst wird bei einem Sprachwechsel nicht neu gezeichnet.
 export const statusText = (running: boolean) => (running ? t("sessionRow.running") : t("sessionRow.stopped"));
 
-// Für Sessions auf einem Host, der gerade nicht antwortet.
+// Für Sessions auf einem Host, der gerade nicht antwortet. Gleiche Regel wie bei `statusText`: Aufrufer brauchen `useT()`.
 export const sessionStatusText = (s: { status: string }) => (s.status === "unbekannt" ? t("sessionRow.unknown") : statusText(s.status === "läuft"));
 
 export function SessionRow({ s }: { s: Session }) {

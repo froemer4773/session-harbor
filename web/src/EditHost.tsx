@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { call, errorText } from "./api";
 import { withReauth } from "./authConfig";
+import { useT } from "./LanguageContext";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry, useHosts } from "./useHosts";
 
@@ -15,29 +16,30 @@ const DEFAULT_CLAUDE = "~/.local/bin/claude";
 // Karte „Einstellungen“: für jeden Host gleich aufgebaut (Name, Verbindung, Projektordner, Claude-Pfad), egal ob der Host
 // lokal ist oder per SSH angebunden. Nur die Verbindung unterscheidet sich im Text.
 export function HostConnection({ host, onUnauthorized }: { host: HostEntry; onUnauthorized: () => void }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   if (editing) return <EditHost host={host} onClose={() => setEditing(false)} onUnauthorized={onUnauthorized} />;
   const local = host.kind === "local";
   return (
-    <section className="card glass" aria-label="Einstellungen">
-      <h2>Einstellungen</h2>
+    <section className="card glass" aria-label={t("editHost.aria")}>
+      <h2>{t("editHost.title")}</h2>
       <ul className="plain-list">
         <li>
-          <strong>Name:</strong> {host.name}
+          <strong>{t("editHost.name")}</strong> {host.name}
         </li>
         <li>
-          <strong>Verbindung:</strong> {local ? "lokal (auf diesem Rechner läuft die App)" : `SSH, ${host.username}@${host.address}:${host.port}`}
+          <strong>{t("editHost.connection")}</strong> {local ? t("editHost.connLocal") : `SSH, ${host.username}@${host.address}:${host.port}`}
         </li>
         <li>
-          <strong>Projektordner:</strong> {host.projectsDir ?? DEFAULT_PROJECTS}
+          <strong>{t("editHost.projectsDir")}</strong> {host.projectsDir ?? DEFAULT_PROJECTS}
         </li>
         <li>
-          <strong>Claude-Pfad:</strong> {host.claudePath ?? DEFAULT_CLAUDE}
+          <strong>{t("editHost.claudePath")}</strong> {host.claudePath ?? DEFAULT_CLAUDE}
         </li>
       </ul>
       <div>
         <button className="btn" onClick={() => setEditing(true)}>
-          Bearbeiten
+          {t("editHost.edit")}
         </button>
       </div>
     </section>
@@ -47,6 +49,7 @@ export function HostConnection({ host, onUnauthorized }: { host: HostEntry; onUn
 // Host ändern: Name, Adresse, Port, Benutzer, Projektordner, Claude-Pfad. Ändern sich Adresse oder Port, gilt der
 // gemerkte Fingerabdruck nicht mehr: dann wird er neu abgerufen, mit dem Host verglichen und bestätigt.
 function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose: () => void; onUnauthorized: () => void }) {
+  const t = useT();
   const { reload } = useHosts();
   const local = host.kind === "local";
   const [name, setName] = useState(host.name);
@@ -76,7 +79,7 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
     try {
       await fn();
     } catch {
-      setMsg("Keine Verbindung zum Server.");
+      setMsg(t("editHost.noConnection"));
     } finally {
       setBusy(false);
     }
@@ -114,56 +117,54 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
   };
 
   return (
-    <section className="card glass" aria-label="Host bearbeiten">
-      <h2>Einstellungen bearbeiten</h2>
+    <section className="card glass" aria-label={t("editHost.formAria")}>
+      <h2>{t("editHost.formTitle")}</h2>
       <form className="new-form" onSubmit={submit}>
         <label className="field">
-          <span>Name</span>
+          <span>{t("editHost.fieldName")}</span>
           <input value={name} onChange={field(setName)} maxLength={40} required />
         </label>
         {!local && (
           <>
             <label className="field">
-              <span>Adresse (IP oder DNS-Name)</span>
+              <span>{t("editHost.address")}</span>
               <input value={address} onChange={field(setAddress)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             </label>
             <div className="inline-form">
               <label className="field">
-                <span>Port</span>
+                <span>{t("editHost.port")}</span>
                 <input value={port} onChange={field(setPort)} inputMode="numeric" required />
               </label>
               <label className="field">
-                <span>SSH-Benutzer</span>
+                <span>{t("editHost.sshUser")}</span>
                 <input value={username} onChange={field(setUsername)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} />
               </label>
             </div>
           </>
         )}
         <label className="field">
-          <span>Projektordner auf dem Host</span>
+          <span>{t("editHost.fieldProjectsDir")}</span>
           <input value={projectsDir} onChange={field(setProjectsDir)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </label>
         <label className="field">
-          <span>Pfad von Claude Code auf dem Host</span>
+          <span>{t("editHost.fieldClaudePath")}</span>
           <input value={claudePath} onChange={field(setClaudePath)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </label>
         <p className="muted small">
-          Pfade: absolut oder mit <code>~/</code> am Anfang. Den Projektordner kannst du nur ändern, solange der Host keine Claude Code
-          Sessions in der App hat, sonst würden sie beim nächsten Start in einem leeren Ordner landen.
+          {t("editHost.pathsBefore")} <code>~/</code> {t("editHost.pathsAfter")}
           {local && (
             <>
               {" "}
-              Was du hier einträgst, gilt vor der Konfigurationsdatei des Dienstes auf dem Pi (<code>~/.config/tmux-manager.env</code>);
-              trägst du den bisherigen Wert wieder ein, gilt wieder die Datei.
+              {t("editHost.localBefore")}
+              <code>~/.config/tmux-manager.env</code>
+              {t("editHost.localAfter")}
             </>
           )}
         </p>
         {userChanged && (
           <>
             <p className="muted small">
-              Der Schlüssel der App muss auch für den neuen Benutzer eingetragen sein. Hat der Host Claude Code Sessions in der App, geht der
-              Wechsel nur mit einem absoluten Projektordner, weil <code>~/</code> sonst auf ein anderes Home zeigt. Die tmux-Sessions des alten
-              Benutzers sieht die App danach nicht mehr (Einträge stehen auf „beendet“).
+              {t("editHost.userBefore")} <code>~/</code> {t("editHost.userAfter")}
             </p>
             <SshKeyHint username={username} />
           </>
@@ -171,10 +172,10 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
         {!shown && (
           <div className="inline-form">
             <button className="btn btn-primary" type="submit" disabled={busy}>
-              {addressChanged ? "Fingerabdruck abrufen" : "Speichern"}
+              {addressChanged ? t("editHost.getFingerprint") : t("editHost.save")}
             </button>
             <button className="btn btn-ghost" type="button" onClick={onClose}>
-              Abbrechen
+              {t("editHost.cancel")}
             </button>
           </div>
         )}
@@ -182,18 +183,18 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
       {msg && <p role="alert">{msg}</p>}
       {shown && (
         <div className="fp">
-          <p>Fingerabdruck unter der neuen Adresse ({shown.type}):</p>
+          <p>{t("editHost.fingerprintNew", { type: shown.type })}</p>
           <code className="fp-value">{shown.fingerprint}</code>
           <p className="muted small">
-            Vergleiche ihn auf dem Host mit <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>. Nur wenn beide gleich sind,
-            bestätigen. Die App merkt sich dann diesen Host-Schlüssel anstelle des alten.
+            {t("editHost.compareBefore")} <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>.{" "}
+            {t("editHost.compareAfter")}
           </p>
           <div className="inline-form">
             <button className="btn btn-primary" onClick={() => void guarded(() => save(shown.fingerprint))} disabled={busy}>
-              Stimmt, speichern
+              {t("editHost.confirm")}
             </button>
             <button className="btn btn-ghost" type="button" onClick={() => setKeys(null)} disabled={busy}>
-              Zurück
+              {t("editHost.back")}
             </button>
           </div>
         </div>
