@@ -1,10 +1,13 @@
 import { FormEvent, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { useAuthConfig } from "./authConfig";
+import { LanguageSwitch } from "./LanguageSwitch";
+import { useT } from "./LanguageContext";
 import { Setup } from "./Setup";
 import { describeWebAuthnError } from "./Passkeys";
 
 export function Login({ onLogin }: { onLogin: (username: string) => void }) {
+  const t = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -21,7 +24,7 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
         body: "{}",
       });
       if (!optRes.ok) {
-        setError("Passkey-Anmeldung ist gerade nicht möglich.");
+        setError(t("login.passkeyUnavailable"));
         return;
       }
       const { challengeId, options } = (await optRes.json()) as { challengeId: string; options: never };
@@ -32,10 +35,10 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
         body: JSON.stringify({ challengeId, response }),
       });
       if (res.ok) onLogin(((await res.json()) as { username: string }).username);
-      else if (res.status === 429) setError("Zu viele Versuche, bitte später erneut probieren.");
-      else setError("Dieser Passkey wurde nicht akzeptiert.");
+      else if (res.status === 429) setError(t("login.tooManyAttempts"));
+      else setError(t("login.passkeyRejected"));
     } catch (err) {
-      setError(describeWebAuthnError(err, "Die Passkey-Anmeldung hat nicht geklappt."));
+      setError(describeWebAuthnError(err, t("login.passkeyFailed")));
     }
   }
 
@@ -50,9 +53,9 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
     if (res.ok) {
       onLogin(((await res.json()) as { username: string }).username);
     } else if (res.status === 429) {
-      setError("Zu viele Versuche, bitte später erneut probieren.");
+      setError(t("login.tooManyAttempts"));
     } else {
-      setError("Benutzername oder Passwort falsch.");
+      setError(t("login.badCredentials"));
     }
   }
 
@@ -60,18 +63,21 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
 
   return (
     <div className="login-wrap">
+      <div className="login-lang">
+        <LanguageSwitch />
+      </div>
       <form className="login-card glass" onSubmit={submit}>
         <div className="brand">
           <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
           <span>SessionHarbor</span>
         </div>
-        <h1>Anmelden</h1>
+        <h1>{t("login.title")}</h1>
         {passwordLogin === null ? (
-          <p className="muted">lade …</p>
+          <p className="muted">{t("boot.loading")}</p>
         ) : passwordLogin ? (
           <>
             <label className="field">
-              <span>Benutzername</span>
+              <span>{t("login.username")}</span>
               <input
                 className="input"
                 value={username}
@@ -84,7 +90,7 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
               />
             </label>
             <label className="field">
-              <span>Passwort</span>
+              <span>{t("login.password")}</span>
               <input
                 className="input"
                 type="password"
@@ -94,22 +100,21 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
               />
             </label>
             <button className="btn btn-primary btn-block" type="submit">
-              Anmelden
+              {t("login.submit")}
             </button>
             {passkeyOk && (
               <button className="btn btn-block" type="button" onClick={() => void passkeyLogin()}>
-                Mit Passkey anmelden
+                {t("login.withPasskey")}
               </button>
             )}
           </>
         ) : passkeyOk ? (
           <button className="btn btn-primary btn-block" type="button" onClick={() => void passkeyLogin()} autoFocus>
-            Mit Passkey anmelden
+            {t("login.withPasskey")}
           </button>
         ) : (
           <p role="alert">
-            Dieser Browser unterstützt keine Passkeys. Die Anmeldung geht nur per Passkey, bitte öffne die Seite in
-            einem aktuellen Browser auf einem Gerät mit Passkey.
+            {t("login.noPasskeySupport")}
           </p>
         )}
         {error && (

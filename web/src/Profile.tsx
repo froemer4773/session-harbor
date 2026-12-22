@@ -1,4 +1,6 @@
 import { usePasswordLogin } from "./authConfig";
+import { useT } from "./LanguageContext";
+import { LanguageSwitch } from "./LanguageSwitch";
 import { Passkeys } from "./Passkeys";
 import { PasswordForm } from "./PasswordForm";
 import { ProfileName } from "./ProfileName";
@@ -15,27 +17,32 @@ export function Profile({
   onUnauthorized: () => void;
   onRenamed: (name: string) => void;
 }) {
+  const t = useT();
   const passwordLogin = usePasswordLogin();
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Profil</h1>
+        <h1 className="page-title">{t("profile.title")}</h1>
       </header>
       <div className="settings-grid">
-        <section className="card glass" aria-label="Konto">
-          <h2>Konto</h2>
-          <p>Angemeldet als {username}.</p>
+        <section className="card glass" aria-label={t("profile.account")}>
+          <h2>{t("profile.account")}</h2>
+          <p>{t("profile.signedInAs", { username })}</p>
           <ProfileName username={username} onRenamed={onRenamed} onUnauthorized={onUnauthorized} />
           <button className="btn btn-danger" onClick={onLogout}>
-            Abmelden
+            {t("profile.logout")}
           </button>
         </section>
+        <section className="card glass" aria-label={t("lang.label")}>
+          <h2>{t("lang.label")}</h2>
+          <LanguageSwitch />
+        </section>
         {passwordLogin === false ? (
-          <section className="card glass" aria-label="Passwort">
-            <h2>Passwort</h2>
-            <p>Die Anmeldung mit Passwort ist abgeschaltet, in der App geht nur noch der Passkey.</p>
+          <section className="card glass" aria-label={t("profile.password")}>
+            <h2>{t("profile.password")}</h2>
+            <p>{t("profile.passwordOff")}</p>
             <p className="muted small">
-              Als Fallback lässt sie sich auf dem Pi wieder einschalten: <code>npm run login-mode -w server -- password</code>
+              {t("profile.passwordFallback")} <code>npm run login-mode -w server -- password</code>
             </p>
           </section>
         ) : (

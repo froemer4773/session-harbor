@@ -1,8 +1,11 @@
 import { FormEvent, useState } from "react";
+import { useT } from "./LanguageContext";
+import { LanguageSwitch } from "./LanguageSwitch";
 
 // Ersteinrichtung: Solange es noch keinen Benutzer gibt, legt man ihn hier an. Den Einrichtungscode zeigt das
 // Installationsskript an; er steht auch in der Datei setup-code im Datenordner der App.
 export function Setup({ onDone }: { onDone: (username: string) => void }) {
+  const t = useT();
   const [code, setCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -13,7 +16,7 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    if (password !== again) return setError("Die beiden Passwörter sind nicht gleich.");
+    if (password !== again) return setError(t("setup.mismatch"));
     setBusy(true);
     try {
       const res = await fetch("/api/auth/setup", {
@@ -22,9 +25,9 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
         body: JSON.stringify({ code: code.trim(), username: username.trim(), password }),
       });
       if (res.ok) return onDone(((await res.json()) as { username: string }).username);
-      if (res.status === 429) setError("Zu viele Versuche, bitte später erneut probieren.");
-      else if (res.status === 404) setError("Die Einrichtung ist schon abgeschlossen. Lade die Seite neu und melde dich an.");
-      else setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Die Einrichtung hat nicht geklappt.");
+      if (res.status === 429) setError(t("login.tooManyAttempts"));
+      else if (res.status === 404) setError(t("setup.alreadyDone"));
+      else setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t("setup.failed"));
     } finally {
       setBusy(false);
     }
@@ -32,36 +35,39 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
 
   return (
     <div className="login-wrap">
+      <div className="login-lang">
+        <LanguageSwitch />
+      </div>
       <form className="login-card glass" onSubmit={submit}>
         <div className="brand">
           <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
           <span>SessionHarbor</span>
         </div>
-        <h1>Willkommen</h1>
+        <h1>{t("setup.title")}</h1>
         <p className="muted small">
-          Lege deinen Zugang an. Den Einrichtungscode zeigt das Installationsskript an (er steht auch in der Datei{" "}
-          <code>setup-code</code> im Datenordner der App).
+          {t("setup.intro")} <code>setup-code</code>
+          {t("setup.introEnd")}
         </p>
         <label className="field">
-          <span>Einrichtungscode</span>
+          <span>{t("setup.code")}</span>
           <input className="input" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXXX-XXXXX" autoFocus required />
         </label>
         <label className="field">
-          <span>Benutzername</span>
+          <span>{t("login.username")}</span>
           <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         </label>
         <label className="field">
-          <span>Passwort (mindestens 12 Zeichen)</span>
+          <span>{t("setup.password")}</span>
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={12} required />
         </label>
         <label className="field">
-          <span>Passwort wiederholen</span>
+          <span>{t("setup.again")}</span>
           <input className="input" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" minLength={12} required />
         </label>
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-          Zugang anlegen
+          {t("setup.submit")}
         </button>
-        <p className="muted small">Danach: im Profil einen Passkey anlegen und die Anmeldung bei Bedarf auf „nur Passkey“ stellen (siehe README).</p>
+        <p className="muted small">{t("setup.next")}</p>
         {error && (
           <p className="form-error" role="alert">
             {error}

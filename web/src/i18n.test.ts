@@ -67,7 +67,7 @@ describe("interpolate", () => {
 
 describe("translate", () => {
   it("übersetzt den Probeschlüssel je Sprache", () => {
-    expect(translate("en", "i18n.probe", { name: "Pi" })).toBe("Hello {name}".replace("{name}", "Pi"));
+    expect(translate("en", "i18n.probe", { name: "Pi" })).toBe("Hello Pi");
     expect(translate("de", "i18n.probe", { name: "Pi" })).toBe("Hallo Pi");
     expect(translate("de", "i18n.probe")).toBe("Hallo {name}");
   });
