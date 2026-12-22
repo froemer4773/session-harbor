@@ -10,8 +10,10 @@ export function sendError(
   code: string,
   message: string,
   params?: Record<string, string | number>,
+  /** Zusätzliche Felder im Körper (z. B. Merker, den das Frontend liest); überschreiben `error` und `code` nie. */
+  extra?: Record<string, unknown>,
 ): FastifyReply {
-  const body: { error: string; code: string; params?: Record<string, string | number> } = { error: message, code };
+  const body: { error: string; code: string; params?: Record<string, string | number>; [k: string]: unknown } = { ...extra, error: message, code };
   if (params && Object.keys(params).length > 0) body.params = params;
   return reply.code(status).send(body);
 }

@@ -225,7 +225,7 @@ export function registerTmuxSessions(
     } catch (err) {
       if (hostNum === LOCAL_HOST_NUM || err instanceof TmuxDuplicateError) throw err;
       log.error({ err, host: hostNum }, "Zugriff auf den Host fehlgeschlagen");
-      const detail = err instanceof Error ? err.message : "Fehler";
+      const detail = err instanceof Error ? err.message : "error";
       sendError(reply, 502, "hosts.noResponse", `The host did not respond: ${detail}`, { detail });
       return undefined;
     }
@@ -298,7 +298,7 @@ export function registerTmuxSessions(
 
       if (hostNum !== LOCAL_HOST_NUM) {
         const problem = await remote!.requirements(hostNum);
-        if (problem) return reply.code(409).send({ error: problem });
+        if (problem) return sendError(reply, 409, problem.code, problem.message, problem.params);
       }
 
       if (db.prepare("SELECT 1 FROM tmux_sessions WHERE host_id = ? AND name = ?").get(hostNum, body.name)) {

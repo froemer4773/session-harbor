@@ -28,4 +28,11 @@ describe("sendError", () => {
     );
     expect(res.json()).toEqual({ error: "At most 3.", code: "demo.max", params: { max: 3, name: "a" } });
   });
+
+  it("mischt zusätzliche Felder in den Körper, ohne code und error zu überschreiben", async () => {
+    const res = await antwort((_req, reply) =>
+      sendError(reply, 409, "demo.need", "Need it.", undefined, { fingerprintRequired: true, code: "x" }),
+    );
+    expect(res.json()).toEqual({ error: "Need it.", code: "demo.need", fingerprintRequired: true });
+  });
 });

@@ -28,11 +28,14 @@ export interface SessionTarget {
 export const LOCAL_HOST_NUM = 0;
 export type TargetResolver = (hostId: number) => SessionTarget | undefined;
 
+/** Was einer Session auf dem Host im Weg steht: Code für die Übersetzung, englischer Text als Rückfall. */
+export type RequirementProblem = { code: string; message: string; params?: Record<string, string | number> };
+
 // Alles, was die Session-Logik von Fremdhosts braucht.
 export interface RemoteSupport {
   resolve: TargetResolver;
   /** Meldet, was auf dem Host fehlt (tmux, Claude Code, Erreichbarkeit); undefined = bereit. */
-  requirements(hostId: number): Promise<string | undefined>;
+  requirements(hostId: number): Promise<RequirementProblem | undefined>;
   /** Wird aufgerufen, wenn ein Host geändert wurde: Zwischenspeicher der Anzeige leeren. */
   onHostChanged(listener: (hostId: number) => void): void;
 }
