@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { dateOnly, HostCheck, HostInfo, loadHost } from "./Host";
-import { Key, Params } from "./i18n";
+import type { Translate } from "./i18n";
 import { useT } from "./LanguageContext";
 import { hostHref } from "./router";
 
 type Chip = { label: string; tone: "ok" | "bad" | "muted" };
 
-type Translate = (key: Key, params?: Params) => string;
 
 function chips(check: HostCheck, t: Translate): Chip[] {
   if (check.connection !== "ok") {

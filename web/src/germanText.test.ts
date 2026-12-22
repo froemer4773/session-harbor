@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 // Entfernt //- und /* */-Kommentare, lässt Zeichenketten unberührt (auch "http://…" und "/api/*").
 function stripComments(source: string): string {
@@ -50,39 +50,11 @@ export function findGermanText(source: string): string[] {
     .filter((l) => UMLAUTE.test(l) || WOERTER.test(l));
 }
 
-// Dateien, deren sichtbare Texte schon aus den Wörterbüchern kommen (Pfade relativ zu web/src).
-const MIGRIERT = [
-  "Login.tsx",
-  "Setup.tsx",
-  "Profile.tsx",
-  "main.tsx",
-  "LanguageContext.tsx",
-  "LanguageSwitch.tsx",
-  "Passkeys.tsx",
-  "PasswordForm.tsx",
-  "ProfileName.tsx",
-  "authConfig.ts",
-  "Shell.tsx",
-  "router.ts",
-  "HostsScreen.tsx",
-  "HostScreen.tsx",
-  "useHosts.tsx",
-  "useSessions.tsx",
-  "SessionRow.tsx",
-  "NewSessionForm.tsx",
-  "Settings.tsx",
-  "Backup.tsx",
-  "Host.tsx",
-  "HostStatus.tsx",
-  "AddHost.tsx",
-  "EditHost.tsx",
-  "SshKeyHint.tsx",
-  "HostSessions.tsx",
-  "HostShell.tsx",
-  "TerminalCore.tsx",
-  "TerminalView.tsx",
-  "TerminalScreen.tsx",
-];
+// Alle Quelldateien in web/src (ohne locales/ und Tests); der Ordner wird relativ zu dieser Datei gelesen.
+const QUELLDATEIEN = readdirSync(new URL(".", import.meta.url), { withFileTypes: true })
+  .filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name))
+  .map((e) => e.name)
+  .sort();
 
 describe("findGermanText", () => {
   it("findet deutsche Zeichenketten und JSX-Text", () => {
@@ -109,8 +81,12 @@ describe("findGermanText", () => {
   });
 });
 
-describe("migrierte Dateien enthalten keinen deutschen Text", () => {
-  for (const file of MIGRIERT) {
+describe("alle Quelldateien enthalten keinen deutschen Text", () => {
+  it("findet die Quelldateien", () => {
+    expect(QUELLDATEIEN.length).toBeGreaterThan(20);
+  });
+
+  for (const file of QUELLDATEIEN) {
     it(file, () => {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
       expect(findGermanText(source)).toEqual([]);

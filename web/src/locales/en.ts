@@ -368,7 +368,7 @@ export const en = {
   "terminalView.connected": "● connected",
   "terminalView.disconnected": "○ disconnected, reconnecting …",
   "terminalView.notRunning": "○ Claude Code is not running",
-  "terminalView.notFound": "Session not found",
+  "terminalView.notFound": "Claude Code session not found",
   "terminalView.ended": "○ connection ended",
   "terminalView.hostGone": "? host unreachable",
   "terminalView.autostartOn": "Autostart on",

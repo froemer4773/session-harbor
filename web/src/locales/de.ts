@@ -369,7 +369,7 @@ export const de: Record<Key, string> = {
   "terminalView.connected": "● verbunden",
   "terminalView.disconnected": "○ getrennt, verbinde erneut …",
   "terminalView.notRunning": "○ Claude Code läuft nicht",
-  "terminalView.notFound": "Session nicht gefunden",
+  "terminalView.notFound": "Claude Code Session nicht gefunden",
   "terminalView.ended": "○ Verbindung beendet",
   "terminalView.hostGone": "? Host nicht erreichbar",
   "terminalView.autostartOn": "Autostart an",

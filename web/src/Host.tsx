@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { hintText } from "./errors";
-import { intlLocale } from "./i18n";
-import { Key, Params } from "./i18n";
+import { intlLocale, type Translate } from "./i18n";
 import { useT } from "./LanguageContext";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry } from "./useHosts";
@@ -42,7 +41,6 @@ export async function loadHost(hostId: string): Promise<HostResult> {
 // Die Sprache wird beim Aufruf gelesen, nicht beim Laden des Moduls.
 export const dateOnly = (iso: string) => new Date(iso).toLocaleDateString(intlLocale(), { dateStyle: "medium" });
 
-type Translate = (key: Key, params?: Params) => string;
 
 // Die Werte von `login.state` kommen so von der Schnittstelle; angezeigt wird der Text aus dem Wörterbuch.
 function loginText(login: Login, t: Translate): string {

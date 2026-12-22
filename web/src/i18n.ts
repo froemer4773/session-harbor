@@ -5,6 +5,7 @@ export type Lang = "en" | "de";
 export type Choice = Lang | "auto";
 export type Params = Record<string, string | number>;
 export type Key = keyof typeof en;
+export type Translate = (key: Key, params?: Params) => string;
 
 const STORAGE_KEY = "lang";
 const LANGS: readonly Lang[] = ["en", "de"];

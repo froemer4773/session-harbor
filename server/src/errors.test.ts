@@ -35,4 +35,15 @@ describe("sendError", () => {
     );
     expect(res.json()).toEqual({ error: "Need it.", code: "demo.need", fingerprintRequired: true });
   });
+
+  it("lässt params nicht über zusätzliche Felder setzen oder überschreiben", async () => {
+    const res = await antwort((_req, reply) =>
+      sendError(reply, 400, "demo.max", "At most 3.", { max: 3 }, { params: { max: 99 }, x: 1 }),
+    );
+    expect(res.json()).toEqual({ error: "At most 3.", code: "demo.max", params: { max: 3 }, x: 1 });
+    const ohne = await antwort((_req, reply) =>
+      sendError(reply, 400, "demo.bad", "Bad.", undefined, { params: { max: 99 } }),
+    );
+    expect(ohne.json()).toEqual({ error: "Bad.", code: "demo.bad" });
+  });
 });

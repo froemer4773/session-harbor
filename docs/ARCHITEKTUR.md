@@ -72,8 +72,20 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 
 Begriffe in der Oberfläche: Was die App startet, heißt **Claude Code Session**, „Shell“ ist das Host-Terminal; tmux steht nur in den Host-Details und als Hinweis, wenn es fehlt.
 
+## Sprachen
+
+Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und Doku bleiben deutsch.
+
+- Wörterbücher: `web/src/locales/en.ts` (Vorlage, legt die Schlüssel fest) und `de.ts`.
+- `web/src/i18n.ts` wählt die Sprache: gespeicherte Wahl (`localStorage`, Schlüssel `lang`), sonst Browsersprache, sonst Englisch. `LanguageContext.tsx` stellt `useT()` bereit; jede Komponente mit sichtbarem Text ruft es auf.
+- `web/src/errors.ts`: `describeError` (Serverfehler anzeigen), `hintText` (Hinweise der Host-Prüfung) und `codeText`.
+- Serverfehler haben die Form `{error, code, params?}` und werden über `sendError` (`server/src/errors.ts`) gesendet; `error` ist der englische Rückfalltext, `code` der Schlüssel `err.<code>` im Wörterbuch, `params` füllt Platzhalter. Die Hinweise der Host-Prüfung tragen einen `hintCode`, der englische `hint` bleibt als Rückfall.
+- Tests: Parität der Wörterbücher (`locales.test.ts`), Vollständigkeit der Fehlercodes und Hinweise, und `germanText.test.ts` (kein deutscher Text in den Quelldateien von `web/src`).
+- Regel: Neue Texte kommen immer in beide Wörterbücher.
+
 ## Bekannte Einschränkungen
 
 - Ohne erreichbares tmux liefert `GET /api/sessions` 500, die Oberfläche zeigt dann dauerhaft „lade …“.
 - Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
+- Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`), Server-Logs und Doku bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
