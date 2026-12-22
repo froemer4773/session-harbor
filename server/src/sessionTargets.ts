@@ -88,17 +88,17 @@ export function sshTmuxDriver(exec: (command: string) => Promise<RunResult>): Tm
       if (r.code === 0) return new Set(r.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
       // Wie lokal: Exit-Code 1 heißt, es läuft kein tmux-Server, also gibt es keine Sessions.
       if (r.code === 1) return new Set<string>();
-      throw fail("tmux auf dem Host", r);
+      throw fail("tmux on the host", r);
     },
     async start(name, cwd, argv) {
       const r = await exec(`tmux new-session -d -s ${shq(name)} -c ${shq(cwd)} ${argv.map(shq).join(" ")}`);
       if (r.code === 0) return;
       if (r.stderr.includes("duplicate session")) throw new TmuxDuplicateError(name);
-      throw fail("Session konnte nicht gestartet werden", r);
+      throw fail("could not start the Claude Code session", r);
     },
     async kill(name) {
       const r = await exec(`tmux kill-session -t ${shq(`=${name}`)}`);
-      if (r.code !== 0) throw fail("Session konnte nicht beendet werden", r);
+      if (r.code !== 0) throw fail("could not stop the Claude Code session", r);
     },
   };
 }
