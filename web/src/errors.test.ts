@@ -35,14 +35,28 @@ describe("describeError", () => {
     expect(describeError(502, {}).text).toBe("Fehler 502");
   });
 
-  it("ordnet das alte { error: \"unauthorized\" } ohne Code common.unauthorized zu", () => {
+  it("übersetzt die gemeinsamen Codes in beiden Sprachen", () => {
     setChoice("en");
-    expect(describeError(401, { error: "unauthorized" })).toEqual({
-      code: "common.unauthorized",
-      text: "Not signed in.",
-    });
+    expect(describeError(401, { error: "x", code: "common.unauthorized" }).text).toBe("Not signed in.");
+    expect(describeError(400, { error: "x", code: "auth.passwordTooShort", params: { min: 12 } }).text).toBe(
+      "The password must be at least 12 characters long.",
+    );
     setChoice("de");
-    expect(describeError(401, { error: "unauthorized" }).text).toBe("Nicht angemeldet.");
+    expect(describeError(400, { error: "x", code: "auth.passwordTooShort", params: { min: 12 } }).text).toBe(
+      "Das Passwort muss mindestens 12 Zeichen haben.",
+    );
+  });
+
+  it("übersteht seltsame Körper ohne Absturz", () => {
+    setChoice("en");
+    expect(describeError(500, { error: 5 }).text).toBe("Error 500");
+    expect(describeError(500, { code: 7 })).toEqual({ code: undefined, text: "Error 500" });
+    expect(describeError(500, { code: 7, error: "Fallback." }).text).toBe("Fallback.");
+    expect(describeError(500, [] as never).text).toBe("Error 500");
+    expect(describeError(500, null as never).text).toBe("Error 500");
+    expect(describeError(400, { code: "auth.passwordTooShort", params: 5 as never }).text).toBe(
+      "The password must be at least {min} characters long.",
+    );
   });
 });
 
@@ -61,6 +75,13 @@ describe("readError", () => {
   it("übersteht einen leeren Körper", async () => {
     setChoice("de");
     expect((await readError(new Response(null, { status: 503 }))).text).toBe("Fehler 503");
+  });
+
+  it("liest Arrays, null und Zahlen als Körper ohne Absturz", async () => {
+    setChoice("en");
+    for (const raw of ["[1,2]", "null", "5", '"text"']) {
+      expect((await readError(new Response(raw, { status: 500 }))).text, raw).toBe("Error 500");
+    }
   });
 
   it("errorText ist die Kurzform", async () => {

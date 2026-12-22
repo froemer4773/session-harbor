@@ -3,10 +3,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fastifyCookie from "@fastify/cookie";
 import type { DatabaseSync } from "node:sqlite";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password.js";
-import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE } from "./users.js";
+import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE_EN } from "./users.js";
 import { registerSetup } from "./setup.js";
 import { registerPasskeys } from "./passkeys.js";
 import { getLoginMode } from "./loginMode.js";
+import { sendError } from "./errors.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -62,6 +63,13 @@ function originOk(req: FastifyRequest): boolean {
 
 export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts: { setupCodeFile?: string } = {}): Promise<void> {
   await app.register(fastifyCookie);
+
+  // Schemafehler von Fastify (zu langer Name, fehlendes Feld …) bekommen denselben Code wie alle anderen
+  // 400er; alles andere läuft unverändert durch die Standardbehandlung von Fastify.
+  app.setErrorHandler((err, _req, reply) => {
+    if ((err as { validation?: unknown }).validation) return sendError(reply, 400, "common.badRequest", "Invalid request.");
+    return reply.send(err);
+  });
 
   const failures = new Map<string, { count: number; resetAt: number }>();
   // Erneute Passwort-Bestätigung je Sitzung (nur im Speicher, ein Neustart der App verlangt sie neu).
@@ -124,14 +132,14 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
     try {
       url = decodeURIComponent(url);
     } catch {
-      return reply.code(400).send({ error: "bad request" });
+      return sendError(reply, 400, "common.badRequest", "Invalid request.");
     }
     if (!url.startsWith("/api/") && !(req.routeOptions?.url ?? "").startsWith("/api/")) return;
 
     // Zustandsändernde Anfragen und WebSocket-Aufbau: Origin prüfen.
     const isUpgrade = req.headers.upgrade?.toLowerCase() === "websocket";
     if ((req.method !== "GET" && req.method !== "HEAD") || isUpgrade) {
-      if (!originOk(req)) return reply.code(403).send({ error: "origin" });
+      if (!originOk(req)) return sendError(reply, 403, "common.origin", "Request origin not allowed.");
     }
 
     if (PUBLIC_PATHS.has(url)) return;
@@ -151,7 +159,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
         return;
       }
     }
-    return reply.code(401).send({ error: "unauthorized" });
+    return sendError(reply, 401, "common.unauthorized", "Not signed in.");
   });
 
   app.post(
@@ -171,12 +179,12 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
     },
     async (req, reply) => {
       // Im Modus „passkey“ gibt es diesen Weg nicht (kein Brute-Force-Ziel).
-      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { username, password } = req.body as { username: string; password: string };
       const key = `${req.ip}|${username.toLowerCase()}`;
       const userKey = `user|${username.toLowerCase()}`;
       if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER)) {
-        return reply.code(429).send({ error: "zu viele Versuche" });
+        return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
       // Den Versuch sofort vormerken (vor dem langsamen Prüfen), sonst könnten viele gleichzeitige Anfragen die Sperre
       // unterlaufen. Bei Erfolg wird die Vormerkung wieder gelöscht.
@@ -189,7 +197,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
 
       if (!user || !ok) {
-        return reply.code(401).send({ error: "Benutzername oder Passwort falsch" });
+        return sendError(reply, 401, "auth.badCredentials", "Wrong username or password.");
       }
 
       lockout.clear(key);
@@ -227,21 +235,21 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       },
     },
     async (req, reply) => {
-      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { current, next } = req.body as { current: string; next: string };
       const user = req.user!;
       const key = `${req.ip}|${user.username.toLowerCase()}`;
-      if (lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+      if (lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
 
       const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
         | { password_hash: string }
         | undefined;
       if (!row || !(await verifyPassword(current, row.password_hash))) {
         lockout.recordFailure(key);
-        return reply.code(401).send({ error: "Das aktuelle Passwort ist falsch." });
+        return sendError(reply, 401, "auth.currentPasswordWrong", "The current password is wrong.");
       }
       if (next === current) {
-        return reply.code(400).send({ error: "Das neue Passwort muss sich vom aktuellen unterscheiden." });
+        return sendError(reply, 400, "auth.passwordUnchanged", "The new password must differ from the current one.");
       }
 
       lockout.clear(key);
@@ -268,17 +276,17 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       },
     },
     async (req, reply) => {
-      if (passkeyOnly()) return reply.code(404).send({ error: "Not Found" });
+      if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { password } = req.body as { password: string };
       const user = req.user!;
       const key = `${req.ip}|${user.username.toLowerCase()}`;
-      if (lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+      if (lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
         | { password_hash: string }
         | undefined;
       if (!row || !(await verifyPassword(password, row.password_hash))) {
         lockout.recordFailure(key);
-        return reply.code(401).send({ error: "Das Passwort ist falsch." });
+        return sendError(reply, 401, "auth.passwordWrong", "The password is wrong.");
       }
       lockout.clear(key);
       markReauthed(req);
@@ -310,15 +318,15 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       },
     },
     async (req, reply) => {
-      if (!req.reauthed) return reply.code(403).send({ error: "reauth" });
+      if (!req.reauthed) return sendError(reply, 403, "common.reauth", "Please confirm again.");
       const username = (req.body as { username: string }).username.trim();
-      if (!USERNAME_RE.test(username)) return reply.code(400).send({ error: USERNAME_RULE });
+      if (!USERNAME_RE.test(username)) return sendError(reply, 400, "auth.usernameRule", USERNAME_RULE_EN);
       const user = req.user!;
       try {
         // Die Spalte ist NOCASE-eindeutig; ein Wechsel nur der Schreibweise (alice → Alice) betrifft nur die eigene Zeile.
         db.prepare("UPDATE users SET username = ? WHERE id = ?").run(username, user.id);
       } catch (err) {
-        if (String((err as Error).message).includes("UNIQUE")) return reply.code(409).send({ error: "Dieser Name ist schon vergeben." });
+        if (String((err as Error).message).includes("UNIQUE")) return sendError(reply, 409, "auth.usernameTaken", "This name is already taken.");
         throw err;
       }
       req.log.info({ userId: user.id, from: user.username, to: username }, "Anmeldename geändert");

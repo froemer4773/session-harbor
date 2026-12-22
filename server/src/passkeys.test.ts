@@ -383,11 +383,16 @@ test("Modus passkey: Passwort-Wege sind abgeschaltet, die Passkey-Anmeldung geht
   expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json()).toEqual({ passwordLogin: false, setupRequired: false });
   const login = await post("/api/auth/login", { username: "alice", password: PASSWORD });
   expect(login.statusCode).toBe(404);
+  expect(login.json().code).toBe("common.notFound");
   expect(login.cookies.length).toBe(0);
 
   const pk = await passkeyCookie(auth);
-  expect((await post("/api/auth/password", { current: PASSWORD, next: "ein-ganz-neues-passwort" }, pk)).statusCode).toBe(404);
-  expect((await post("/api/auth/reauth", { password: PASSWORD }, pk)).statusCode).toBe(404);
+  const pw = await post("/api/auth/password", { current: PASSWORD, next: "ein-ganz-neues-passwort" }, pk);
+  expect(pw.statusCode).toBe(404);
+  expect(pw.json().code).toBe("common.notFound");
+  const re = await post("/api/auth/reauth", { password: PASSWORD }, pk);
+  expect(re.statusCode).toBe(404);
+  expect(re.json().code).toBe("common.notFound");
 
   // Zurück auf „password“ (Fallback auf dem Pi): die Passwort-Anmeldung geht sofort wieder, ohne Neustart.
   switchLoginMode(db, "password");
@@ -478,7 +483,9 @@ test("Anmeldename ändern: ohne Bestätigung 403, ohne Sitzung 401, mit Bestäti
   switchLoginMode(db, "passkey");
   const cookie = await passkeyCookie(first);
 
-  expect((await patchMe(cookie, "Alice")).statusCode).toBe(403);
+  const ohne = await patchMe(cookie, "Alice");
+  expect(ohne.statusCode).toBe(403);
+  expect(ohne.json()).toEqual({ error: "Please confirm again.", code: "common.reauth" });
   expect((await app.inject({ method: "PATCH", url: "/api/auth/me", headers: HEADERS, payload: { username: "Alice" } })).statusCode).toBe(401);
 
   expect((await reauthPasskey(cookie, first)).statusCode).toBe(200);
@@ -495,9 +502,15 @@ test("Anmeldename ändern: Leerzeichen und Umlaute zwischen den Teilen gehen, so
   switchLoginMode(db, "passkey");
   const cookie = await passkeyCookie(first);
   expect((await reauthPasskey(cookie, first)).statusCode).toBe(200);
-  for (const bad of ["Alice  Müller", "a/b", "Alice<Müller>", "x".repeat(65)]) {
-    expect((await patchMe(cookie, bad)).statusCode, bad).toBe(400);
+  for (const bad of ["Alice  Müller", "a/b", "Alice<Müller>"]) {
+    const res = await patchMe(cookie, bad);
+    expect(res.statusCode, bad).toBe(400);
+    expect(res.json().code, bad).toBe("auth.usernameRule");
   }
+  // Zu lang: schon das Schema lehnt ab.
+  const lang = await patchMe(cookie, "x".repeat(65));
+  expect(lang.statusCode).toBe(400);
+  expect(lang.json().code).toBe("common.badRequest");
   const ok = await patchMe(cookie, "Alice Müller");
   expect(ok.statusCode).toBe(200);
   expect(ok.json()).toEqual({ username: "Alice Müller" });
@@ -529,7 +542,9 @@ test("Anmeldename ändern: ungültige Namen und Namen anderer Benutzer werden ab
   for (const bad of ["", "   ", "a  b", "a\tb", "a\nb", "x".repeat(65), "a/b", "<b>"]) {
     expect([400].includes((await patchMe(cookie, bad)).statusCode), JSON.stringify(bad)).toBe(true);
   }
-  expect((await patchMe(cookie, "ANNA")).statusCode).toBe(409);
+  const belegt = await patchMe(cookie, "ANNA");
+  expect(belegt.statusCode).toBe(409);
+  expect(belegt.json().code).toBe("auth.usernameTaken");
   expect(db.prepare("SELECT username FROM users ORDER BY id").all()).toEqual([{ username: "alice" }, { username: "anna" }]);
 });
 
