@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "./LanguageContext";
+import { APP_VERSION, isNewer, useServerVersion } from "./version";
 import { hostHome, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
@@ -179,6 +180,7 @@ export function Shell({
 }) {
   const t = useT();
   const { sessions, error, clearError } = useSessions();
+  const serverVersion = useServerVersion();
   const { hosts } = useHosts();
   const [rail, toggleRail] = useNavRail();
   const [closed, toggleGroup] = useClosedGroups();
@@ -282,10 +284,21 @@ export function Shell({
               </span>
             }
           />
+          <div className="sb-version sb-text" title={t("nav.versionTip", { version: APP_VERSION.version, commit: APP_VERSION.commit })}>
+            v{APP_VERSION.version}
+          </div>
         </div>
       </aside>
 
       <main className="content">
+        {isNewer(serverVersion) && serverVersion && (
+          <div className="banner" role="status">
+            <span>{t("update.available", { version: serverVersion.version })}</span>
+            <button className="btn" onClick={() => window.location.reload()}>
+              {t("update.reload")}
+            </button>
+          </div>
+        )}
         {error && (
           <div className="banner" role="alert">
             <span>{error}</span>

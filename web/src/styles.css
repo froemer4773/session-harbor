@@ -1071,3 +1071,23 @@ code {
   display: flex;
   gap: 8px;
 }
+
+/* Versionsnummer unten in der Seitenleiste und Karte „Über SessionHarbor“ */
+.sb-version {
+  padding: 6px 12px 0;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.about-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 8px 0 0;
+}
+.about-list dt {
+  color: var(--muted);
+}
+.about-list dd {
+  margin: 0;
+}

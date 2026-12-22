@@ -1,8 +1,13 @@
+import { intlLocale } from "./i18n";
 import { useT } from "./LanguageContext";
+import { APP_VERSION, useServerVersion } from "./version";
 
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
 export function Settings() {
   const t = useT();
+  const server = useServerVersion();
+  const known = (c: string) => c !== "" && c !== "unknown";
+  const built = APP_VERSION.builtAt ? new Date(APP_VERSION.builtAt).toLocaleString(intlLocale()) : t("settings.unknownVersion");
   return (
     <>
       <header className="page-head">
@@ -13,6 +18,25 @@ export function Settings() {
         <p className="muted">
           {t("settings.intro")} <a href="#/profil">{t("settings.profileLink")}</a>.
         </p>
+      </section>
+      <section className="card glass" aria-label={t("settings.about")}>
+        <h2>{t("settings.about")}</h2>
+        <dl className="about-list">
+          <dt>{t("settings.version")}</dt>
+          <dd>{APP_VERSION.version}</dd>
+          <dt>{t("settings.commit")}</dt>
+          <dd>{known(APP_VERSION.commit) ? APP_VERSION.commit : t("settings.unknownVersion")}</dd>
+          <dt>{t("settings.built")}</dt>
+          <dd>{built}</dd>
+          {server && server.commit !== APP_VERSION.commit && (
+            <>
+              <dt>{t("settings.serverVersion")}</dt>
+              <dd>
+                {server.version} ({known(server.commit) ? server.commit : t("settings.unknownVersion")})
+              </dd>
+            </>
+          )}
+        </dl>
       </section>
     </>
   );

@@ -9,6 +9,11 @@ cd "$(dirname "$0")/.."
 if [ -z "${DEPLOY_PULLED:-}" ]; then
   echo "==> git pull"
   git pull --ff-only
+  # Ein flacher Klon (frühere Installationen mit --depth 1) kennt die Commit-Anzahl nicht, die Versionsnummer braucht sie.
+  if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+    echo "==> Verlauf vervollständigen (git fetch --unshallow)"
+    git fetch --unshallow
+  fi
   DEPLOY_PULLED=1 exec ./scripts/deploy.sh "$@"
 fi
 

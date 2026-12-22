@@ -1123,3 +1123,12 @@ test("Anzeigename steht in der Sicherung (nur wenn gesetzt) und kommt beim Einsp
   // Ungültiger Anzeigename wird verworfen, die Session entsteht trotzdem.
   expect(list.find((s: { name: string }) => s.name === "c-drei").displayName).toBeNull();
 });
+
+test("GET /api/version verlangt Anmeldung; /api/health bleibt offen und ohne Version", async () => {
+  expect((await app.inject({ method: "GET", url: "/api/version", headers: HEADERS })).statusCode).toBe(401);
+  const cookie = await loginCookie();
+  const res = await api("GET", "/api/version", cookie);
+  expect(res.statusCode).toBe(200);
+  expect(res.json()).toEqual({ version: expect.any(String), commit: expect.any(String), builtAt: expect.any(String) });
+  expect((await app.inject({ method: "GET", url: "/api/health" })).json()).toEqual({ status: "ok" });
+});

@@ -1,3 +1,4 @@
+import { readVersionInfo } from "./versionInfo.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
@@ -79,6 +80,10 @@ export async function buildApp(opts: {
   });
 
   app.get("/api/health", async () => ({ status: "ok" }));
+
+  // Version der laufenden App (hinter der Anmeldung). Das Frontend vergleicht den Commit mit seinem eigenen.
+  const version = readVersionInfo(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."));
+  app.get("/api/version", async () => version);
 
   // Gebautes Frontend ausliefern, falls vorhanden (web/dist).
   const webDist = path.resolve(
