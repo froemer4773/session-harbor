@@ -2,16 +2,18 @@ import { useState } from "react";
 import { Key } from "./i18n";
 import { useT } from "./LanguageContext";
 import { ConnState, TerminalCore } from "./TerminalCore";
+import { RenameSession } from "./RenameSession";
 import { goto, hostHref, terminalHref } from "./router";
-import { Session, useSessions } from "./useSessions";
+import { Session, sessionLabel, useSessions } from "./useSessions";
 
-type State = "connecting" | "connected" | "disconnected" | "notRunning" | "notFound" | "ended" | "hostGone";
+type State = "connecting" | "connected" | "disconnected" | "detached" | "notRunning" | "notFound" | "ended" | "hostGone";
 
 // Anzeigetexte aus dem Wörterbuch; die Zustände sind interne Kennungen.
 const STATUS_KEY = {
   connecting: "terminalView.connecting",
   connected: "terminalView.connected",
   disconnected: "terminalView.disconnected",
+  detached: "terminalView.detached",
   notRunning: "terminalView.notRunning",
   notFound: "terminalView.notFound",
   ended: "terminalView.ended",
@@ -20,15 +22,29 @@ const STATUS_KEY = {
 
 export function TerminalView({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const t = useT();
-  const { id, name } = session;
+  const { id } = session;
+  const name = sessionLabel(session);
   const { sessions, act } = useSessions();
   const [conn, setConn] = useState<ConnState>("connecting");
   const [closedCode, setClosedCode] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const state: State =
-    closedCode === 4404 ? "notFound" : closedCode === 4410 ? "hostGone" : closedCode === 4409 ? "notRunning" : closedCode !== null ? "ended" : conn;
+  // Vom Nutzer getrennt: das Terminal ist abgebaut und verbindet nicht von selbst neu. Die Session läuft in tmux weiter.
+  const [detached, setDetached] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const state: State = detached
+    ? "detached"
+    : closedCode === 4404
+      ? "notFound"
+      : closedCode === 4410
+        ? "hostGone"
+        : closedCode === 4409
+          ? "notRunning"
+          : closedCode !== null
+            ? "ended"
+            : conn;
 
   function reconnect() {
+    setDetached(false);
     setClosedCode(null);
     setAttempt((a) => a + 1);
   }
@@ -63,16 +79,24 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           >
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {sessionLabel(s)}
               </option>
             ))}
           </select>
-          <div className="term-sub only-desktop">{flags}</div>
+          <div className="term-sub only-desktop">{[session.displayName ? session.name : null, flags].filter(Boolean).join(" · ")}</div>
         </div>
         <span className={"status " + (state === "connected" ? "on" : "off")} role="status">
           {t(STATUS_KEY[state])}
         </span>
+        {!detached && closedCode === null && (
+          <button className="btn" title={t("terminalView.disconnectTitle")} onClick={() => setDetached(true)}>
+            {t("terminalView.disconnect")}
+          </button>
+        )}
         <div className="term-actions only-desktop">
+          <button className="btn" onClick={() => setRenaming((v) => !v)}>
+            {t("terminalView.rename")}
+          </button>
           {running ? (
             <>
               <button className="btn" onClick={() => void restart()}>
@@ -89,7 +113,12 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           )}
         </div>
       </div>
-      {(state === "notRunning" || state === "ended" || state === "disconnected" || state === "hostGone") && (
+      {renaming && (
+        <div className="term-notice">
+          <RenameSession session={session} onDone={() => setRenaming(false)} />
+        </div>
+      )}
+      {(state === "notRunning" || state === "ended" || state === "disconnected" || state === "hostGone" || state === "detached") && (
         <div className="term-notice">
           {state === "notRunning" ? (
             <button className="btn btn-primary" onClick={() => void startAndConnect()}>
@@ -102,13 +131,15 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           )}
         </div>
       )}
-      <TerminalCore
-        path={`/api/sessions/${id}/terminal`}
-        attempt={attempt}
-        onState={setConn}
-        onClosed={setClosedCode}
-        onUnauthorized={onUnauthorized}
-      />
+      {!detached && (
+        <TerminalCore
+          path={`/api/sessions/${id}/terminal`}
+          attempt={attempt}
+          onState={setConn}
+          onClosed={setClosedCode}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
     </section>
   );
 }

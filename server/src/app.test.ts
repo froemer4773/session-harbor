@@ -167,7 +167,7 @@ test("Nach 5 Fehlversuchen wird gesperrt", async () => {
 
 // --- Session-Verwaltung ---
 
-async function api(method: "GET" | "POST" | "DELETE", url: string, cookie: string, payload?: object) {
+async function api(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, cookie: string, payload?: object) {
   return app.inject({
     method,
     url,
@@ -696,8 +696,8 @@ test("Import legt Sessions an, startet aber nichts", async () => {
   expect(tmux.starts).toEqual([]);
   const list = (await api("GET", "/api/sessions", cookie)).json();
   expect(list).toEqual([
-    { id: expect.any(Number), hostId: "pi", name: "alt-a", folder: "ordner-a", autostart: false, resume: true, status: "beendet" },
-    { id: expect.any(Number), hostId: "pi", name: "alt-b", folder: "alt-b", autostart: true, resume: true, status: "beendet" },
+    { id: expect.any(Number), hostId: "pi", name: "alt-a", displayName: null, folder: "ordner-a", autostart: false, resume: true, status: "beendet" },
+    { id: expect.any(Number), hostId: "pi", name: "alt-b", displayName: null, folder: "alt-b", autostart: true, resume: true, status: "beendet" },
   ]);
   // Der Ordner wird erst beim Start angelegt.
   expect(existsSync(path.join(projectsDir, "ordner-a"))).toBe(false);
@@ -772,7 +772,7 @@ test("Export und Import ergeben wieder dieselben Sessions", async () => {
   const res = await api("POST", "/api/config/import", cookie, exported);
   expect(res.json()).toEqual({ created: 1, skipped: [] });
   expect((await api("GET", "/api/sessions", cookie)).json()).toEqual([
-    { id: expect.any(Number), hostId: "pi", name: "rund", folder: "um", autostart: false, resume: false, status: "beendet" },
+    { id: expect.any(Number), hostId: "pi", name: "rund", displayName: null, folder: "um", autostart: false, resume: false, status: "beendet" },
   ]);
 });
 
@@ -1073,4 +1073,53 @@ test("Nur der Wert 1 schaltet Secure ab (kein „true“, kein „0“)", async 
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+// --- Anzeigename (nur in der App) ---
+
+test("Anzeigename ändern: tmux-Name bleibt, Zurücksetzen mit null oder leer, Ränder werden entfernt", async () => {
+  const cookie = await loginCookie();
+  const id = (await api("POST", "/api/sessions", cookie, { name: "tm" })).json().id as number;
+  const set = await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: "  Mein Projekt  " });
+  expect(set.statusCode).toBe(200);
+  expect(set.json()).toMatchObject({ id, name: "tm", displayName: "Mein Projekt" });
+  expect((await api("GET", "/api/sessions", cookie)).json()[0]).toMatchObject({ name: "tm", displayName: "Mein Projekt", status: "läuft" });
+  // Der tmux-Name und der Start bleiben unberührt.
+  expect(tmux.names.has("tm")).toBe(true);
+  expect(tmux.starts).toHaveLength(1);
+  expect((await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: "   " })).json().displayName).toBeNull();
+  await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: "Neu" });
+  expect((await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: null })).json().displayName).toBeNull();
+});
+
+test("Anzeigename: ungültige Eingaben, unbekannte Session, Anmeldung", async () => {
+  const cookie = await loginCookie();
+  const id = (await api("POST", "/api/sessions", cookie, { name: "tm" })).json().id as number;
+  const tooLong = await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: "x".repeat(61) });
+  expect(tooLong.statusCode).toBe(400);
+  expect(tooLong.json()).toMatchObject({ code: "sessions.displayNameInvalid", params: { max: 60 } });
+  expect((await api("PATCH", `/api/sessions/${id}`, cookie, { displayName: "a\u0007b" })).json().code).toBe("sessions.displayNameInvalid");
+  expect((await api("PATCH", `/api/sessions/${id}`, cookie, {})).statusCode).toBe(400);
+  const gone = await api("PATCH", "/api/sessions/999", cookie, { displayName: "x" });
+  expect(gone.statusCode).toBe(404);
+  expect(gone.json().code).toBe("sessions.notFound");
+  const anon = await app.inject({ method: "PATCH", url: `/api/sessions/${id}`, headers: HEADERS, payload: { displayName: "x" } });
+  expect(anon.statusCode).toBe(401);
+});
+
+test("Anzeigename steht in der Sicherung (nur wenn gesetzt) und kommt beim Einspielen zurück", async () => {
+  const cookie = await loginCookie();
+  const a = (await api("POST", "/api/sessions", cookie, { name: "a-eins" })).json().id as number;
+  await api("POST", "/api/sessions", cookie, { name: "b-zwei" });
+  await api("PATCH", `/api/sessions/${a}`, cookie, { displayName: "Erste" });
+  const sessions = (await api("GET", "/api/config/export", cookie)).json().sessions;
+  expect(sessions[0]).toEqual({ name: "a-eins", folder: "a-eins", autostart: true, resume: true, displayName: "Erste" });
+  expect(sessions[1]).not.toHaveProperty("displayName");
+  await api("DELETE", `/api/sessions/${a}`, cookie);
+  const imp = await api("POST", "/api/config/import", cookie, BACKUP([sessions[0], { name: "c-drei", displayName: "a\u0007b" }]));
+  expect(imp.json()).toEqual({ created: 2, skipped: [] });
+  const list = (await api("GET", "/api/sessions", cookie)).json();
+  expect(list.find((s: { name: string }) => s.name === "a-eins").displayName).toBe("Erste");
+  // Ungültiger Anzeigename wird verworfen, die Session entsteht trotzdem.
+  expect(list.find((s: { name: string }) => s.name === "c-drei").displayName).toBeNull();
 });

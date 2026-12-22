@@ -3,7 +3,7 @@ import { useT } from "./LanguageContext";
 import { hostHome, hostHref, LOCAL_HOST, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
-import { useSessions } from "./useSessions";
+import { sessionLabel, useSessions } from "./useSessions";
 
 const RAIL_KEY = "sh-nav-rail";
 const GROUPS_KEY = "sh-nav-groups";
@@ -255,11 +255,11 @@ export function Shell({
                     key={s.id}
                     href={terminalHref(s.id)}
                     active={active}
-                    tip={hosts.length > 1 ? t("nav.sessionTipHost", { name: s.name, status: text, host: hostName(s.hostId) }) : t("nav.sessionTip", { name: s.name, status: text })}
-                    label={s.name}
+                    tip={hosts.length > 1 ? t("nav.sessionTipHost", { name: sessionLabel(s), status: text, host: hostName(s.hostId) }) : t("nav.sessionTip", { name: sessionLabel(s), status: text })}
+                    label={sessionLabel(s)}
                     icon={
                       <span className="sb-tile">
-                        {s.name.charAt(0)}
+                        {sessionLabel(s).charAt(0)}
                         <i className={"sb-dot " + (running ? "on" : "off")} aria-hidden="true" />
                       </span>
                     }

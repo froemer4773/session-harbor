@@ -47,6 +47,19 @@ interface Row {
   autostart: number;
   resume: number;
   started_before: number;
+  display_name: string | null;
+}
+
+export const DISPLAY_NAME_MAX = 60;
+
+// Anzeigename säubern: Ränder weg, leer = keiner (null). Steuerzeichen und zu lange Namen gelten als ungültig (undefined).
+export function cleanDisplayName(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const v = value.trim();
+  if (v === "") return null;
+  if ([...v].length > DISPLAY_NAME_MAX || /\p{Cc}/u.test(v)) return undefined;
+  return v;
 }
 
 // tmux-Sessionnamen dürfen weder "." noch ":" enthalten; zusätzlich bewusst eng gehalten.
@@ -66,6 +79,7 @@ function toApi(row: Row, running: Set<string> | undefined) {
     id: row.id,
     hostId: hostIdText(row.host_id),
     name: row.name,
+    displayName: row.display_name,
     folder: row.folder,
     autostart: row.autostart === 1,
     resume: row.resume === 1,
@@ -414,6 +428,32 @@ export function registerTmuxSessions(
       return toApi(find(row.id)!, new Set([row.name]));
     });
   });
+
+  // Anzeigename ändern (nur in der App, tmux-Name und Remote-Name bleiben). null oder leer setzt ihn zurück.
+  app.patch(
+    "/api/sessions/:id",
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: "object",
+          required: ["displayName"],
+          additionalProperties: false,
+          properties: { displayName: { type: ["string", "null"] } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const row = find((req.params as { id: number }).id);
+      if (!row) return sendError(reply, 404, "sessions.notFound", "Claude Code session not found.");
+      const name = cleanDisplayName((req.body as { displayName: string | null }).displayName);
+      if (name === undefined) {
+        return sendError(reply, 400, "sessions.displayNameInvalid", `The display name is invalid (at most ${DISPLAY_NAME_MAX} characters, no control characters).`, { max: DISPLAY_NAME_MAX });
+      }
+      db.prepare("UPDATE tmux_sessions SET display_name = ? WHERE id = ?").run(name, row.id);
+      return toApi(find(row.id)!, undefined);
+    },
+  );
 
   // Löscht die Session samt Eintrag. Der Projektordner bleibt erhalten.
   app.delete("/api/sessions/:id", { schema: { params: idParams } }, async (req, reply) => {
