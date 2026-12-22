@@ -4,10 +4,10 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
-## [Unveröffentlicht]
+## [1.1.47] – 2026-12-22
 
 ### Hinzugefügt
-- SessionHarbor ist als Web-App installierbar (PWA): Manifest und Symbole (192, 512 und maskable), damit Chrome am Desktop und am Handy „App installieren“ anbietet und die App in einem eigenen Fenster bzw. vom Startbildschirm öffnet. In den Einstellungen gibt es die Karte „Als App installieren“ mit einem Knopf, sobald der Browser die Installation anbietet. Installieren geht nur über HTTPS. Es gibt bewusst keinen Service Worker und keinen Offline-Betrieb, damit nach einem Deploy nie alte Dateien ausgeliefert werden.
+- SessionHarbor ist als Web-App installierbar (PWA): Manifest und Symbole (192, 512 und maskable), damit Chrome am Desktop und am Handy „App installieren“ anbietet und die App in einem eigenen Fenster bzw. vom Startbildschirm öffnet. In den Einstellungen gibt es die Karte „Als App installieren“ mit einem Knopf, sobald der Browser die Installation anbietet. Installieren geht nur über HTTPS. Es gibt bewusst keinen Service Worker und keinen Offline-Betrieb, damit nach einem Deploy nie alte Dateien ausgeliefert werden. (#9)
 
 ## [1.1.43] – 2026-12-22
 
