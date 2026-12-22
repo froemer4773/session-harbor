@@ -217,7 +217,7 @@ Danach ist die App unter `http://HOST:PORT` erreichbar. Zugriff von außen und H
 
 Zum Aktualisieren rufst du im Ordner der App `./scripts/deploy.sh` auf. Das Skript holt den Stand, nutzt dieselbe Node-Version wie der Dienst (`.nvmrc`, mindestens 22), aktualisiert die Dienstdatei, installiert mit `npm ci`, baut neu, startet den Dienst neu und prüft `/api/health`. Am Ende steht „OK: App läuft.“. Laufende tmux-Sessions bleiben beim Neustart bestehen.
 
-Was sich in welcher Version geändert hat, steht in [CHANGELOG.md](CHANGELOG.md).
+Welche Version läuft, siehst du unten in der Seitenleiste und in den Einstellungen („Über SessionHarbor“); nach einem Update auf dem Server erscheint in offenen Tabs der Hinweis „Neu laden“. Was sich in welcher Version geändert hat, steht in [CHANGELOG.md](CHANGELOG.md).
 
 Nach einem Update die Seite im Browser mit `Strg+F5` neu laden, am Handy den Tab schließen und neu öffnen, sonst kann noch die alte Version im Cache liegen.
 

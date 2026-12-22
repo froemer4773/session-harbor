@@ -81,7 +81,8 @@ else
     good "$TARGET gibt es schon, wird aktualisiert"
     run git -C "$TARGET" pull --ff-only
   else
-    run git clone --depth 1 "$REPO_URL" "$TARGET"
+    # Voller Verlauf: die Versionsnummer zählt die Commits (scripts/version.mjs).
+    run git clone "$REPO_URL" "$TARGET"
   fi
   [ "$DRY" = 1 ] && { note "Probelauf endet hier (das Repository wäre jetzt in $TARGET)."; exit 0; }
   exec bash "$TARGET/scripts/setup.sh" ${ARGS[@]+"${ARGS[@]}"}
