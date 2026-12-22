@@ -26,7 +26,7 @@ Du möchtest das Skript vorher ansehen? Dann so:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/froemer4773/session-harbor/main/scripts/setup.sh -o setup.sh
-less setup.sh
+more setup.sh            # Leertaste blättert, q beendet (statt more geht auch less, falls installiert)
 bash setup.sh            # mit --dry-run zeigt es nur, was es täte; mit --yes fragt es nichts
 ```
 

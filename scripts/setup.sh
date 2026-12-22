@@ -10,6 +10,11 @@
 #             --dry-run (nur anzeigen, was passieren würde)
 set -euo pipefail
 
+# Das ganze Skript steht in main(), das erst ganz unten aufgerufen wird. So liest bash es bei „curl … | bash“ vollständig
+# ein, bevor es etwas ausführt. Sonst würde bash nach dem Umschalten der Eingabe auf das Terminal (exec </dev/tty, siehe
+# unten) den Rest des Skripts von der Tastatur lesen, und deine Antworten würden als Befehle laufen.
+main() {
+
 REPO_URL="${SESSION_HARBOR_REPO:-https://github.com/froemer4773/session-harbor.git}"
 TARGET="${SESSION_HARBOR_DIR:-$HOME/session-harbor}"
 NVM_VERSION="v0.40.1"
@@ -266,3 +271,6 @@ elif [ "$CLAUDE_LOGIN" = 0 ] && [ ! -f "$DATA/setup-code" ]; then
 fi
 say
 say "  Prüfen jederzeit:  npm run doctor      Aktualisieren:  ./scripts/deploy.sh"
+}
+
+main "$@"
