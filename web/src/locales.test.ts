@@ -28,6 +28,15 @@ export function extractProblemCodes(source: string): string[] {
   return [...source.matchAll(/\bproblem\(\s*"([^"]+)"/g)].map((m) => m[1] as string);
 }
 
+// Alle hintCodes aus `hintCode: "<code>"` (Hinweise der Host-Prüfung).
+export function extractHintCodes(source: string): string[] {
+  return [...source.matchAll(/\bhintCode:\s*"([^"]+)"/g)].map((m) => m[1] as string);
+}
+
+export function missingHintCodes(codes: string[]): string[] {
+  return codes.filter((c) => !(`host.hint.${c}` in en) || !(`host.hint.${c}` in de));
+}
+
 export function missingCodes(codes: string[]): string[] {
   return codes.filter((c) => !(`err.${c}` in en) || !(`err.${c}` in de));
 }
@@ -65,5 +74,24 @@ describe("Fehlercodes des Servers", () => {
       return [...extractCodes(source), ...extractProblemCodes(source)];
     });
     expect(missingCodes(codes)).toEqual([]);
+  });
+});
+
+describe("hintCodes der Host-Prüfung", () => {
+  it("die Prüfung erkennt vorhandene und fehlende hintCodes", () => {
+    const probe = `
+      return { state: "x", hintCode: "hostkey", hint: "a" };
+      return { hintCode:   "demoMissing" };
+      const hintCodeX = "nein";
+    `;
+    expect(extractHintCodes(probe)).toEqual(["hostkey", "demoMissing"]);
+    expect(missingHintCodes(extractHintCodes(probe))).toEqual(["demoMissing"]);
+  });
+
+  it("jeder hintCode in host.ts und hosts.ts hat host.hint.<code> in en und de", () => {
+    const dir = fileURLToPath(new URL("../../server/src/", import.meta.url));
+    const codes = ["host.ts", "hosts.ts"].flatMap((f) => extractHintCodes(readFileSync(dir + f, "utf8")));
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    expect(missingHintCodes(codes)).toEqual([]);
   });
 });

@@ -40,7 +40,7 @@ interface HostRow extends SshTarget {
 }
 
 export type Connection = "ok" | "unreachable" | "hostkey" | "auth";
-export type HostCheck = ({ connection: "ok" } & HostInfo) | { connection: Exclude<Connection, "ok">; hint: string };
+export type HostCheck = ({ connection: "ok" } & HostInfo) | { connection: Exclude<Connection, "ok">; hint: string; hintCode: string };
 
 // Läuft auf dem Fremdhost (per `sh -s` über stdin). Jeder Befehl liest von /dev/null, damit er dem Skript auf
 // stdin nichts wegliest. Ausgegeben werden nur Markierungszeilen. Die zwei Pfade des Hosts werden vorn als
@@ -82,18 +82,21 @@ exit 0
 export const REMOTE_SCRIPT = remoteScript();
 
 // Ordnet einen fehlgeschlagenen ssh-Aufruf ein (LC_ALL=C, daher englische Meldungen).
-export function classifyFailure(r: RunResult): { connection: Exclude<Connection, "ok">; hint: string } {
+export function classifyFailure(r: RunResult): { connection: Exclude<Connection, "ok">; hint: string; hintCode: string } {
   const err = r.stderr;
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No (?:\w+ )?host key is known/i.test(err)) {
-    return { connection: "hostkey", hint: "Der Host-Schlüssel stimmt nicht mit dem bestätigten Fingerabdruck überein. Host entfernen und neu anlegen, wenn die Änderung beabsichtigt ist." };
+    return {
+      connection: "hostkey",
+      hintCode: "hostkey",
+      hint: "The host key does not match the confirmed fingerprint. Remove the host and add it again if the change is intended.",
+    };
   }
   if (/Permission denied/i.test(err)) {
-    return { connection: "auth", hint: "Der SSH-Schlüssel der App ist auf dem Host noch nicht eingetragen (authorized_keys)." };
+    return { connection: "auth", hintCode: "authMissing", hint: "The app's SSH key is not yet entered on the host (authorized_keys)." };
   }
-  return {
-    connection: "unreachable",
-    hint: r.code === null ? "Zeitüberschreitung beim Verbinden." : "Der Host ist nicht erreichbar (SSH-Dienst, Adresse, Netzwerk?).",
-  };
+  return r.code === null
+    ? { connection: "unreachable", hintCode: "connectTimeout", hint: "Timeout while connecting." }
+    : { connection: "unreachable", hintCode: "unreachable", hint: "The host is not reachable (SSH service, address, network?)." };
 }
 
 // Wertet die Markierungszeilen des Prüfskripts aus.
@@ -169,7 +172,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
       r = await ssh.run(await connectArgs(row, { command: ["sh", "-s"] }), { input: script, timeout: CHECK_TIMEOUT_MS });
     } catch (err) {
       app.log.error({ err, host: row.id }, "Host-Prüfung konnte nicht gestartet werden");
-      return { connection: "unreachable", hint: "Die Prüfung konnte nicht gestartet werden (siehe Log)." };
+      return { connection: "unreachable", hintCode: "checkNotStarted", hint: "The check could not be started (see log)." };
     }
     if (r.code !== 0) return classifyFailure(r);
     return { connection: "ok", ...parseRemoteOutput(r.stdout) };
@@ -206,12 +209,28 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     return target;
   }
 
+  // Ein fester Code je Grund (statt den Hinweis in einen Satz einzubetten, der dann Sprachen mischen würde).
+  function unavailable(hintCode: string): RequirementProblem {
+    switch (hintCode) {
+      case "hostkey":
+        return problem("hosts.unavailableHostkey", "The host is not available: the host key does not match the confirmed fingerprint. Remove the host and add it again if the change is intended.");
+      case "authMissing":
+        return problem("hosts.unavailableAuth", "The host is not available: the app's SSH key is not yet entered on the host (authorized_keys).");
+      case "connectTimeout":
+        return problem("hosts.unavailableTimeout", "The host is not available: timeout while connecting.");
+      case "checkNotStarted":
+        return problem("hosts.unavailableCheckNotStarted", "The host is not available: the check could not be started (see log).");
+      default:
+        return problem("hosts.unavailableUnreachable", "The host is not available: the host is not reachable (SSH service, address, network?).");
+    }
+  }
+
   // Was fehlt, bevor auf dem Host eine Session angelegt werden kann? (Anlegen verlangt tmux und Claude Code.)
   async function requirements(hostNum: number): Promise<RequirementProblem | undefined> {
     const row = getRow(String(hostNum));
     if (!row) return problem("hosts.notFound", "Host not found.");
     const c = await cached(String(row.id), () => check(row));
-    if (c.connection !== "ok") return problem("hosts.unavailable", `The host is not available: ${c.hint}`, { hint: c.hint });
+    if (c.connection !== "ok") return unavailable(c.hintCode);
     if (!c.tmux.installed) return problem("hosts.needTmux", "tmux is missing on the host. Install it in the Shell tab (e.g. sudo apt install tmux).");
     if (!c.claude.installed) return problem("hosts.needClaude", `Claude Code is missing on the host (expected at ${c.claude.path}). Install it in the Shell tab.`, { path: c.claude.path });
     return undefined;

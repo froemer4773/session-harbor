@@ -104,7 +104,10 @@ test("Fehlerarten von ssh werden unterschieden", () => {
   expect(r("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@").connection).toBe("hostkey");
   expect(r("pi@192.0.2.9: Permission denied (publickey).").connection).toBe("auth");
   expect(r("ssh: connect to host 192.0.2.9 port 22: Connection refused").connection).toBe("unreachable");
-  expect(r("", null)).toMatchObject({ connection: "unreachable", hint: "Zeitüberschreitung beim Verbinden." });
+  expect(r("", null)).toMatchObject({ connection: "unreachable", hintCode: "connectTimeout", hint: "Timeout while connecting." });
+  expect(r("ssh: connect to host 192.0.2.9 port 22: Connection refused")).toMatchObject({ hintCode: "unreachable" });
+  expect(r("Host key verification failed.")).toMatchObject({ hintCode: "hostkey" });
+  expect(r("pi@192.0.2.9: Permission denied (publickey).")).toMatchObject({ hintCode: "authMissing" });
 });
 
 test("Prüfskript-Ausgabe: nur loggedIn und Ablauf werden übernommen, E-Mail wird verworfen", () => {
@@ -279,11 +282,19 @@ const OK_OUT = "USER=pi\nHOME=/home/pi\nTMUX_PATH=/usr/bin/tmux\nTMUX_V=tmux 3.8
 
 // Bildet tmux auf dem Fremdhost nach: merkt sich Sessions und antwortet auf die Befehle der App.
 function remoteHost(checkOut = OK_OUT) {
-  const state = { names: new Set<string>(), commands: [] as string[], down: false, checkOut, dirs: new Set<string>() };
+  const state = {
+    names: new Set<string>(),
+    commands: [] as string[],
+    down: false,
+    // Antwort bei down = true (Standard: Verbindung abgelehnt).
+    downResult: { stdout: "", stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused", code: 255 as number | null },
+    checkOut,
+    dirs: new Set<string>(),
+  };
   ssh.handler = (command) => {
     state.commands.push(command);
     const ok = (stdout = ""): { stdout: string; stderr: string; code: number } => ({ stdout, stderr: "", code: 0 });
-    if (state.down) return { stdout: "", stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused", code: 255 };
+    if (state.down) return state.downResult;
     if (command === "sh -s") return ok(state.checkOut);
     if (command.startsWith("printf")) return ok("/home/pi");
     if (command.startsWith("mkdir")) return ok();
@@ -861,11 +872,35 @@ test("Fehlercodes beim lokalen Host: keine Verbindungsdaten, Name, Pfade", async
   expect(await patch({ name: "pi" })).toBe("hosts.nameTaken");
 });
 
-test("Fehlercode: Host nicht erreichbar sperrt das Anlegen einer Session (hosts.unavailable)", async () => {
+const UNAVAILABLE: [string, string, number | null, string][] = [
+  ["unreachable", "ssh: connect to host 192.0.2.9 port 22: Connection refused", 255, "hosts.unavailableUnreachable"],
+  ["Zeitüberschreitung", "", null, "hosts.unavailableTimeout"],
+  ["Host-Schlüssel", "Host key verification failed.", 255, "hosts.unavailableHostkey"],
+  ["fehlender Schlüssel", "pi@192.0.2.9: Permission denied (publickey).", 255, "hosts.unavailableAuth"],
+];
+for (const [label, stderr, code, expected] of UNAVAILABLE) {
+  test(`Fehlercode: nicht verfügbarer Host (${label}) sperrt das Anlegen einer Session (${expected})`, async () => {
+    const c = await cookie();
+    const id = await addHost(c);
+    const r = remoteHost();
+    r.down = true;
+    r.downResult = { stdout: "", stderr, code };
+    const res = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe(expected);
+    expect(res.json().params).toBeUndefined();
+  });
+}
+
+test("Fehlercode: Prüfung, die nicht starten kann, meldet hosts.unavailableCheckNotStarted", async () => {
   const c = await cookie();
   const id = await addHost(c);
-  remoteHost().down = true;
+  ssh.handler = () => {
+    throw new Error("boom");
+  };
+  const info = await api("GET", `/api/hosts/${id}/info`, c);
+  expect(info.json()).toMatchObject({ connection: "unreachable", hintCode: "checkNotStarted", hint: "The check could not be started (see log)." });
   const res = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
   expect(res.statusCode).toBe(409);
-  expect(res.json()).toMatchObject({ code: "hosts.unavailable", params: { hint: expect.any(String) } });
+  expect(res.json().code).toBe("hosts.unavailableCheckNotStarted");
 });

@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "./app.js";
 import { openDb } from "./db.js";
-import { findInPath, type HostDeps, type Run } from "./host.js";
+import { findInPath, parseLogin, type HostDeps, type Run } from "./host.js";
 import { upsertUser } from "./users.js";
 import { FakeTmux, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
 
@@ -194,7 +194,14 @@ test("unbrauchbare Antworten ergeben nicht prüfbar", async () => {
 test("Zeitüberschreitung wird als Hinweis benannt", async () => {
   behaviour.claudeAuth = fail({ killed: true, signal: "SIGTERM" });
   const login = (await host()).login;
-  expect(login).toEqual({ state: "nicht prüfbar", hint: "Zeitüberschreitung bei der Abfrage." });
+  expect(login).toEqual({ state: "nicht prüfbar", hintCode: "queryTimeout", hint: "Timeout while querying." });
+});
+
+test("fehlgeschlagene Abfrage und unerwartete Antwort haben je einen hintCode", async () => {
+  behaviour.claudeAuth = fail({ code: 1 });
+  expect((await host()).login).toEqual({ state: "nicht prüfbar", hintCode: "queryFailed", hint: "The query failed." });
+  expect(parseLogin("kein json")).toEqual({ state: "nicht prüfbar", hintCode: "claudeUnexpected", hint: "Unexpected response from Claude." });
+  expect(parseLogin(JSON.stringify({ loggedIn: "ja" }))).toEqual({ state: "nicht prüfbar", hintCode: "claudeUnexpected", hint: "Unexpected response from Claude." });
 });
 
 test("fehlschlagende Versionsabfrage macht die Installation nicht ungültig", async () => {

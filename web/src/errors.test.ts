@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { describeError, readError } from "./errors";
+import { describeError, hintText, readError } from "./errors";
 import { errorText } from "./api";
 import { setChoice } from "./i18n";
 
@@ -86,5 +86,24 @@ describe("readError", () => {
 
   it("errorText ist die Kurzform", async () => {
     expect(await errorText(new Response(JSON.stringify({ error: "Kurz" }), { status: 400 }))).toBe("Kurz");
+  });
+});
+
+describe("hintText", () => {
+  it("übersetzt einen bekannten hintCode in beiden Sprachen", () => {
+    setChoice("en");
+    expect(hintText("hostkey", "Alt")).toMatch(/^The host key does not match/);
+    setChoice("de");
+    expect(hintText("hostkey", "Alt")).toMatch(/^Der Host-Schlüssel stimmt nicht/);
+  });
+
+  it("fällt bei unbekanntem oder fehlendem Code auf hint zurück", () => {
+    expect(hintText("gibt.es.nicht", "Fallback")).toBe("Fallback");
+    expect(hintText(undefined, "Nur Hinweis")).toBe("Nur Hinweis");
+  });
+
+  it("liefert ohne Code und Hinweis undefined", () => {
+    expect(hintText(undefined, undefined)).toBeUndefined();
+    expect(hintText("gibt.es.nicht", undefined)).toBeUndefined();
   });
 });

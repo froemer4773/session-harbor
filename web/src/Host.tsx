@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { hintText } from "./errors";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry } from "./useHosts";
 
@@ -7,6 +8,7 @@ export type Login = {
   expiresAt?: string;
   expired?: boolean;
   hint?: string;
+  hintCode?: string;
 };
 
 export type HostInfo = {
@@ -19,7 +21,7 @@ export type HostInfo = {
 // Ergebnis der Host-Prüfung: erreichbar (mit Angaben) oder der Grund, warum nicht.
 export type HostCheck =
   | ({ connection: "ok" } & HostInfo)
-  | { connection: "unreachable" | "hostkey" | "auth"; hint: string };
+  | { connection: "unreachable" | "hostkey" | "auth"; hint: string; hintCode?: string };
 
 export type HostResult = { kind: "ok"; check: HostCheck } | { kind: "unauthorized" } | { kind: "error" };
 
@@ -44,8 +46,10 @@ function loginText(login: Login): string {
     }
     case "nicht angemeldet":
       return "✗ nicht angemeldet (auf dem Host mit „claude auth login“ anmelden)";
-    case "nicht prüfbar":
-      return `? nicht prüfbar${login.hint ? ` (${login.hint})` : ""}`;
+    case "nicht prüfbar": {
+      const hint = hintText(login.hintCode, login.hint);
+      return `? nicht prüfbar${hint ? ` (${hint})` : ""}`;
+    }
     case "nicht installiert":
       return "– nicht prüfbar, Claude ist nicht installiert";
   }
@@ -79,7 +83,7 @@ export function Host({ host, onUnauthorized }: { host: HostEntry; onUnauthorized
       {!check && !error && <p className="muted">{host.kind === "ssh" ? "prüfe per SSH …" : "lade …"}</p>}
       {check && check.connection !== "ok" && (
         <>
-          <p role="alert">{check.hint}</p>
+          <p role="alert">{hintText(check.hintCode, check.hint)}</p>
           {check.connection === "auth" && <SshKeyHint username={host.username} />}
         </>
       )}

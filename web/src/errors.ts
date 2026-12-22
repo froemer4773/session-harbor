@@ -30,3 +30,10 @@ export async function readError(res: Response): Promise<ErrorInfo> {
   }
   return describeError(res.status, body);
 }
+
+/** Hinweis der Host-Prüfung: bekannter hintCode → übersetzter Text, sonst der englische hint, sonst nichts. */
+export function hintText(hintCode: string | undefined, hint: string | undefined): string | undefined {
+  const key = "host.hint." + hintCode;
+  if (hintCode !== undefined && isKnown(key)) return t(key);
+  return hint;
+}
