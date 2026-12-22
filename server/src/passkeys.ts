@@ -9,6 +9,7 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { sendError } from "./errors.js";
 
 const RP_NAME = "SessionHarbor";
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -105,7 +106,7 @@ export async function registerPasskeys(
       timeout: 60_000,
     });
     const challengeId = put({ challenge: options.challenge, kind: "login" });
-    if (!challengeId) return reply.code(429).send({ error: "zu viele Anfragen" });
+    if (!challengeId) return sendError(reply, 429, "passkeys.tooManyRequests", "Too many requests.");
     return { challengeId, options };
   });
 
@@ -130,11 +131,11 @@ export async function registerPasskeys(
         response: AuthenticationResponseJSON;
       };
       const key = `${req.ip}|passkey`;
-      if (deps.lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+      if (deps.lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
 
       const fail = () => {
         deps.lockout.recordFailure(key);
-        return reply.code(401).send({ error: "Passkey nicht akzeptiert" });
+        return sendError(reply, 401, "passkeys.rejected", "Passkey not accepted.");
       };
 
       const ch = take(challengeId, "login");
@@ -204,7 +205,7 @@ export async function registerPasskeys(
   // Im Modus „passkey“ verlangt das Verwalten eine Passkey-Bestätigung in den letzten 5 Minuten.
   const needReauth = (req: FastifyRequest, reply: FastifyReply): boolean => {
     if (deps.passkeyOnly() && !req.reauthed) {
-      void reply.code(403).send({ error: "reauth" });
+      void sendError(reply, 403, "common.reauth", "Please confirm again.");
       return true;
     }
     return false;
@@ -218,7 +219,7 @@ export async function registerPasskeys(
       id: string;
       transports: string | null;
     }[];
-    if (own.length === 0) return reply.code(409).send({ error: "Kein Passkey registriert." });
+    if (own.length === 0) return sendError(reply, 409, "passkeys.none", "No passkey registered.");
     const { rpID } = originInfo(req);
     const options = await generateAuthenticationOptions({
       rpID,
@@ -227,7 +228,7 @@ export async function registerPasskeys(
       timeout: 60_000,
     });
     const challengeId = put({ challenge: options.challenge, kind: "reauth", userId: user.id });
-    if (!challengeId) return reply.code(429).send({ error: "zu viele Anfragen" });
+    if (!challengeId) return sendError(reply, 429, "passkeys.tooManyRequests", "Too many requests.");
     return { challengeId, options };
   });
 
@@ -253,10 +254,10 @@ export async function registerPasskeys(
         response: AuthenticationResponseJSON;
       };
       const key = `${req.ip}|reauth|${user.id}`;
-      if (deps.lockout.isLocked(key)) return reply.code(429).send({ error: "zu viele Versuche" });
+      if (deps.lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       const fail = () => {
         deps.lockout.recordFailure(key);
-        return reply.code(401).send({ error: "Passkey nicht akzeptiert" });
+        return sendError(reply, 401, "passkeys.rejected", "Passkey not accepted.");
       };
 
       const ch = take(challengeId, "reauth", user.id);
@@ -302,7 +303,7 @@ export async function registerPasskeys(
       .prepare("SELECT id, transports FROM passkeys WHERE user_id = ?")
       .all(user.id) as { id: string; transports: string | null }[];
     if (existing.length >= MAX_PASSKEYS) {
-      return reply.code(409).send({ error: "zu viele Passkeys" });
+      return sendError(reply, 409, "passkeys.tooMany", "Too many passkeys.");
     }
     const { rpID } = originInfo(req);
     const options = await generateRegistrationOptions({
@@ -316,7 +317,7 @@ export async function registerPasskeys(
       timeout: 60_000,
     });
     const challengeId = put({ challenge: options.challenge, kind: "register", userId: user.id });
-    if (!challengeId) return reply.code(429).send({ error: "zu viele Anfragen" });
+    if (!challengeId) return sendError(reply, 429, "passkeys.tooManyRequests", "Too many requests.");
     return { challengeId, options };
   });
 
@@ -345,7 +346,7 @@ export async function registerPasskeys(
         name?: string;
       };
       const ch = take(challengeId, "register", user.id);
-      if (!ch) return reply.code(400).send({ error: "Herausforderung abgelaufen" });
+      if (!ch) return sendError(reply, 400, "passkeys.challengeExpired", "Challenge expired.");
 
       const { origin, rpID } = originInfo(req);
       let info;
@@ -357,10 +358,10 @@ export async function registerPasskeys(
           expectedRPID: rpID,
           requireUserVerification: true,
         });
-        if (!v.verified) return reply.code(400).send({ error: "Passkey nicht akzeptiert" });
+        if (!v.verified) return sendError(reply, 400, "passkeys.rejected", "Passkey not accepted.");
         info = v.registrationInfo;
       } catch {
-        return reply.code(400).send({ error: "Passkey nicht akzeptiert" });
+        return sendError(reply, 400, "passkeys.rejected", "Passkey not accepted.");
       }
 
       const { credential } = info;
@@ -379,7 +380,7 @@ export async function registerPasskeys(
           Date.now(),
         );
       } catch {
-        return reply.code(409).send({ error: "Passkey ist schon registriert" });
+        return sendError(reply, 409, "passkeys.alreadyRegistered", "This passkey is already registered.");
       }
       return reply.code(201).send({ id: credential.id, name: label });
     },
@@ -403,11 +404,11 @@ export async function registerPasskeys(
       if (deps.passkeyOnly()) {
         const n = (db.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?").get(req.user!.id) as { n: number }).n;
         if (n <= 1) {
-          return reply.code(409).send({ error: "Der letzte Passkey kann nicht entfernt werden, solange die Passwort-Anmeldung aus ist." });
+          return sendError(reply, 409, "passkeys.lastPasskey", "The last passkey cannot be removed while password sign-in is off.");
         }
       }
       const res = db.prepare("DELETE FROM passkeys WHERE id = ? AND user_id = ?").run(id, req.user!.id);
-      if (res.changes === 0) return reply.code(404).send({ error: "unbekannt" });
+      if (res.changes === 0) return sendError(reply, 404, "common.notFound", "Not found.");
       return { ok: true };
     },
   );

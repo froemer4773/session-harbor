@@ -227,6 +227,7 @@ test("Derselbe Passkey lässt sich nicht doppelt registrieren", async () => {
     cookie,
   );
   expect(res.statusCode).toBe(409);
+  expect(res.json().code).toBe("passkeys.alreadyRegistered");
 });
 
 test("Eine Herausforderung gilt nur einmal", async () => {
@@ -237,6 +238,7 @@ test("Eine Herausforderung gilt nur einmal", async () => {
   expect((await post("/api/auth/passkey/login/verify", { challengeId, response })).statusCode).toBe(200);
   const again = await post("/api/auth/passkey/login/verify", { challengeId, response: auth.get(options.challenge) });
   expect(again.statusCode).toBe(401);
+  expect(again.json().code).toBe("passkeys.rejected");
 });
 
 test("Anmeldung scheitert bei fremder Herausforderung, falschem Origin und unbekanntem Passkey", async () => {
@@ -250,6 +252,7 @@ test("Anmeldung scheitert bei fremder Herausforderung, falschem Origin und unbek
     response: auth.get(b64(randomBytes(32))),
   });
   expect(wrongChallenge.statusCode).toBe(401);
+  expect(wrongChallenge.json().code).toBe("passkeys.rejected");
 
   // Antwort, die für eine andere Domain erzeugt wurde.
   const b = await loginOptions();
@@ -322,6 +325,7 @@ test("Gelöschter Passkey meldet nicht mehr an, unbekannte ID gibt 404", async (
     headers: { ...HEADERS, cookie },
   });
   expect(again.statusCode).toBe(404);
+  expect(again.json().code).toBe("common.notFound");
 });
 
 test("Passkey-Endpunkte prüfen den Origin", async () => {
@@ -339,6 +343,7 @@ test("Nach 5 Fehlversuchen sperrt die Passkey-Anmeldung", async () => {
   }
   const blocked = await post("/api/auth/passkey/login/verify", { challengeId: "x", response: { id: "y" } });
   expect(blocked.statusCode).toBe(429);
+  expect(blocked.json().code).toBe("common.tooManyAttempts");
 });
 
 // --- Anmeldung nur per Passkey ---
@@ -406,7 +411,9 @@ test("Modus passkey: Passkeys verwalten verlangt eine Passkey-Bestätigung, der 
 
   // Ohne Bestätigung: gesperrt.
   expect((await post("/api/auth/passkey/register/options", {}, cookie)).statusCode).toBe(403);
-  expect((await app.inject({ method: "DELETE", url: `/api/auth/passkeys/${first.id}`, headers: { ...HEADERS, cookie } })).statusCode).toBe(403);
+  const delNoReauth = await app.inject({ method: "DELETE", url: `/api/auth/passkeys/${first.id}`, headers: { ...HEADERS, cookie } });
+  expect(delNoReauth.statusCode).toBe(403);
+  expect(delNoReauth.json().code).toBe("common.reauth");
 
   // Mit Bestätigung: ein zweiter Passkey lässt sich anlegen.
   expect((await reauthPasskey(cookie, first)).statusCode).toBe(200);
@@ -417,7 +424,7 @@ test("Modus passkey: Passkeys verwalten verlangt eine Passkey-Bestätigung, der 
   expect((await del(first.id)).statusCode).toBe(200);
   const last = await del(second.id);
   expect(last.statusCode).toBe(409);
-  expect(last.json().error).toContain("letzte Passkey");
+  expect(last.json().code).toBe("passkeys.lastPasskey");
 });
 
 test("Passkey-Bestätigung: falscher oder fremder Passkey, Herausforderung nur einmal, Sperre", async () => {
@@ -429,6 +436,7 @@ test("Passkey-Bestätigung: falscher oder fremder Passkey, Herausforderung nur e
   const { challengeId, options } = o.json();
   const bad = await post("/api/auth/reauth/passkey/verify", { challengeId, response: stranger.get(options.challenge) }, cookie);
   expect(bad.statusCode).toBe(401);
+  expect(bad.json().code).toBe("passkeys.rejected");
   // Dieselbe Herausforderung ist verbraucht.
   const again = await post("/api/auth/reauth/passkey/verify", { challengeId, response: stranger.get(options.challenge) }, cookie);
   expect(again.statusCode).toBe(401);
@@ -444,6 +452,37 @@ test("Passkey-Bestätigung: falscher oder fremder Passkey, Herausforderung nur e
   const oo = (await post("/api/auth/reauth/passkey/options", {}, cookie)).json();
   const locked = await post("/api/auth/reauth/passkey/verify", { challengeId: oo.challengeId, response: stranger.get(oo.options.challenge) }, cookie);
   expect(locked.statusCode).toBe(429);
+  expect(locked.json().code).toBe("common.tooManyAttempts");
+});
+
+test("Passkey-Bestätigung ohne registrierten Passkey: 409 passkeys.none", async () => {
+  const cookie = await passwordCookie();
+  const res = await post("/api/auth/reauth/passkey/options", {}, cookie);
+  expect(res.statusCode).toBe(409);
+  expect(res.json().code).toBe("passkeys.none");
+});
+
+test("Höchstens 20 Passkeys je Person: 409 passkeys.tooMany", async () => {
+  const cookie = await passwordCookie();
+  for (let i = 0; i < 20; i++) await registerPasskey(cookie, `Gerät ${i}`);
+  const res = await post("/api/auth/passkey/register/options", {}, cookie);
+  expect(res.statusCode).toBe(409);
+  expect(res.json().code).toBe("passkeys.tooMany");
+});
+
+test("Unbekannte Herausforderung beim Registrieren: 400 passkeys.challengeExpired", async () => {
+  const cookie = await passwordCookie();
+  const res = await post("/api/auth/passkey/register/verify", { challengeId: "x", response: {} }, cookie);
+  expect(res.statusCode).toBe(400);
+  expect(res.json().code).toBe("passkeys.challengeExpired");
+});
+
+test("Zu viele offene Herausforderungen angemeldeter Personen: 429 passkeys.tooManyRequests", async () => {
+  const cookie = await passwordCookie();
+  for (let i = 0; i < 200; i++) expect((await post("/api/auth/passkey/register/options", {}, cookie)).statusCode).toBe(200);
+  const res = await post("/api/auth/passkey/register/options", {}, cookie);
+  expect(res.statusCode).toBe(429);
+  expect(res.json().code).toBe("passkeys.tooManyRequests");
 });
 
 test("Passkey-Bestätigung öffnet die Host-Shell (Modus passkey)", async () => {
