@@ -14,6 +14,7 @@ REPO_URL="${SESSION_HARBOR_REPO:-https://github.com/froemer4773/session-harbor.g
 TARGET="${SESSION_HARBOR_DIR:-$HOME/session-harbor}"
 NVM_VERSION="v0.40.1"
 
+ARGS=("$@")   # die Schleife unten verbraucht $@, der Neustart aus dem Klon braucht die Optionen noch
 YES=0; LAN=""; HTTP_ONLY=0; PORT_ARG=""; DRY=0; INSTALL_CLAUDE=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,7 +79,7 @@ else
     run git clone --depth 1 "$REPO_URL" "$TARGET"
   fi
   [ "$DRY" = 1 ] && { note "Probelauf endet hier (das Repository wäre jetzt in $TARGET)."; exit 0; }
-  exec bash "$TARGET/scripts/setup.sh" "$@"
+  exec bash "$TARGET/scripts/setup.sh" ${ARGS[@]+"${ARGS[@]}"}
 fi
 cd "$APPDIR"
 
