@@ -7,25 +7,28 @@ import { HostSessions } from "./HostSessions";
 import { HostShell } from "./HostShell";
 import { HostStatus } from "./HostStatus";
 import { NewSessionForm } from "./NewSessionForm";
+import type { Key } from "./i18n";
+import { useT } from "./LanguageContext";
 import { goto, HostTab, hostHref, useIsDesktop } from "./router";
 import { HostEntry, useHosts } from "./useHosts";
 
 // Reiter eines Hosts. Shell, Details und Sicherung gibt es immer. „Claude Code Sessions“ steht vorn und nur da,
 // wo es nutzbar ist: auf dem Pi immer, auf Fremdhosts erst, wenn der Host erreichbar ist und tmux und Claude Code
 // dort installiert sind. Sonst ist Shell der erste Reiter (dort lässt sich nachinstallieren).
-const SESSIONS_TAB = { tab: "sessions" as HostTab, label: "Claude Code Sessions" };
-const BASE_TABS: { tab: HostTab; label: string }[] = [
-  { tab: "shell", label: "Shell" },
-  { tab: "details", label: "Details" },
-  { tab: "sicherung", label: "Sicherung" },
+const SESSIONS_TAB = { tab: "sessions" as HostTab, label: "hostScreen.tabSessions" as Key };
+const BASE_TABS: { tab: HostTab; label: Key }[] = [
+  { tab: "shell", label: "hostScreen.tabShell" },
+  { tab: "details", label: "hostScreen.tabDetails" },
+  { tab: "sicherung", label: "hostScreen.tabBackup" },
 ];
 
 function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized: () => void }) {
+  const t = useT();
   const { reload } = useHosts();
   const [msg, setMsg] = useState("");
 
   async function remove() {
-    if (!confirm(`Host „${host.name}“ aus der App entfernen? Seine Session-Einträge in der App werden gelöscht. Auf dem Host selbst wird nichts verändert, laufende tmux-Sessions dort laufen weiter.`)) return;
+    if (!confirm(t("hostScreen.confirmRemove", { name: host.name }))) return;
     const res = await call("DELETE", `/api/hosts/${host.id}`);
     if (res.status === 401) return onUnauthorized();
     if (!res.ok) return setMsg(await errorText(res));
@@ -34,15 +37,14 @@ function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized:
   }
 
   return (
-    <section className="card glass" aria-label="Host entfernen">
-      <h2>Host entfernen</h2>
+    <section className="card glass" aria-label={t("hostScreen.remove")}>
+      <h2>{t("hostScreen.remove")}</h2>
       <p className="muted small">
-        Entfernt nur den Eintrag in der App und den gemerkten Host-Schlüssel. Den App-Schlüssel in{" "}
-        <code>~/.ssh/authorized_keys</code> auf dem Host solltest du dort selbst löschen.
+        {t("hostScreen.removeHint")} <code>~/.ssh/authorized_keys</code> {t("hostScreen.removeHintEnd")}
       </p>
       <div>
         <button className="btn btn-danger" onClick={() => void remove()}>
-          Host entfernen
+          {t("hostScreen.remove")}
         </button>
       </div>
       {msg && <p role="alert">{msg}</p>}
@@ -77,6 +79,7 @@ function useSessionsReady(host: HostEntry | undefined, tab: HostTab, onUnauthori
 }
 
 export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostTab; onUnauthorized: () => void }) {
+  const t = useT();
   const isDesktop = useIsDesktop();
   const { hosts, loaded } = useHosts();
   const host = hosts.find((h) => h.id === id);
@@ -84,16 +87,16 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
 
   if (!host) {
     return (
-      <section className="card glass" aria-label="Host nicht gefunden">
+      <section className="card glass" aria-label={t("hostScreen.notFound")}>
         {loaded ? (
           <>
-            <h1>Host nicht gefunden</h1>
+            <h1>{t("hostScreen.notFound")}</h1>
             <p className="muted">
-              Diesen Host gibt es nicht. <a href="#/hosts">Zur Hostliste</a>
+              {t("hostScreen.notFoundHint")} <a href="#/hosts">{t("hostScreen.toList")}</a>
             </p>
           </>
         ) : (
-          <p className="muted">lade …</p>
+          <p className="muted">{t("boot.loading")}</p>
         )}
       </section>
     );
@@ -107,20 +110,20 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
   // Am Desktop steht das Formular neben der Liste, am Handy ist „neu“ ein eigener Bildschirm.
   const mobileNew = tab === "neu" && !isDesktop;
   const wanted: HostTab = tab === "neu" ? "sessions" : tab;
-  const activeTab: HostTab = tabs.some((t) => t.tab === wanted) ? wanted : tabs[0]!.tab;
+  const activeTab: HostTab = tabs.some((x) => x.tab === wanted) ? wanted : tabs[0]!.tab;
 
   let content;
   if (sessionsReady === null && wanted === "sessions") {
     // Startseite eines Fremdhosts: erst wissen, ob es Sessions gibt, sonst würde kurz die Shell geöffnet.
     content = (
-      <section className="card glass" aria-label="Host wird geprüft">
-        <p className="muted">prüfe per SSH …</p>
+      <section className="card glass" aria-label={t("hostScreen.checkingLabel")}>
+        <p className="muted">{t("hostScreen.checking")}</p>
       </section>
     );
   } else if (mobileNew && sessionsReady) {
     content = (
-      <section className="card glass form-card" aria-label="Neue Claude Code Session">
-        <h2>Neue Claude Code Session</h2>
+      <section className="card glass form-card" aria-label={t("hostScreen.newSession")}>
+        <h2>{t("hostScreen.newSession")}</h2>
         <NewSessionForm hostId={host.id} autoFocus />
       </section>
     );
@@ -146,15 +149,15 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
         <h1 className="page-title">{host.name}</h1>
         <HostStatus key={hostKey} hostId={host.id} onUnauthorized={onUnauthorized} />
       </header>
-      <nav className="subtabs" aria-label="Bereiche des Hosts">
-        {tabs.map((t) => (
+      <nav className="subtabs" aria-label={t("hostScreen.areas")}>
+        {tabs.map((tab) => (
           <a
-            key={t.tab}
-            className={"subtab" + (t.tab === activeTab ? " active" : "")}
-            href={hostHref(host.id, t.tab)}
-            aria-current={t.tab === activeTab ? "page" : undefined}
+            key={tab.tab}
+            className={"subtab" + (tab.tab === activeTab ? " active" : "")}
+            href={hostHref(host.id, tab.tab)}
+            aria-current={tab.tab === activeTab ? "page" : undefined}
           >
-            {t.label}
+            {t(tab.label)}
           </a>
         ))}
       </nav>

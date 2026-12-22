@@ -1,11 +1,13 @@
 import { FormEvent, useState } from "react";
+import { useT } from "./LanguageContext";
 import { terminalHref, goto, LOCAL_HOST } from "./router";
 import { useSessions } from "./useSessions";
 
 const NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9_\\-]{0,39}";
-const NAME_HINT = "Buchstaben, Ziffern, _ und -, bis 40 Zeichen, nicht mit - beginnen";
 
 export function NewSessionForm({ hostId = LOCAL_HOST.id, autoFocus = false }: { hostId?: string; autoFocus?: boolean }) {
+  const t = useT();
+  const nameHint = t("newSession.nameHint");
   const { create } = useSessions();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
@@ -38,13 +40,13 @@ export function NewSessionForm({ hostId = LOCAL_HOST.id, autoFocus = false }: { 
   return (
     <form className="new-form" onSubmit={submit}>
       <label className="field">
-        <span>Name</span>
+        <span>{t("newSession.name")}</span>
         <input
           className="input"
           value={name}
           onChange={(e) => setName(e.target.value)}
           pattern={NAME_PATTERN}
-          title={NAME_HINT}
+          title={nameHint}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -53,13 +55,13 @@ export function NewSessionForm({ hostId = LOCAL_HOST.id, autoFocus = false }: { 
         />
       </label>
       <label className="field">
-        <span>Ordner (leer = wie Name)</span>
+        <span>{t("newSession.folder")}</span>
         <input
           className="input"
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
           pattern={NAME_PATTERN}
-          title={NAME_HINT}
+          title={nameHint}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -67,24 +69,23 @@ export function NewSessionForm({ hostId = LOCAL_HOST.id, autoFocus = false }: { 
       </label>
       <label className="check">
         <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
-        <span>Autostart beim Start der App</span>
+        <span>{t("newSession.autostart")}</span>
       </label>
       <label className="check">
         <input type="checkbox" checked={resume} onChange={(e) => setResume(e.target.checked)} />
-        <span>Nach Reboot fortsetzen</span>
+        <span>{t("newSession.resume")}</span>
       </label>
       <label className="check">
         <input type="checkbox" checked={existing} onChange={(e) => setExisting(e.target.checked)} />
-        <span>Vorhandenes Projekt übernehmen</span>
+        <span>{t("newSession.existing")}</span>
       </label>
       {existing && (
         <p className="muted small">
-          Der Ordner muss schon existieren (es wird nichts angelegt, sein Inhalt bleibt unverändert). Claude setzt gleich
-          die letzte Unterhaltung in diesem Ordner fort.
+          {t("newSession.existingHint")}
         </p>
       )}
       <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-        {busy ? "Lege an …" : "Anlegen und starten"}
+        {busy ? t("newSession.busy") : t("newSession.submit")}
       </button>
     </form>
   );

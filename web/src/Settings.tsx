@@ -1,15 +1,17 @@
+import { useT } from "./LanguageContext";
+
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
 export function Settings() {
+  const t = useT();
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Einstellungen</h1>
+        <h1 className="page-title">{t("settings.title")}</h1>
       </header>
-      <section className="card glass" aria-label="App-Einstellungen">
-        <h2>App</h2>
+      <section className="card glass" aria-label={t("settings.aria")}>
+        <h2>{t("settings.app")}</h2>
         <p className="muted">
-          Hier liegen später Einstellungen für die ganze App. Host-Einstellungen stehen beim jeweiligen Host, Passkeys
-          und Abmelden im <a href="#/profil">Profil</a>.
+          {t("settings.intro")} <a href="#/profil">{t("settings.profileLink")}</a>.
         </p>
       </section>
     </>

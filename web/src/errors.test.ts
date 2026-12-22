@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { describeError, hintText, readError } from "./errors";
+import { codeText, describeError, hintText, readError } from "./errors";
 import { errorText } from "./api";
 import { setChoice } from "./i18n";
 
@@ -105,5 +105,21 @@ describe("hintText", () => {
   it("liefert ohne Code und Hinweis undefined", () => {
     expect(hintText(undefined, undefined)).toBeUndefined();
     expect(hintText("gibt.es.nicht", undefined)).toBeUndefined();
+  });
+});
+
+describe("codeText", () => {
+  it("übersetzt einen bekannten Code in beiden Sprachen", () => {
+    setChoice("en");
+    expect(codeText("backup.skipExists", "x")).toBe("A session with this name already exists.");
+    setChoice("de");
+    expect(codeText("backup.skipExists", "x")).not.toBe("x");
+    expect(codeText("backup.skipExists", "x")).toMatch(/Name/);
+  });
+
+  it("nimmt bei unbekanntem oder fehlendem Code den mitgelieferten Text", () => {
+    setChoice("en");
+    expect(codeText("gibt.es.nicht", "Fallback.")).toBe("Fallback.");
+    expect(codeText(undefined, "Fallback.")).toBe("Fallback.");
   });
 });

@@ -1,10 +1,13 @@
 import { ChangeEvent, useState } from "react";
+import { codeText } from "./errors";
+import { useT } from "./LanguageContext";
 
 const MAX_FILE_BYTES = 1024 * 1024;
 
-type ImportResult = { created: number; skipped: { name: string; reason: string }[] };
+type ImportResult = { created: number; skipped: { name: string; reason: string; code?: string }[] };
 
 export function Backup({ hostId, onUnauthorized }: { hostId: string; onUnauthorized: () => void }) {
+  const t = useT();
   const [msg, setMsg] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,14 +21,14 @@ export function Backup({ hostId, onUnauthorized }: { hostId: string; onUnauthori
     setResult(null);
 
     if (file.size > MAX_FILE_BYTES) {
-      setMsg("Die Datei ist zu groß für eine Sicherung.");
+      setMsg(t("backup.tooLarge"));
       return;
     }
     let data: unknown;
     try {
       data = JSON.parse(await file.text());
     } catch {
-      setMsg("Die Datei ist keine gültige JSON-Datei.");
+      setMsg(t("backup.notJson"));
       return;
     }
 
@@ -38,52 +41,51 @@ export function Backup({ hostId, onUnauthorized }: { hostId: string; onUnauthori
       });
       if (res.status === 401) return onUnauthorized();
       if (res.status === 400) {
-        setMsg("Das ist keine gültige SessionHarbor-Sicherung (Format, Namen oder Ordner stimmen nicht).");
+        setMsg(t("backup.invalid"));
         return;
       }
       if (!res.ok) {
-        setMsg("Import nicht möglich.");
+        setMsg(t("backup.failed"));
         return;
       }
       setResult((await res.json()) as ImportResult);
     } catch {
-      setMsg("Import nicht möglich (keine Verbindung).");
+      setMsg(t("backup.noConnection"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="card glass backup" aria-label="Sicherung">
-      <h2>Sicherung</h2>
+    <section className="card glass backup" aria-label={t("backup.title")}>
+      <h2>{t("backup.title")}</h2>
       <p className="muted">
-        Die Sicherung enthält nur die Claude Code Sessions mit ihren Einstellungen (Name, Ordner, Autostart, Fortsetzen). Passwort,
-        Passkeys und die Projektordner sind nicht enthalten.
+        {t("backup.intro")}
       </p>
       <p>
         <a className="btn" href={`/api/config/export?host=${encodeURIComponent(hostId)}`} download>
-          Sicherung herunterladen
+          {t("backup.download")}
         </a>
       </p>
       <p>
         <label className="field">
-          <span>Sicherung einspielen</span>
+          <span>{t("backup.import")}</span>
           <input className="input" type="file" accept="application/json,.json" onChange={(e) => void importFile(e)} disabled={busy} />
         </label>
       </p>
-      <p className="muted small">Vorhandene Claude Code Sessions werden nicht überschrieben. Eingespielte Sessions werden angelegt, aber nicht gestartet.</p>
+      <p className="muted small">{t("backup.note")}</p>
       {msg && <p role="alert">{msg}</p>}
       {result && (
         <div role="status">
           <p>
-            {result.created} {result.created === 1 ? "Claude Code Session angelegt" : "Claude Code Sessions angelegt"}
-            {result.skipped.length > 0 ? `, ${result.skipped.length} übersprungen` : ""}.
+            {t(result.created === 1 ? "backup.created.one" : "backup.created.other", { count: result.created })}
+            {result.skipped.length > 0 ? t("backup.skippedSuffix", { count: result.skipped.length }) : ""}.
           </p>
           {result.skipped.length > 0 && (
             <ul className="plain-list">
               {result.skipped.map((s, i) => (
                 <li key={i}>
-                  <strong>{s.name}</strong>: {s.reason}
+                  <strong>{s.name}</strong>: {codeText(s.code, s.reason)}
                 </li>
               ))}
             </ul>

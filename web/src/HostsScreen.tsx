@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { AddHost } from "./AddHost";
 import { goto, hostHome } from "./router";
+import { useT } from "./LanguageContext";
 import { useHosts } from "./useHosts";
 import { useSessions } from "./useSessions";
 
 // Hostliste: der Pi und die per SSH angebundenen Fremdhosts. Erreichbarkeit zeigt die Host-Seite selbst.
 export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; onUnauthorized: () => void }) {
+  const t = useT();
   const { hosts } = useHosts();
   const { sessions, loaded } = useSessions();
   const [adding, setAdding] = useState(add);
@@ -19,23 +21,25 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
   };
   const counts = (hostId: string) => {
     const own = sessions.filter((s) => s.hostId === hostId);
-    if (own.some((s) => s.status === "unbekannt")) return `${own.length} Claude Code Sessions, Host antwortet nicht`;
-    return `${own.length} Claude Code Sessions, ${own.filter((s) => s.status === "läuft").length} laufen`;
+    const count = own.length;
+    if (own.some((s) => s.status === "unbekannt")) return t(count === 1 ? "hostsScreen.unknown.one" : "hostsScreen.unknown.other", { count });
+    const running = own.filter((s) => s.status === "läuft").length;
+    return t(count === 1 ? "hostsScreen.counts.one" : "hostsScreen.counts.other", { count, running });
   };
 
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Dashboard</h1>
+        <h1 className="page-title">{t("hostsScreen.title")}</h1>
         {!adding && (
           <button className="btn btn-primary" onClick={() => setAdding(true)}>
-            + Host hinzufügen
+            {t("hostsScreen.add")}
           </button>
         )}
       </header>
       {adding && <AddHost onClose={closeAdd} onUnauthorized={onUnauthorized} />}
-      <section className="card glass" aria-label="Hosts">
-        <h2>Hosts</h2>
+      <section className="card glass" aria-label={t("hostsScreen.hosts")}>
+        <h2>{t("hostsScreen.hosts")}</h2>
         <ul className="session-list">
           {hosts.map((h) => (
             <li key={h.id} className="session-row">
@@ -43,7 +47,7 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
                 <span className="session-info">
                   <span className="session-name">{h.name}</span>
                   <span className="session-meta">
-                    {h.kind === "local" ? "Dieser Pi" : `${h.username}@${h.address}:${h.port} · per SSH`}
+                    {h.kind === "local" ? t("hostsScreen.thisPi") : t("hostsScreen.viaSsh", { target: `${h.username}@${h.address}:${h.port}` })}
                     {loaded && ` · ${counts(h.id)}`}
                   </span>
                 </span>

@@ -35,9 +35,14 @@ const UMLAUTE = /[äöüÄÖÜß]/;
 // Ganze Wörter, Groß-/Kleinschreibung wie angegeben; „Passwort“ trifft nicht passwordLogin oder Passwörter.
 const WOERTER = /\b(?:Abbrechen|Speichern|Löschen|Anmelden|Passwort|Fehler|Sitzung|Hinweis|nicht|wird)\b/;
 
+// Schnittstellenwerte, die der Server so liefert und die nie angezeigt werden (angezeigt wird der Text
+// aus dem Wörterbuch): der Sessionstatus `läuft`. Nur dieses genaue Literal ist ausgenommen.
+const SCHNITTSTELLENWERTE = /"läuft"/g;
+
 /** Gibt die Zeilen zurück, die deutschen Text (Umlaut oder Wortliste) enthalten; Kommentare zählen nicht. */
 export function findGermanText(source: string): string[] {
   return stripComments(source)
+    .replace(SCHNITTSTELLENWERTE, '""')
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => UMLAUTE.test(l) || WOERTER.test(l));
@@ -55,6 +60,16 @@ const MIGRIERT = [
   "PasswordForm.tsx",
   "ProfileName.tsx",
   "authConfig.ts",
+  "Shell.tsx",
+  "router.ts",
+  "HostsScreen.tsx",
+  "HostScreen.tsx",
+  "useHosts.tsx",
+  "useSessions.tsx",
+  "SessionRow.tsx",
+  "NewSessionForm.tsx",
+  "Settings.tsx",
+  "Backup.tsx",
 ];
 
 describe("findGermanText", () => {
@@ -67,6 +82,11 @@ describe("findGermanText", () => {
     expect(findGermanText(`// Passwort\n/* Fehler\n nicht */\nconst x = 1;`)).toEqual([]);
     expect(findGermanText(`const passwordLogin = usePasswordLogin();`)).toEqual([]);
     expect(findGermanText(`const a = "Delete"; const url = "http://example.com/*";`)).toEqual([]);
+  });
+
+  it("nimmt nur den Schnittstellenwert läuft aus", () => {
+    expect(findGermanText(`const r = s.status === "läuft";`)).toEqual([]);
+    expect(findGermanText(`const a = "● läuft";`)).toHaveLength(1);
   });
 });
 
