@@ -153,7 +153,7 @@ Aufbau und Entscheidungen stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 Erprobt auf Raspberry Pi OS (Debian 12, aarch64) mit Node 22, tmux 3.x und Claude Code. Andere Linux-Systeme mit systemd sollten funktionieren, sind aber nicht getestet. Die Installationsanleitung unten ist noch nicht auf vielen frischen Systemen durchgespielt, Rückmeldungen sind willkommen.
 
-Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldename änderbar), Claude Code Sessions anlegen, starten, stoppen, neustarten und löschen, Autostart, Web-Terminal mit Tastenleiste fürs Handy, Host-Shell, weitere Hosts per SSH (mit Claude Code Sessions und Shell), Einstellungen je Host, Sicherung je Host (Export/Import), responsive Oberfläche.
+Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldename änderbar), Claude Code Sessions anlegen, starten, stoppen, neustarten und löschen, Autostart, Web-Terminal mit Tastenleiste fürs Handy, Datei-Explorer je Session (nur dieser Pi), Host-Shell, weitere Hosts per SSH (mit Claude Code Sessions und Shell), Einstellungen je Host, Sicherung je Host (Export/Import), responsive Oberfläche.
 
 ## Bedienung
 
@@ -175,6 +175,8 @@ Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldenam
 - **Shell:** normales Terminal auf dem Host, siehe unten.
 - **Details:** bei jedem Host gleich aufgebaut: „Details“ (Prüfung: tmux, Claude Code, Claude-Login, Benutzer, Projektordner, „Neu prüfen“), „Einstellungen“ (Name, Verbindung, Projektordner, Claude-Pfad, „Bearbeiten“) und bei Fremdhosts „Host entfernen“.
 - **Sicherung:** Export und Import der Sessions dieses Hosts.
+
+**Dateien einer Session:** In der Zeile jeder Claude Code Session öffnet der Button „Dateien“ einen Datei-Explorer für den Projektordner (nie darüber hinaus). Du kannst Ordner durchblättern, Dateien herunterladen und hochladen (mehrere auf einmal, auch per Ziehen auf das Fenster; Ordner lassen sich nicht hochladen), neue Ordner anlegen, umbenennen, verschieben und löschen. Mehrfachauswahl ist möglich. Ordner und Auswahlen lädt die App als ZIP herunter (unkomprimiert, höchstens 5000 Dateien und 2 GiB). Eine vorhandene Datei wird nie stillschweigend überschrieben: Die App fragt nach (überschreiben, mit neuem Namen hochladen, überspringen). Eine hochgeladene Datei darf höchstens `MAX_UPLOAD_BYTES` groß sein (Standard 200 MB), es laufen höchstens 6 Übertragungen gleichzeitig, und eine Übertragung ohne Fortschritt bricht nach 60 Sekunden ab. Auf Sessions von Fremdhosts steht das noch nicht zur Verfügung, der Button ist dort gesperrt.
 
 **Handy (unter 900 px):** getrennte Bildschirme mit Tab-Leiste unten: **Dashboard**, **Claude Code** (zuletzt geöffnete Session), **Einstellungen** und **Profil**. Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal: oben Zurück-Pfeil, Session-Auswahl und Status, unten die Tastenleiste mit Strg (gilt für das nächste Zeichen), Esc, Tab, Pfeilen und Enter.
 
@@ -239,6 +241,7 @@ Optionale Datei `~/.config/session-harbor.env` (eine Variable pro Zeile, nach Ä
 | `DATA_DIR` | Ordner der SQLite-Datenbank | `data/` im Repo-Ordner |
 | `PROJECTS_DIR` | Basisordner der Projekte dieses Pi (Vorgabe; in der App unter Details → Einstellungen änderbar, das gilt dann vor der Datei) | `~/tmux_projects` |
 | `CLAUDE_BIN` | Pfad zu Claude Code auf diesem Pi (Vorgabe, ebenfalls in der App änderbar) | `~/.local/bin/claude` |
+| `MAX_UPLOAD_BYTES` | Größte erlaubte hochgeladene Datei im Datei-Explorer in Bytes (ungültige Werte gelten als nicht gesetzt). Der Proxy muss mindestens so viel durchlassen, siehe unten | `209715200` (200 MB) |
 | `CLAUDE_CONFIG_DIR` | Ordner mit der `.claude.json` von Claude Code | `~` |
 
 ## Reverse Proxy (Nginx Proxy Manager)
@@ -248,6 +251,8 @@ Proxy Host mit diesen Werten, jeweils in den getrennten Feldern (Scheme, Host un
 - Scheme `http`, Forward Hostname/IP = Adresse des Pi (ohne `http://`), Forward Port `3100`.
 - **Websockets Support** einschalten, das Terminal braucht es.
 - SSL-Zertifikat für die Domain, „Force SSL“.
+
+- **Uploads im Datei-Explorer:** Ein Proxy mit kleinem Standardlimit lehnt größere Uploads ab (reines nginx z. B. ab 1 MB; beim Nginx Proxy Manager kann der Standard höher liegen, bitte prüfen). Für Uploads bis 200 MB im Feld „Advanced“ (Custom Nginx Configuration) des Proxy-Eintrags `client_max_body_size 200m;` eintragen (bei geändertem `MAX_UPLOAD_BYTES` entsprechend anpassen). Für lange Übertragungen die Zeitgrenzen erhöhen, z. B. `proxy_read_timeout 300s;` und `proxy_send_timeout 300s;`. Für Downloads ist keine Einstellung zur Pufferung nötig: Die App schaltet sie selbst ab (`X-Accel-Buffering: no`).
 
 Der Pi sollte im Router eine feste Adresse bekommen, sonst zeigt der Proxy-Eintrag nach einem Wechsel ins Leere. Der Port der App ist im Heimnetz offen und nur durch die Anmeldung geschützt, aus dem Internet ist nur der Proxy erreichbar.
 
@@ -382,4 +387,5 @@ npm run build
 - **Session erscheint nicht in der Claude-App am Handy:** Im Terminal der Session nachsehen, ob Claude noch auf eine Frage wartet, und in den Host-Details prüfen, ob der Login gültig ist.
 - **Passkey funktioniert nicht oder ausgesperrt:** Er muss über die Domain genutzt werden, unter der er angelegt wurde, nicht über die IP-Adresse. Als Rückfall auf dem Pi `npm run login-mode -w server -- password` (siehe „Anmeldung: … Notfall“).
 - **Fremdhost „nicht erreichbar“, „Schlüssel fehlt auf dem Host“ oder „Fingerabdruck geändert“:** Erreichbarkeit und SSH-Dienst prüfen, den öffentlichen Schlüssel der App in `~/.ssh/authorized_keys` eintragen (Rechte 700/600), bzw. bei einem beabsichtigten Wechsel des Host-Schlüssels die Adresse in den Einstellungen bearbeiten und den neuen Fingerabdruck bestätigen. `npm run ssh-check -w server -- BENUTZER ADRESSE` auf dem Pi zeigt, woran es liegt.
+- **Upload im Datei-Explorer scheitert mit 413 (oder „Request Entity Too Large“):** Der Proxy begrenzt die Anfragegröße. `client_max_body_size` im Proxy-Eintrag erhöhen (siehe „Reverse Proxy“). Meldet die App selbst „zu groß“, gilt `MAX_UPLOAD_BYTES`. Bricht ein langer Upload mittendrin ab, die Zeitgrenzen des Proxys erhöhen.
 - **Alte Oberfläche nach einem Update:** Mit `Strg+F5` neu laden.

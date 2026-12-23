@@ -41,6 +41,52 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 - Autostart: beim Start der App legt `autostartAll` fehlende Autostart-Sessions an. Ist tmux nicht erreichbar, steht ein Fehler im Log, und die App startet trotzdem.
 - `GET /api/sessions` merkt sich die Liste der laufenden tmux-Namen 3 s (`listCacheMs`). Das gilt nur für die Anzeige: Anlegen, Starten, Stoppen, Neustarten und Löschen fragen tmux immer frisch ab, damit nie eine fremde oder laufende Session falsch eingeschätzt wird. Nicht auf diese Pfade ausweiten.
 
+## Dateien je Claude Code Session
+
+Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“ in der Zeile). Stand: lokal (dieser Pi) umgesetzt. Die Dateischicht für Fremdhosts per SSH und der ZIP-Download dort fehlen noch; im Frontend ist der Button für Sessions auf Fremdhosts gesperrt.
+
+- `server/src/filesPath.ts`: Pfad- und Namensregeln (`parseRel`, `parseName`, `joinRel`, `isPartName`), Fehlertyp `FilesError` mit Codes. Reine Funktionen ohne Dateizugriff.
+- `server/src/localFiles.ts`: `SessionFiles` für den lokalen Projektordner (list, read, stat, write, mkdir, rename, remove, archive).
+- `server/src/zip.ts`: ZIP-Schreiber als Strom.
+- `server/src/filesRoutes.ts`: HTTP-Schnittstellen, Platzvergabe für Datenströme, Leerlaufüberwachung, Log. Konfiguration `maxUploadBytes` (`config.ts`, Variable `MAX_UPLOAD_BYTES`).
+- `web/src/Files.tsx`: das Blatt mit Liste, Auswahl und Upload-Anzeige.
+- `web/src/FilesDialogs.tsx`: Brotkrumen und Dialoge (Name, Löschen, Verschieben, Konflikt beim Hochladen).
+- `web/src/useUploads.ts`: Hook, der die Upload-Warteschlange abarbeitet.
+- `web/src/filesModel.ts`: reine Hilfsfunktionen (Pfade, Auswahl, Adressen, Zustand der Warteschlange).
+- `web/src/filesApi.ts`: Aufrufe der Schnittstellen, Upload mit Fortschritt, Start eines Downloads mit Vorprüfung.
+
+| Route | Zweck |
+| --- | --- |
+| `GET /api/sessions/:id/files?path=` | Inhalt eines Ordners; `skipped` zählt Einträge mit ungültigen Namen |
+| `GET /api/sessions/:id/files/download?path=` | eine Datei |
+| `GET /api/sessions/:id/files/archive?path=…` | ZIP aus einem Ordner oder aus einer Auswahl (bis 100 Pfade) |
+| `PUT /api/sessions/:id/files/upload?path=&name=&overwrite=1` | eine Datei als Strom (`application/octet-stream`) |
+| `POST /api/sessions/:id/files/mkdir` | Ordner anlegen |
+| `POST /api/sessions/:id/files/rename` | umbenennen oder verschieben (`from`, `to`) |
+| `POST /api/sessions/:id/files/delete` | Einträge löschen (`paths`, bis 100) |
+
+Alle Routen verlangen die Anmeldung; die ändernden prüfen zusätzlich den Origin. Fehler kommen als `{error, code}` mit `files.*`.
+
+**Pfadsicherheit**
+
+- Der Browser schickt nur Pfade relativ zum Projektordner. Die Wurzel kommt immer aus der Datenbank (Session → Host und Ordner), nie aus der Anfrage.
+- `parseRel` zerlegt den Pfad in Teile: kein führendes oder doppeltes `/`, kein `.` oder `..`, keine Steuerzeichen und kein `\`, höchstens 255 Bytes je Teil und 4096 Zeichen insgesamt.
+- Die Eltern jedes Pfads werden Teil für Teil aufgelöst und müssen unter der echten Wurzel bleiben (sonst 403 `outsideRoot`). Das letzte Teil wird nie verfolgt. Nur Lesen und Auflisten folgen einem Symlink, und nur wenn sein Ziel unter der Wurzel liegt; Löschen entfernt nur den Link. Ins ZIP kommen nur Dateien und Ordner; Symlinks, Sonderdateien und ausgeblendete Namen werden übersprungen.
+- Kein stilles Überschreiben: Upload und Umbenennen scheitern bei vorhandenem Namen mit 409 `files.exists`. Nur `overwrite=1` ersetzt eine Datei, das Frontend fragt vorher nach.
+- Uploads gehen in eine Datei `.NAME.part-ZUFALL` im Zielordner und werden erst am Ende atomar an ihren Namen gesetzt (ohne Überschreiben per `link` + `unlink`, mit Überschreiben per `rename`, dann mit den Rechten der ersetzten Datei). Bei Fehler oder Abbruch wird die Teildatei gelöscht. Dateien dieser Form blendet die Liste aus.
+- Die Wurzel selbst lässt sich nicht umbenennen oder löschen (400 `rootForbidden`), ein Ordner nicht in sich selbst verschieben.
+
+**Obergrenzen**
+
+- Upload: `MAX_UPLOAD_BYTES` je Datei, Standard 200 MB. Geprüft an `Content-Length` und beim Schreiben (413 `files.tooLarge`).
+- ZIP: höchstens 5000 Dateien und 2 GiB (`ARCHIVE_LIMITS`), unkomprimiert („store“) und ohne ZIP64. Das ist Absicht: Mit höchstens 2 GiB je ZIP reichen 32-Bit-Felder. Geprüft wird vor dem ersten Byte und beim Packen noch einmal mit den wirklichen Größen.
+- ZIP, während jemand im Projekt arbeitet: Jede Datei wird erst geöffnet, wenn sie an der Reihe ist, und höchstens bis zu ihrer Größe in diesem Moment gelesen. Wächst sie, fehlt der Zuwachs; wird sie kürzer, zählt das Gelesene; ist sie inzwischen gelöscht, entfällt der Eintrag. Das ZIP bleibt gültig, ist aber keine Momentaufnahme des Ordners.
+- Downloads und ZIPs tragen `X-Accel-Buffering: no`: Sonst puffert nginx bis 1 GB und liest dann nicht weiter, und die Leerlauf-Grenze beendet große Übertragungen.
+- Höchstens 6 gleichzeitige Datenströme (Downloads und Uploads zusammen), darüber 429 `files.busy`.
+- 60 s ohne ein Byte beenden die Übertragung (Leerlauf-Zeitgrenze am Socket); der Platz wird frei, die Teildatei gelöscht.
+
+**Log:** je Vorgang Aktion, Session, Host, Benutzer, relativer Pfad, bei Übertragungen Bytes und ob sie vollständig waren. Nie Inhalte; ein Abbruch durch Leerlauf erscheint als Warnung.
+
 ## Web-Terminal
 
 - Web-App (PWA): `web/public/manifest.webmanifest` (standalone, Farben `#0b0b0b`, Symbole `icon-192.png`, `icon-512.png` und `icon-maskable-512.png`, aus dem Symbol von `docs/images/logo.png` gerendert), verlinkt in `web/index.html`; Vite kopiert alles nach `web/dist`, der Server liefert es ohne Anmeldung aus. Chromium erkennt die App ohne Service Worker als installierbar (mit `Page.getInstallabilityErrors` geprüft), deshalb gibt es keinen: ein Service Worker mit Zwischenspeicher würde nach Deploys alte Dateien ausliefern und dem Hinweis „Neu laden“ widersprechen. Der Knopf „Als App installieren“ (`web/src/install.ts`, `useInstall`) hängt am Browser-Ereignis `beforeinstallprompt`, das das Modul schon beim Laden der App abfängt; erscheint der Knopf nicht, zeigt die Karte einen Hinweis auf das Browser-Menü.
@@ -93,3 +139,8 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 - Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
 - Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`), Server-Logs und Doku bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
+- Dateien: Fremdhosts (SSH) und der ZIP-Download dort sind noch nicht gebaut; der Button ist für sie gesperrt.
+- Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.
+- Dateien: Nach einem Absturz des Servers mitten im Upload bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
+- Dateien: Die Vorprüfung eines Downloads ist ein vollständiges `GET`, das das Frontend nach den Kopfzeilen abbricht; danach startet der eigentliche Download. Eine ZIP-Auswahl wird also zweimal durchlaufen, und Vorprüfung und Download belegen je einen der 6 Plätze für Datenströme.
+- Dateien: Am echten Handy ist der Explorer noch nicht geprüft (nur im Desktop-Browser).

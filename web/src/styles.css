@@ -1189,3 +1189,220 @@ code {
 .install-button {
   align-self: flex-start;
 }
+
+/* Datei-Explorer: Blatt am Desktop mittig mit fester Höhe, am Handy bildschirmfüllend mit den Aktionen unten */
+.files-sheet {
+  align-items: center;
+}
+.files-sheet .clip-sheet {
+  position: relative;
+  width: min(760px, 100%);
+  height: min(680px, 85dvh);
+  border-radius: 12px;
+}
+.files-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.files-crumbs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.files-crumbs button {
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.files-crumbs button[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+.files-all {
+  flex: none;
+  min-height: 44px;
+  padding-left: 13px;
+}
+.files-list,
+.files-uploads ul,
+.files-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.files-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.files-list li {
+  flex: none;
+  border-radius: 8px;
+  background: var(--fill-2);
+}
+.files-list li.muted {
+  padding: 12px;
+}
+.files-list li.is-selected {
+  background: var(--accent-soft);
+}
+.files-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding-right: 6px;
+}
+.files-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+.files-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.files-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.files-name small {
+  font-size: 11px;
+}
+.files-name small:not(.form-error) {
+  color: var(--muted);
+}
+.files-name.is-folder {
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.files-name.is-folder small {
+  font-weight: 400;
+}
+.files-name:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.files-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 6px 8px 44px;
+}
+.files-dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.files-dialog h4,
+.files-uploads h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.files-dialog .files-list li {
+  padding: 0 12px;
+}
+.files-dialog .files-list li.muted {
+  padding: 12px;
+}
+.files-dialog .files-name {
+  width: 100%;
+}
+.files-names {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.files-uploads {
+  flex: none;
+  max-height: 35%;
+  overflow-y: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+.files-uploads li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.files-uploads progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.files-actions {
+  flex: none;
+  align-items: center;
+}
+.files-drop {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: rgba(11, 11, 11, 0.88);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+@media (max-width: 899px) {
+  .files-sheet {
+    padding: 0;
+  }
+  .files-sheet .clip-sheet {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+  }
+  .files-sheet .btn,
+  .files-crumbs button {
+    min-height: 44px;
+  }
+  .files-sheet .btn-icon {
+    min-width: 44px;
+  }
+  .files-actions .btn,
+  .files-dialog .clip-actions .btn {
+    flex: 1 1 auto;
+  }
+  /* Nur Rückfragen ohne Eingabefeld: Unter einem Formular lägen die Knöpfe hinter der Bildschirmtastatur. */
+  div.files-dialog .clip-actions {
+    margin-top: auto;
+  }
+}

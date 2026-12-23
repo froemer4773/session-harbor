@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Session, sessionLabel, useSessions } from "./useSessions";
 import { RenameSession } from "./RenameSession";
+import { Files } from "./Files";
+import { filesAvailable } from "./filesModel";
 import { terminalHref } from "./router";
 import { t } from "./i18n";
 import { useT } from "./LanguageContext";
@@ -18,6 +20,8 @@ export function SessionRow({ s }: { s: Session }) {
   const { act, remove } = useSessions();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
+  const files = filesAvailable(s);
   const running = s.status === "läuft";
   const unknown = s.status === "unbekannt";
   const flags = [s.autostart && t("sessionRow.autostart"), s.resume && t("sessionRow.resume")].filter(Boolean).join(" · ");
@@ -44,6 +48,15 @@ export function SessionRow({ s }: { s: Session }) {
           </button>
         )}
         <button
+          className="btn"
+          disabled={!files.ok}
+          title={files.ok ? undefined : t(files.reason)}
+          aria-label={t("files.openAria", { name: sessionLabel(s) })}
+          onClick={() => setShowFiles(true)}
+        >
+          {t("files.open")}
+        </button>
+        <button
           className="btn btn-ghost btn-icon"
           aria-expanded={open}
           aria-label={t("sessionRow.moreActions", { name: sessionLabel(s) })}
@@ -52,6 +65,7 @@ export function SessionRow({ s }: { s: Session }) {
           ⋯
         </button>
       </div>
+      {showFiles && <Files session={s} onClose={() => setShowFiles(false)} />}
       {open && renaming && (
         <RenameSession
           session={s}
