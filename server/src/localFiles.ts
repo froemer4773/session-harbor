@@ -141,7 +141,9 @@ export function localFiles(root: string): SessionFiles {
       if (st.isFile()) {
         count++;
         bytes += st.size;
-        items.push({ name, size: st.size, open: async () => (await files.read(rel)).stream });
+        // Rechte schon hier prüfen, sonst bräche das ZIP erst mitten im Strom ab.
+        await fs.access(full, constants.R_OK);
+        items.push({ name, mtime: st.mtimeMs, size: st.size, open: async () => (await files.read(rel)).stream });
       } else if (st.isDirectory()) {
         const before = items.length;
         for (const child of await fs.readdir(full)) {
@@ -153,7 +155,7 @@ export function localFiles(root: string): SessionFiles {
           });
           if (childStat) await add([...rel, child], childFull, `${name}/${child}`, childStat);
         }
-        if (items.length === before) items.push({ name, dir: true });
+        if (items.length === before) items.push({ name, mtime: st.mtimeMs, dir: true });
       }
       if (count > limits.maxFiles || bytes > limits.maxBytes || items.length > ZIP_MAX_ENTRIES) {
         throw new FilesError("tooLarge", "selection is too large");

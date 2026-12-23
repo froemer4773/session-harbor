@@ -119,15 +119,20 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
   const idleMs = cfg.idleMs ?? 60_000;
   let open = 0;
 
-  /** Belegt einen Platz für einen Datenstrom; `undefined`, wenn keiner frei ist. Mehrfaches Freigeben schadet nicht. */
-  function takeSlot(): (() => void) | undefined {
+  /**
+   * Belegt einen Platz für einen Datenstrom; `undefined`, wenn keiner frei ist. Spätestens mit dem Ende der Antwort
+   * oder der Verbindung wird er frei, auch wenn die Dateischicht noch hängt. Mehrfaches Freigeben schadet nicht.
+   */
+  function takeSlot(reply: FastifyReply): (() => void) | undefined {
     if (open >= max) return undefined;
     open++;
     let held = true;
-    return () => {
+    const release = () => {
       if (held) open--;
       held = false;
     };
+    finished(reply.raw, release); // meldet auch eine schon geschlossene Verbindung
+    return release;
   }
 
   const busy = (reply: FastifyReply) =>
@@ -176,7 +181,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     path: string,
     start: () => Promise<{ name: string; type: string; size?: number; stream: Readable }>,
   ): Promise<FastifyReply> {
-    const release = takeSlot();
+    const release = takeSlot(reply);
     if (!release) return busy(reply);
     watchIdle(req, reply, idleMs, () => {
       release();
@@ -320,7 +325,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
         if (Number(req.headers["content-length"] ?? 0) > cfg.maxUploadBytes) {
           throw new FilesError("tooLarge", "content-length above the limit");
         }
-        const release = takeSlot();
+        const release = takeSlot(reply);
         if (!release) return busy(reply);
         let idle = false;
         watchIdle(req, reply, idleMs, () => {

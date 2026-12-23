@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -461,6 +461,31 @@ describe("localFiles", () => {
       expect(await first({ maxFiles: 2, maxBytes: 6 })).toBe("tooLarge");
       expect(await first({ maxFiles: 3, maxBytes: 5 })).toBe("tooLarge");
       expect(ARCHIVE_LIMITS).toEqual({ maxFiles: 5000, maxBytes: 2 * 1024 ** 3 });
+    });
+
+    it("übernimmt die Änderungszeit von Dateien und leeren Ordnern", async () => {
+      mkdirSync(inRoot("d", "leer"), { recursive: true });
+      put("d/a");
+      const when = new Date(2024, 1, 29, 13, 45, 30);
+      utimesSync(inRoot("d", "a"), when, when);
+      utimesSync(inRoot("d", "leer"), when, when);
+      const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+      const date = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+      const entries = readZip(await collect(files.archive([["d"]])));
+      expect(entries.map((e) => [e.name, e.time, e.date])).toEqual([["d/a", time, date], ["d/leer/", time, date]]);
+    });
+
+    it.skipIf(process.getuid?.() === 0)("meldet eine nicht lesbare Datei vor dem ersten Byte", async () => {
+      mkdirSync(inRoot("d"));
+      put("d/a");
+      put("d/b");
+      chmodSync(inRoot("d", "b"), 0);
+      const zip = files.archive([["d"]]);
+      const data = vi.fn();
+      zip.on("data", data);
+      const err = await new Promise((resolve) => zip.once("error", resolve).once("end", () => resolve("Ende")));
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(data).not.toHaveBeenCalled();
     });
 
     it("bricht ab, wenn sich eine Datei während des Packens ändert", async () => {

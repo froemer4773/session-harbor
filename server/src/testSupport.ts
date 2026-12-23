@@ -122,7 +122,7 @@ export async function collect(stream: Readable): Promise<Buffer> {
 }
 
 /** Kleiner ZIP-Leser (nur „store“): prüft Ende, zentrales Verzeichnis, lokale Köpfe, Datenbeschreibung und CRC. */
-export function readZip(zip: Buffer): { name: string; flags: number; data: Buffer }[] {
+export function readZip(zip: Buffer): { name: string; flags: number; time: number; date: number; data: Buffer }[] {
   const must = (ok: boolean, what: string) => {
     if (!ok) throw new Error(`ZIP ungültig: ${what}`);
   };
@@ -145,6 +145,8 @@ export function readZip(zip: Buffer): { name: string; flags: number; data: Buffe
     must(method === 0 && packed === size, "Verfahren");
     must(offset === expected && zip.readUInt32LE(offset) === 0x04034b50, "lokaler Kopf");
     must(zip.readUInt16LE(offset + 6) === flags, "Bits im lokalen Kopf");
+    const [time, date] = [zip.readUInt16LE(pos + 12), zip.readUInt16LE(pos + 14)];
+    must(zip.readUInt16LE(offset + 10) === time && zip.readUInt16LE(offset + 12) === date, "Zeit im lokalen Kopf");
     must(zip.subarray(offset + 30, offset + 30 + zip.readUInt16LE(offset + 26)).equals(name), "Name im lokalen Kopf");
     const from = offset + 30 + nameLength;
     const data = zip.subarray(from, from + size);
@@ -155,7 +157,7 @@ export function readZip(zip: Buffer): { name: string; flags: number; data: Buffe
       must(zip.readUInt32LE(expected + 8) === size && zip.readUInt32LE(expected + 12) === size, "Größe in der Datenbeschreibung");
       expected += 16;
     }
-    entries.push({ name: name.toString("utf8"), flags, data });
+    entries.push({ name: name.toString("utf8"), flags, time, date, data });
     pos += 46 + nameLength;
   }
   must(pos === end && expected === start, "Länge");

@@ -6,8 +6,8 @@ import { ARCHIVE_LIMITS } from "./sessionTargets.js";
 // ZIP-Schreiber für den Datei-Explorer: unkomprimiert („store“), als Strom, nur 32-Bit-Felder. ZIP64 fehlt mit
 // Absicht, die Obergrenze je ZIP (2 GiB) macht es unerreichbar; was nicht in die Felder passt, wird abgelehnt.
 
-/** Ein Eintrag; `name` ist der Pfad im ZIP mit „/“, bei Ordnern ohne „/“ am Ende. */
-export type ZipItem = { name: string; size: number; open(): Promise<Readable> | Readable } | { name: string; dir: true };
+/** Ein Eintrag; `name` ist der Pfad im ZIP mit „/“, bei Ordnern ohne „/“ am Ende. `mtime` in ms seit 1970. */
+export type ZipItem = { name: string; mtime?: number } & ({ size: number; open(): Promise<Readable> | Readable } | { dir: true });
 
 /** Höchstzahl der Einträge (Dateien und Ordner) ohne ZIP64. */
 export const ZIP_MAX_ENTRIES = 0xffff;
@@ -17,14 +17,29 @@ const VERSION = 20; // 2.0: Ordner und Datenbeschreibung
 const MADE_BY_UNIX = 3 << 8;
 const FLAG_DESCRIPTOR = 1 << 3; // CRC und Größe stehen erst hinter den Daten
 const FLAG_UTF8 = 1 << 11;
-const DOS_DATE = (1 << 5) | 1; // 1.1.1980, der kleinste gültige Wert: Einträge tragen keine Änderungszeit
+const DOS_MIN = { time: 0, date: (1 << 5) | 1 }; // 1.1.1980, der kleinste gültige Wert; auch ohne Änderungszeit
+const DOS_MAX = { time: (23 << 11) | (59 << 5) | 29, date: (127 << 9) | (12 << 5) | 31 }; // 31.12.2107, 23:59:58
 
 const tooLarge = () => new FilesError("tooLarge", "archive is too large");
 const changed = () => new FilesError("ioError", "file changed while packing");
 
+/** Zeit und Datum im DOS-Format: Ortszeit (die Felder kennen keine Zone), auf 2 Sekunden genau. */
+function dosTime(mtime: number | undefined): { time: number; date: number } {
+  const d = new Date(mtime ?? NaN);
+  const year = d.getFullYear();
+  if (!(year >= 1980)) return DOS_MIN; // auch bei ungültiger Zeit (NaN)
+  if (year > 2107) return DOS_MAX;
+  return {
+    time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+    date: ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+  };
+}
+
 interface Written {
   name: Buffer;
   dir: boolean;
+  time: number;
+  date: number;
   flags: number;
   crc: number;
   size: number;
@@ -36,7 +51,8 @@ function localHeader(e: Written): Buffer {
   h.writeUInt32LE(0x04034b50, 0);
   h.writeUInt16LE(VERSION, 4);
   h.writeUInt16LE(e.flags, 6);
-  h.writeUInt16LE(DOS_DATE, 12);
+  h.writeUInt16LE(e.time, 10);
+  h.writeUInt16LE(e.date, 12);
   h.writeUInt16LE(e.name.length, 26);
   return Buffer.concat([h, e.name]);
 }
@@ -56,7 +72,8 @@ function centralHeader(e: Written): Buffer {
   h.writeUInt16LE(MADE_BY_UNIX | VERSION, 4);
   h.writeUInt16LE(VERSION, 6);
   h.writeUInt16LE(e.flags, 8);
-  h.writeUInt16LE(DOS_DATE, 14);
+  h.writeUInt16LE(e.time, 12);
+  h.writeUInt16LE(e.date, 14);
   h.writeUInt32LE(e.crc, 16);
   h.writeUInt32LE(e.size, 20);
   h.writeUInt32LE(e.size, 24);
@@ -101,7 +118,8 @@ export function zipStream(items: AsyncIterable<ZipItem> | Iterable<ZipItem>): Re
       total += size;
       if (total > ARCHIVE_LIMITS.maxBytes || written.length >= ZIP_MAX_ENTRIES) throw tooLarge();
       const flags = dir ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DESCRIPTOR;
-      const entry: Written = { name: Buffer.from(dir ? `${item.name}/` : item.name), dir, flags, crc: 0, size, offset };
+      const name = Buffer.from(dir ? `${item.name}/` : item.name);
+      const entry: Written = { name, dir, ...dosTime(item.mtime), flags, crc: 0, size, offset };
       written.push(entry);
       yield emit(localHeader(entry));
       if (dir) continue;

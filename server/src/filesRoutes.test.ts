@@ -530,6 +530,39 @@ describe("filesRoutes mit Attrappe", () => {
     await vi.waitFor(() => expect(stream.destroyed).toBe(true));
   });
 
+  it("gibt den Platz frei, wenn der Browser abbricht, während die Dateischicht hängt", async () => {
+    let calls = 0;
+    const settle: (() => void)[] = [];
+    const late = new PassThrough();
+    files.read = () => {
+      calls++;
+      return new Promise((resolve) => settle.push(() => resolve({ size: 5, stream: late })));
+    };
+    files.write = () => {
+      calls++;
+      return new Promise(() => {});
+    };
+    const requests = {
+      download: () => rawRequest(app, "GET", `${url}/download?path=a`, {}),
+      upload: () => rawRequest(app, "PUT", `${url}/upload?path=&name=a`, { "content-type": "application/octet-stream", "content-length": 4 }),
+    };
+    for (const [kind, start] of Object.entries(requests)) {
+      calls = 0;
+      const runs = [start(), start()]; // belegen beide Plätze
+      for (const { req } of runs) kind === "upload" ? req.write("ab") : req.end();
+      await vi.waitFor(() => expect(calls).toBe(2));
+      const read = files.read;
+      files.read = async () => ({ size: 1, stream: Readable.from([Buffer.from("x")]) });
+      expect(await status(`${url}/download?path=a`), kind).toBe(429);
+      for (const { req } of runs) req.destroy();
+      await vi.waitFor(async () => expect(await status(`${url}/download?path=a`), kind).toBe(200));
+      files.read = read;
+    }
+    // Eine Quelle, die erst danach kommt, wird trotzdem zerstört.
+    settle[0]!();
+    await vi.waitFor(() => expect(late.destroyed).toBe(true));
+  });
+
   it("bricht die Verbindung ab, wenn der Strom nach Beginn scheitert oder die Länge nicht stimmt", async () => {
     for (const finish of [(s: PassThrough) => s.destroy(new Error("weg")), (s: PassThrough) => s.end(), (s: PassThrough) => s.end("x".repeat(100))]) {
       const stream = new PassThrough();
@@ -637,7 +670,7 @@ describe("filesRoutes mit Attrappe", () => {
   });
 
   describe("Leerlauf", () => {
-    const IDLE = 60;
+    const IDLE = 200;
     beforeEach(async () => {
       await app.close();
       await start(IDLE);
@@ -714,12 +747,12 @@ describe("filesRoutes mit Attrappe", () => {
         const slow = rawRequest(app, "GET", `${url}/download?path=a`, {}, agent);
         slow.req.end();
         for (let i = 0; i < 8; i++) {
-          await sleep(IDLE / 3);
+          await sleep(IDLE / 4);
           stream.write("x");
         }
         stream.end();
         expect((await slow.done).body).toBe("xxxxxxxx");
-        await sleep(IDLE * 3);
+        await sleep(IDLE * 2);
         files.list = async () => ({ entries: [], skipped: 0 });
         const next = rawRequest(app, "GET", url, {}, agent);
         next.req.end();

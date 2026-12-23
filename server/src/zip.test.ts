@@ -25,7 +25,7 @@ const hasUnzip = (() => {
 })();
 
 describe("zipStream", () => {
-  const items = [file("a.txt", "hallo"), file("b/Übung ä.txt", "ünï"), file("b/null", ""), { name: "leer", dir: true } as const];
+  const items = [file("a.txt", "hallo"), file("b/Übung ä.txt", "ünï"), file("b/null", ""), { name: "leer", dir: true, mtime: Date.now() } as const];
 
   it("schreibt Dateien und Ordner; Namen in UTF-8, Reihenfolge wie übergeben", async () => {
     const entries = readZip(await collect(zipStream(items)));
@@ -61,6 +61,22 @@ describe("zipStream", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("schreibt die Änderungszeit in Ortszeit, begrenzt auf den Bereich von DOS", async () => {
+    const at = (...a: [number, number, number, number, number, number]) => new Date(...a).getTime();
+    const times = [at(2024, 1, 29, 13, 45, 31), undefined, at(1975, 5, 1, 12, 0, 0), at(2107, 11, 31, 23, 59, 59), at(2150, 0, 1, 0, 0, 0), NaN];
+    const entries = readZip(await collect(zipStream(times.map((mtime, i) => ({ name: `d${i}`, dir: true, mtime })))));
+    const first = [0, (1 << 5) | 1]; // 1.1.1980 0:00
+    const last = [(23 << 11) | (59 << 5) | 29, (127 << 9) | (12 << 5) | 31];
+    expect(entries.map((e) => [e.time, e.date])).toEqual([
+      [(13 << 11) | (45 << 5) | 15, (44 << 9) | (2 << 5) | 29],
+      first,
+      first,
+      last,
+      last,
+      first,
+    ]);
   });
 
   const failure = (list: Iterable<ZipItem> | AsyncIterable<ZipItem>) =>
