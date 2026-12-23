@@ -24,9 +24,10 @@ if [ -s "$NVM_DIR/nvm.sh" ]; then
   . "$NVM_DIR/nvm.sh"
   nvm use >/dev/null
 fi
-NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-if [ "$NODE_MAJOR" -lt 22 ]; then
-  echo "FEHLER: Node $(node -v) gefunden, benötigt wird >= 22." >&2
+# Gleiche Prüfung wie in doctor.sh.
+v="$(node -p 'process.versions.node')"; major="${v%%.*}"; minor="$(echo "$v" | cut -d. -f2)"
+if ! { [ "$major" -gt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -ge 12 ]; }; }; then
+  echo "FEHLER: Node $(node -v) gefunden, benötigt wird >= 22.12." >&2
   exit 1
 fi
 echo "Node $(node -v)"
