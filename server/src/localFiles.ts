@@ -301,6 +301,18 @@ export function localFiles(root: string): SessionFiles {
         await fs.rm((await locate(rel)).full, { recursive: true });
       }),
 
+    removeMany: async (rels, onRemoved) => {
+      for (const rel of rels) {
+        // erst die Pfade selbst prüfen (Wurzel, Namen), dann löschen
+        if (rel.length === 0) throw new FilesError("rootForbidden", "not allowed for the project folder itself");
+        rel.forEach(parseName);
+      }
+      for (const rel of rels) {
+        await files.remove(rel);
+        onRemoved?.(rel);
+      }
+    },
+
     // Der Durchlauf startet erst beim ersten Lesen. Fehler daraus (fehlt, zu groß) kommen als Fehler des Stroms, aber
     // immer vor dem ersten Byte: Der Aufrufer kann also noch normal antworten, solange er nichts gelesen hat. Danach
     // bricht das ZIP nur noch ab, wenn Dateien so wachsen, dass die Obergrenze überschritten ist, oder Lesen scheitert.

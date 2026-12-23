@@ -22,6 +22,7 @@ import { ConflictDialog, Crumbs, DeleteDialog, MoveDialog, NameDialog } from "./
 import { intlLocale, type Translate } from "./i18n";
 import { useT } from "./LanguageContext";
 import { Sheet } from "./Sheet";
+import { LOCAL_HOST } from "./router";
 import { useHosts } from "./useHosts";
 import { Session, sessionLabel } from "./useSessions";
 import { useSheetHistory } from "./useSheetHistory";
@@ -455,6 +456,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
       {!open && queue.items.length > 0 && (
         <UploadList queue={queue} onCancel={cancel} onRetry={(i) => dispatch({ type: "retry", id: i })} onClear={() => dispatch({ type: "clear" })} />
       )}
+      {!dialog && session.hostId !== LOCAL_HOST.id && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
       {!dialog && (
         <div className="clip-actions files-actions">
           {chosen.length > 0 ? (

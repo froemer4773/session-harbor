@@ -1,5 +1,5 @@
 import { PassThrough, type Readable } from "node:stream";
-import { FilesError, isPartName, parseName, type FilesErrorCode } from "./filesPath.js";
+import { FILES_IDLE_MS, FilesError, isPartName, parseName, type FilesErrorCode } from "./filesPath.js";
 import { byTypeAndName, isAddressable, partName } from "./localFiles.js";
 import { ARCHIVE_LIMITS, type ArchiveLimits, type FileEntry, type SessionFiles } from "./sessionTargets.js";
 import { shq, type RunResult, type SshProc } from "./ssh.js";
@@ -29,10 +29,40 @@ const EXIT_CODES: Record<number, FilesErrorCode> = {
 };
 
 /** Übersetzt den Exit-Code eines Skripts oder von ssh; Texte enthalten nie Pfade oder Host. */
-function exitError(code: number | null): FilesError {
+function exitError(code: number | null, stderr = ""): FilesError {
   if (code === 255) return new FilesError("hostUnreachable", "the host is not reachable");
   if (code === null) return new FilesError("ioError", "file operation timed out");
-  return new FilesError(EXIT_CODES[code] ?? "ioError", `file operation failed (exit ${code})`);
+  const reason = reasonOf(code, stderr);
+  return new FilesError(EXIT_CODES[code] ?? "ioError", `file operation failed (exit ${code}${reason ? `: ${reason}` : ""})`);
+}
+
+// Der Grund steht nur im Log (der Browser bekommt einen festen Text). Aus der Meldung des Hosts wird nie Text übernommen,
+// sondern nur ein Werkzeugname und eine Art von Fehler aus festen Listen; so gelangen weder Pfade noch Adressen noch
+// Schlüsselmaterial ins Log, und ein Host ohne GNU-Werkzeuge oder ohne tar lässt sich von einem Rechteproblem unterscheiden.
+const REASON_TOOLS = ["sh", "tar", "find", "stat", "realpath", "head", "ln", "mv", "rm", "cat", "chmod", "mkdir", "sleep", "kill", "sed", "cut", "readlink", "printf"];
+const REASON_PHRASES = [
+  "command not found",
+  "not found",
+  "Permission denied",
+  "No such file or directory",
+  "Operation not permitted",
+  "Read-only file system",
+  "No space left on device",
+  "unrecognized option",
+  "invalid option",
+  "illegal option",
+  "Is a directory",
+  "Not a directory",
+  "Too many open files",
+  "Cannot allocate memory",
+];
+function reasonOf(code: number, stderr: string): string {
+  if (code === 127) return "tool missing on host";
+  const line = stderr.split("\n").find((l) => l.trim()) ?? "";
+  const phrase = REASON_PHRASES.find((p) => line.toLowerCase().includes(p.toLowerCase()));
+  if (!phrase) return "";
+  const tool = line.split(/[:\s]+/).find((w) => REASON_TOOLS.includes(w));
+  return (tool ? `${tool}: ${phrase}` : phrase).slice(0, 100);
 }
 
 async function translated<T>(fn: () => Promise<T>): Promise<T> {
@@ -381,6 +411,24 @@ done
 flush
 `;
 
+// Mehrere Pfade in einem Aufruf (stdin, ein Pfad je Zeile, Teile enthalten nie einen Zeilenumbruch). Je Pfad dieselben
+// Prüfungen wie REMOVE (Eltern gegen die Wurzel aufgelöst, das letzte Teil nie verfolgt, Fehlendes 42); nach jedem
+// gelöschten Pfad ein NUL-Byte als Meldung. Beim ersten Fehler endet das Skript (set -e) mit dessen Code. Die Ausgabe von
+// rm -v ist wie bei REMOVE nur das Lebenszeichen.
+const REMOVE_MANY = `${PRELUDE}while IFS= read -r REL; do
+  case "$REL" in
+    */*) P=\${REL%/*}; N=\${REL##*/};;
+    *) P=; N=$REL;;
+  esac
+  resolve "$P"
+  searchable
+  T="$D/$N"
+  if [ ! -e "$T" ] && [ ! -L "$T" ]; then exit 42; fi
+  rm -rfv -- "$T"
+  printf '\\0'
+done
+`;
+
 export interface RemoteFilesDeps {
   /** Führt einen Befehl auf dem Host aus (`ssh … 'BEFEHL'`). */
   exec(command: string): Promise<RunResult>;
@@ -388,7 +436,7 @@ export interface RemoteFilesDeps {
   spawn(command: string): SshProc;
   /** Absoluter Projektordner auf dem Host. */
   root(): Promise<string>;
-  /** Höchstens so lange ohne Fortschritt warten (Standard 45 s; der ssh-Prozess hat darunter 30 s Leerlauf). */
+  /** Höchstens so lange ohne Fortschritt warten (Standard `FILES_IDLE_MS`, 60 s wie der Server; der ssh-Prozess hat denselben Leerlauf). */
   idleMs?: number;
   /** Frist in Sekunden für das Öffnen einer Datei beim Lesen (Standard 5), gegen eine FIFO, die den Platz der Datei einnimmt. */
   openTimeoutSec?: number;
@@ -415,8 +463,13 @@ function withTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | 
 }
 const joinRel = (parts: string[]) => parts.join("/");
 
+/** Fehler zu einem Exit-Code eines gestarteten Prozesses, mit dem Grund aus seiner Fehlerausgabe (kurz abgewartet). */
+async function failure(proc: SshProc, code: number | null): Promise<FilesError> {
+  return exitError(code, code === null ? "" : await withTimeout(proc.stderr, 500, ""));
+}
+
 export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
-  const idleMs = deps.idleMs ?? 45_000;
+  const idleMs = deps.idleMs ?? FILES_IDLE_MS;
   const cmd = (script: string, ...args: string[]) => `sh -c ${shq(script)} sh ${args.map(shq).join(" ")}`;
 
   /** Bricht ab, wenn `p` zu lange nicht fertig wird (hängender ssh-Prozess). */
@@ -439,12 +492,12 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
 
   async function run(script: string, ...args: string[]): Promise<string> {
     const r = await runRaw(script, ...args);
-    if (r.code !== 0) throw exitError(r.code);
+    if (r.code !== 0) throw exitError(r.code, r.stderr);
     return r.stdout;
   }
 
   /** Wartet auf das Ende des Prozesses und wirft bei Exit ≠ 0. Gilt als hängend, wenn `idleMs` nichts mehr auf stdout kommt. */
-  async function finishByActivity(proc: SshProc): Promise<void> {
+  async function finishByActivity(proc: SshProc, onChunk?: (chunk: Buffer) => void): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     let fire!: (err: Error) => void;
     const idle = new Promise<never>((_, reject) => (fire = reject));
@@ -457,9 +510,12 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     try {
       await Promise.race([
         (async () => {
-          for await (const _chunk of proc.stdout) arm(); // die Ausgabe selbst ist uninteressant
+          for await (const chunk of proc.stdout) {
+            arm();
+            onChunk?.(chunk as Buffer);
+          }
           const code = await proc.exit;
-          if (code !== 0) throw exitError(code);
+          if (code !== 0) throw await failure(proc, code);
         })(),
         idle,
       ]);
@@ -502,7 +558,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       proc.kill();
       throw err;
     });
-    if (code !== 0) throw exitError(code);
+    if (code !== 0) throw await failure(proc, code);
     return Buffer.concat(chunks);
   }
 
@@ -543,7 +599,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
           if (finished) return;
           finished = true;
           const code = await proc.exit;
-          if (code !== 0) return fail(exitError(code));
+          if (code !== 0) return fail(await failure(proc, code));
           if (!header) return fail(new FilesError("ioError", "unexpected answer"));
           if (!out.destroyed) out.end();
         };
@@ -615,7 +671,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       }
       stdin.end();
       const code = await guard(proc.exit);
-      if (code !== 0) throw exitError(code);
+      if (code !== 0) throw await failure(proc, code);
     } finally {
       writing = false;
     }
@@ -738,7 +794,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       }
       if (buf.length > 0 || fields.length > 0) throw new FilesError("ioError", "unexpected answer");
       const code = await guard(proc.exit);
-      if (code !== 0) throw exitError(timedOut ? null : code);
+      if (code !== 0) throw timedOut ? exitError(null) : await failure(proc, code);
     } catch (err) {
       proc.kill();
       throw err instanceof FilesError ? err : new FilesError("ioError", "file operation failed");
@@ -783,11 +839,11 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       } catch (err) {
         // Das Skript bricht mit eigenem Code ab (z. B. 41: Ordner nicht mehr unter der Wurzel); der Strom endet dann nur früh.
         const code = await withTimeout(proc.exit, 1000, null);
-        throw code !== null && code !== 0 && code !== 255 ? exitError(code) : err;
+        throw code !== null && code !== 0 ? await failure(proc, code) : err;
       }
       if (r.done) {
         const code = await withTimeout(proc.exit, 1000, null);
-        throw code !== null && code !== 0 ? exitError(code) : changed();
+        throw code !== null && code !== 0 ? await failure(proc, code) : changed();
       }
       return r.value;
     }
@@ -815,7 +871,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
           const r = await guard(entries!.next());
           if (!r.done) throw changed();
           const code = await guard(proc!.exit);
-          if (code !== 0) throw exitError(code);
+          if (code !== 0) throw await failure(proc!, code);
         });
       }
     } finally {
@@ -933,7 +989,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         if (a.code !== 0) {
           // 255 und Zeitüberschreiten: unklar, ob die Datei entstand. Sonst hat das Skript vorher abgebrochen.
           if (a.code === 255 || a.code === null) await cleanup();
-          throw exitError(a.code);
+          throw exitError(a.code, a.stderr);
         }
         try {
           proc = await start(WRITE_B, parent, tmpName);
@@ -977,6 +1033,19 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
 
     // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
     // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
+    removeMany: (rels, onRemoved) =>
+      translated(async () => {
+        rels.forEach(locate); // erst alles prüfen, dann löschen
+        if (rels.length === 0) return;
+        const proc = await start(REMOVE_MANY);
+        proc.stdin.on("error", () => {});
+        proc.stdin.end(rels.map((r) => `${joinRel(r)}\n`).join(""));
+        let removed = 0;
+        await finishByActivity(proc, (chunk) => {
+          for (const b of chunk) if (b === 0 && removed < rels.length) onRemoved?.(rels[removed++]!);
+        });
+      }),
+
     archive(rels, limits = ARCHIVE_LIMITS) {
       // Der gerade laufende ssh-Prozess (erst die Liste, dann tar). Wird der Strom zerstört, wird er sofort beendet, und ein
       // Prozess, der erst danach startet, ebenfalls (kein verwaister ssh-Prozess, der einen der Plätze für Datenströme hält).

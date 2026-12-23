@@ -17,6 +17,7 @@ import {
   type SshDeps,
   type SshTarget,
 } from "./ssh.js";
+import { FILES_IDLE_MS } from "./filesPath.js";
 import { remoteTarget, type RemoteSupport, type RequirementProblem, type SessionTarget } from "./sessionTargets.js";
 import { sendError } from "./errors.js";
 import type { ShellCommand } from "./shell.js";
@@ -32,7 +33,6 @@ function problem(code: string, message: string, params?: Record<string, string |
 const CACHE_MS = 5_000;
 const CHECK_TIMEOUT_MS = 25_000;
 // Leerlauf, nach dem ein Datenstrom zu einem Fremdhost (Dateien) abgebrochen wird.
-const FILES_IDLE_MS = 30_000;
 
 interface HostRow extends SshTarget {
   id: number;

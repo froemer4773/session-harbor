@@ -3,9 +3,10 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { code, describeSessionFiles, opts, src, text } from "./filesContract.js";
 import { FilesError } from "./filesPath.js";
+import { FILES_IDLE_MS } from "./filesPath.js";
 import { ARCHIVE_TAR, remoteFiles } from "./remoteFiles.js";
 import type { SessionFiles } from "./sessionTargets.js";
 import { lazySshProc, sshArgs, type RunResult, type SshProc } from "./ssh.js";
@@ -510,6 +511,55 @@ describe.skipIf(!linux)("remoteFiles", () => {
       const err = await collect(unreachable.archive([["a"]])).catch((e) => e);
       expect(err).toMatchObject({ name: "FilesError", code: "hostUnreachable" });
       expect(err.message).not.toMatch(/192\.0\.2|srv|projekt|Connection/);
+    });
+  });
+
+  describe("Leerlauf, Löschen in einem Aufruf, Grund im Log", () => {
+    it("die Leerlauffrist gegenüber dem Host entspricht der des Servers (60 s), nicht weniger", async () => {
+      expect(FILES_IDLE_MS).toBe(60_000);
+      vi.useFakeTimers();
+      try {
+        const files = remoteFiles({ exec: () => new Promise(() => {}), spawn: () => { throw new Error("nicht gebraucht"); }, root: async () => "/srv/projekt" });
+        const result = files.stat(["a"]).then(() => "fertig", (e) => (e as FilesError).code);
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(await Promise.race([result, Promise.resolve("offen")])).toBe("offen");
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(await result).toBe("ioError");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    const failing = (code: number, stderr: string) =>
+      remoteFiles({ exec: async () => ({ stdout: "", stderr, code }), spawn: () => { throw new Error("nicht gebraucht"); }, root: async () => "/srv/projekt" });
+    const reasonOf = async (code: number, stderr: string) => ((await failing(code, stderr).stat(["a"]).catch((e) => e)) as FilesError).message;
+
+    it("der Grund im Log nennt Werkzeug und Art des Fehlers, nie Pfade, Adresse oder Schlüssel", async () => {
+      expect(await reasonOf(127, "sh: 1: /usr/local/bin/realpath: not found")).toBe("file operation failed (exit 127: tool missing on host)");
+      expect(await reasonOf(1, "tar: /home/pi/tmux_projects/geheim/x: Cannot open: Permission denied")).toBe("file operation failed (exit 1: tar: Permission denied)");
+      expect(await reasonOf(2, "find: unrecognized option '-printf' for 192.0.2.9 /srv/projekt BEGIN OPENSSH PRIVATE KEY")).toBe("file operation failed (exit 2: find: unrecognized option)");
+      expect(await reasonOf(1, "etwas ganz anderes /home/pi/x 192.0.2.9")).toBe("file operation failed (exit 1)");
+      for (const text of [await reasonOf(1, "stat: cannot stat '/home/pi/x': No such file or directory"), await reasonOf(3, "sh: 1: /srv/p/tar: Permission denied")]) {
+        expect(text).not.toMatch(/\/|192\.0|PRIVATE|home|srv/);
+        expect(text.length).toBeLessThanOrEqual(100);
+      }
+    });
+
+    it("removeMany löscht mehrere Einträge in EINEM ssh-Aufruf", async () => {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "rm-many-")));
+      try {
+        const root = path.join(dir, "projekt");
+        mkdirSync(root);
+        for (const n of ["a", "b", "c", "d", "e"]) writeFileSync(path.join(root, n), n);
+        const ssh = new ShSsh();
+        const done: string[] = [];
+        await viaSh(root, ssh).removeMany([["a"], ["b"], ["c"], ["d"], ["e"]], (r) => done.push(r[0]!));
+        expect(ssh.runs).toHaveLength(1);
+        expect(done).toEqual(["a", "b", "c", "d", "e"]);
+        expect(readdirSync(root)).toEqual([]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 
@@ -1116,6 +1166,12 @@ done`);
         for (let i = 0; i < 40; i++) expect(await text((await files.read(["a"])).stream)).toBe("inhalt");
         await settled();
       }, 60_000);
+    });
+
+    it("ein Verbindungsabbruch (ssh Exit 255) zwischen Liste und tar heißt hostUnreachable, nicht ioError", async () => {
+      put("a", "abc");
+      expect(await code(zipped(withBrokenTar("head -c 100 /dev/zero; exit 255"), [["a"]]))).toBe("hostUnreachable");
+      expect(await code(zipped(withBrokenTar("exit 255"), [["a"]]))).toBe("hostUnreachable");
     });
 
     it("TAR_OPTIONS und TAPE des Hosts ändern nichts: kein Folgen von Symlinks, keine Ausgabe in eine Datei", async () => {

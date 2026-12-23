@@ -84,7 +84,7 @@ Alle Routen verlangen die Anmeldung; die ändernden prüfen zusätzlich den Orig
 - ZIP, während jemand im Projekt arbeitet: Jede Datei wird erst geöffnet, wenn sie an der Reihe ist, und höchstens bis zu ihrer Größe in diesem Moment gelesen. Wächst sie, fehlt der Zuwachs; wird sie kürzer, zählt das Gelesene; ist sie inzwischen gelöscht, entfällt der Eintrag. Das ZIP bleibt gültig, ist aber keine Momentaufnahme des Ordners.
 - Downloads und ZIPs tragen `X-Accel-Buffering: no`: Sonst puffert nginx bis 1 GB und liest dann nicht weiter, und die Leerlauf-Grenze beendet große Übertragungen.
 - Höchstens 6 gleichzeitige Datenströme (Downloads und Uploads zusammen), darüber 429 `files.busy`.
-- 60 s ohne ein Byte beenden die Übertragung (Leerlauf-Zeitgrenze am Socket); der Platz wird frei, die Teildatei gelöscht.
+- 60 s ohne ein Byte beenden die Übertragung (Leerlauf-Zeitgrenze am Socket, `FILES_IDLE_MS`); der Platz wird frei, die Teildatei gelöscht. Auf Fremdhosts gilt dieselbe Frist für den ssh-Prozess (`FILES_IDLE_MS`) und für das Warten auf eine Antwort in der Dateischicht; die kurzen Einzelbefehle (stat, mkdir, Umbenennen, Schreiben von Teilschritten) haben wie alle Sitzungsbefehle 20 s (`SESSION_CMD_TIMEOUT_MS`). Löschen mehrerer Einträge ist ein einziger ssh-Aufruf (`removeMany`, Pfade über stdin, je Pfad dieselben Prüfungen wie beim einzelnen Löschen); Fehler im Log nennen Werkzeug und Art (nie Pfade, Adressen oder Schlüssel), z. B. „tool missing on host“.
 
 **Log:** je Vorgang Aktion, Session, Host, Benutzer, relativer Pfad, bei Übertragungen Bytes und ob sie vollständig waren. Nie Inhalte; ein Abbruch durch Leerlauf erscheint als Warnung.
 
@@ -142,6 +142,6 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
 - Dateien auf Fremdhosts: Bricht der ZIP-Strom nach den ersten Bytes ab (Datei während des Packens geändert), kann die Probe das nicht vorab sehen; der Browser meldet dann einen fehlgeschlagenen Download, der Text zu `files.ioError` weist auf Wiederholen hin.
 - Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.
-- Dateien: Nach einem Absturz des Servers mitten im Upload bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
+- Dateien: Nach einem Absturz des Servers mitten im Upload oder einer abgerissenen ssh-Verbindung während des Uploads (das Aufräumen braucht denselben Host) bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
 - Dateien: Die Vorprüfung eines Downloads ist ein vollständiges `GET`, das das Frontend nach den Kopfzeilen abbricht; danach startet der eigentliche Download. Eine ZIP-Auswahl wird also zweimal durchlaufen, und Vorprüfung und Download belegen je einen der 6 Plätze für Datenströme.
 - Dateien: Am echten Handy ist der Explorer noch nicht geprüft (nur im Desktop-Browser).

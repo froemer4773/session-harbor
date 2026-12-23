@@ -54,9 +54,17 @@ export interface SessionFiles {
   /** Löscht endgültig, Ordner mit Inhalt; bei einem Symlink nur den Link. */
   remove(rel: string[]): Promise<void>;
   /**
+   * Löscht mehrere Pfade der Reihe nach (wie `remove` je Pfad). Vorher werden alle Pfade geprüft (Wurzel, Namen); der erste
+   * Fehler beendet den Vorgang, schon Gelöschtes bleibt gelöscht. `onRemoved` wird je gelöschtem Pfad aufgerufen. Auf Fremdhosts
+   * ein einziger ssh-Aufruf statt einer je Pfad.
+   */
+  removeMany(rels: string[][], onRemoved?: (rel: string[]) => void): Promise<void>;
+  /**
    * ZIP der Auswahl (Ordner mit Inhalt, ohne Symlinks). Fehlendes (`notFound`) und überschrittene Grenzen (`tooLarge`)
-   * meldet der Strom als Fehler vor dem ersten Byte. Danach dürfen sich Dateien ändern: Gepackt wird der Stand beim
-   * Öffnen, Gelöschtes entfällt; `tooLarge` kommt nur noch, wenn die Summe durch Wachstum über die Grenze steigt.
+   * meldet der Strom als Fehler vor dem ersten Byte. Danach dürfen sich Dateien ändern. Lokal: Gepackt wird der Stand beim
+   * Öffnen, Gelöschtes entfällt; `tooLarge` kommt nur noch, wenn die Summe durch Wachstum über die Grenze steigt. Auf Fremdhosts
+   * bricht der Strom bei jeder Änderung nach der Liste ab (gelöscht, nicht mehr lesbar, andere Größe, ersetzt), mit `ioError`
+   * bzw. `hostUnreachable`; ein Download lässt sich wiederholen.
    * Der Aufrufer muss den Strom zu Ende lesen oder zerstören.
    */
   archive(rels: string[][], limits?: ArchiveLimits): Readable;

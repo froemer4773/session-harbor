@@ -422,6 +422,45 @@ export function describeSessionFiles(
       expect(await code(files.mkdir([]))).toBe("rootForbidden");
     });
 
+    describe("removeMany", () => {
+      it("löscht mehrere Einträge in der Reihenfolge, meldet jeden, entfernt von Symlinks nur den Link", async () => {
+        put("a");
+        mkdirSync(inRoot("d", "e"), { recursive: true });
+        put("d/e/x");
+        symlinkSync(outside, inRoot("ordnerlink"));
+        symlinkSync(path.join(outside, "geheim.txt"), inRoot("dateilink"));
+        put("bleibt");
+        const done: string[] = [];
+        await files.removeMany([["a"], ["d"], ["ordnerlink"], ["dateilink"]], (rel) => done.push(rel.join("/")));
+        expect(done).toEqual(["a", "d", "ordnerlink", "dateilink"]);
+        expect(readdirSync(root)).toEqual(["bleibt"]);
+        expect(readFileSync(path.join(outside, "geheim.txt"), "utf8")).toBe("geheim");
+      });
+
+      it("beim ersten Fehler ist Schluss: Früheres ist gelöscht und gemeldet, Späteres bleibt", async () => {
+        put("a");
+        put("c");
+        const done: string[] = [];
+        expect(await code(files.removeMany([["a"], ["fehlt"], ["c"]], (rel) => done.push(rel.join("/"))))).toBe("notFound");
+        expect(done).toEqual(["a"]);
+        expect(readdirSync(root)).toEqual(["c"]);
+      });
+
+      it("prüft vorher alle Pfade: die Wurzel oder ein ungültiger Name löscht nichts", async () => {
+        put("a");
+        expect(await code(files.removeMany([["a"], []]))).toBe("rootForbidden");
+        expect(await code(files.removeMany([["a"], ["x/y"]]))).toBe("invalidName");
+        expect(readdirSync(root)).toEqual(["a"]);
+      });
+
+      it("löscht nichts außerhalb der Wurzel", async () => {
+        symlinkSync(outside, inRoot("raus"));
+        put("a");
+        expect(await code(files.removeMany([["a"], ["raus", "geheim.txt"]]))).toBe("outsideRoot");
+        expect(readFileSync(path.join(outside, "geheim.txt"), "utf8")).toBe("geheim");
+      });
+    });
+
     describe("rename", () => {
       it("benennt um und verschiebt Dateien, Ordner und Symlinks", async () => {
         put("a", "abc");

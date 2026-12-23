@@ -111,3 +111,12 @@ describe("hintCodes der Host-Prüfung", () => {
     expect(missingHintCodes(codes)).toEqual([]);
   });
 });
+
+describe("Hinweis zum ZIP auf Fremdhosts", () => {
+  it("steht als eigener Text in beiden Sprachen, der allgemeine ioError-Text bleibt neutral", () => {
+    for (const dict of [en, de] as Record<string, string>[]) {
+      expect(dict["files.zipHintRemote"]).toMatch(/ZIP/);
+      expect(dict["err.files.ioError"]).not.toMatch(/ZIP/);
+    }
+  });
+});
