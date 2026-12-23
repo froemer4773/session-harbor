@@ -70,7 +70,29 @@ Every host has four tabs: **Claude Code sessions** (list with status, Open, Star
 
 ![Terminal of a running Claude Code session in the browser with the buttons Palette, Files, Disconnect, Restart and Stop](docs/images/en/terminal.png)
 
-A click on **Open** shows the running session in a terminal in the browser. At the top right are **Palette** (insert saved texts with one tap, for example install commands; managed in the settings), **Files**, **Disconnect** (closes only the connection, the session keeps running in tmux), **Restart** and **Stop**. You close the page, the session keeps running.
+A click on **Open** shows the running session in a terminal in the browser. At the top right are **Palette** (insert saved skills, prompts and commands with one tap, see [below](#the-palette-favourite-skills-and-proven-prompts-always-at-hand)), **Files**, **Disconnect** (closes only the connection, the session keeps running in tmux), **Restart** and **Stop**. You close the page, the session keeps running.
+
+### The palette: favourite skills and proven prompts always at hand
+
+<p>
+  <img src="docs/images/en/palette.png" alt="Palette in the terminal of a session: saved texts to tap, such as install a skill, run tests, review before commit" width="49%">
+  <img src="docs/images/en/einstellungen-palette.png" alt="Palette in the settings: label, text, Enter checkbox, sorting and removing" width="49%">
+</p>
+
+The palette is your **central text store for Claude Code**. You set up once what you need again and again, and bring it back in any session with **one tap**: in new projects just like in old ones, on every host, on the desktop and on the phone. No searching, no retyping, no pile of notes.
+
+- **Install favourite skills and plugins:** Save the install command (for example `/plugin install …`) once and play it into a fresh session right away, instead of looking it up every time.
+- **Proven prompts:** review before commit, "run the tests and fix failures", "carry on with the last task", your rules for commit messages or refactorings. What worked well is ready again in the next project.
+- **Command lines:** `git status -sb`, build and test commands, or any line you otherwise type all the time.
+
+**Central:** The palette belongs to your user, not to a session. A new Claude Code session needs no setup for it; the entries are there immediately, in all sessions on all hosts.
+
+**How it works:**
+
+1. **Create:** Settings → Palette → "Add entry": a label (shown on the button) and a text (may have several lines). With "Press Enter after inserting" the text is sent right away; without the checkmark it is only inserted, and you can adjust it before sending. Sort with the arrows, "Save" applies the list.
+2. **Use:** In the terminal of a session tap "Palette" at the top, tap the entry, done: the text appears in the session.
+
+**Limits:** at most 100 entries, label up to 60 and text up to 2000 characters, no control characters (except line break and tab), because they would act like key presses when inserted. The texts are stored **unencrypted** in the database: do not store keys or passwords. The palette is not part of the backup of the sessions; it lives in the database `data/tmux-manager.db`.
 
 ### Files of a session
 
@@ -102,6 +124,7 @@ On the phone, a **tab bar** at the bottom replaces the sidebar (Dashboard, Claud
 - Sessions start again by themselves after a restart of the machine (autostart, `--continue`).
 - Several machines in one place: the machine the app runs on, and further Linux hosts over SSH.
 - A shell on the host for updates and installations, without additional remote maintenance software.
+- Your favourite skills, proven prompts and command lines live centrally in the **palette** and are at hand in every new project with one tap.
 
 ## And what about Remote Control, Claude Desktop and other tools?
 
@@ -174,7 +197,7 @@ Done: sign-in (password and passkey, switchable to passkey only, sign-in name ch
 - **Dashboard** (also a click on the icon and title): the host list with "Add host".
 - **Hosts:** all hosts to jump to (the Raspberry Pi the app runs on, and further ones).
 - **Claude Code:** all sessions with status, grouped by host, with a direct jump to the terminal.
-- **Settings:** the **palette** (saved texts you insert in the terminal with one tap), "Install as an app" and "About SessionHarbor" (version, commit, build date).
+- **Settings:** the **palette** (your favourite skills, prompts and commands that you insert in the terminal with one tap, see above), "Install as an app" and "About SessionHarbor" (version, commit, build date).
 - At the very bottom the **profile** with the sign-in name (password, passkeys, sign-in name, sign out).
 
 **Host page:** At the top the name and status of the host, below it the tabs. There are **Shell**, **Details** and **Backup**. **Claude Code sessions** comes first and appears only where it is usable: on the Raspberry Pi always, on other hosts once tmux and Claude Code are installed there.

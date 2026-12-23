@@ -27,6 +27,24 @@ async function newPage(viewport, scale, rail, lang) {
   return page;
 }
 
+// Erfundene Palette-Einträge (Beispiele für die Bilder), je Sprache.
+const PALETTE = {
+  de: [
+    { label: "Lieblings-Skill installieren", text: "/plugin install mein-skill@mein-marktplatz", send: true },
+    { label: "Tests laufen lassen, Fehler beheben", text: "Führe die Tests aus und behebe fehlgeschlagene Tests, ohne die Tests selbst zu ändern.", send: true },
+    { label: "Code-Review vor dem Commit", text: "Prüfe meine ungespeicherten Änderungen auf Fehler, unklare Namen und fehlende Tests. Ändere noch nichts.", send: false },
+    { label: "Git-Stand", text: "git status -sb", send: true },
+    { label: "Weitermachen", text: "Bitte mach an der letzten Aufgabe weiter.", send: true },
+  ],
+  en: [
+    { label: "Install my favourite skill", text: "/plugin install my-skill@my-marketplace", send: true },
+    { label: "Run tests, fix failures", text: "Run the tests and fix failing tests without changing the tests themselves.", send: true },
+    { label: "Review before commit", text: "Review my uncommitted changes for bugs, unclear names and missing tests. Do not change anything yet.", send: false },
+    { label: "Git status", text: "git status -sb", send: true },
+    { label: "Carry on", text: "Please carry on with the last task.", send: true },
+  ],
+};
+
 for (const lang of langs) {
   const out = path.resolve(lang === "en" ? "docs/images/en" : "docs/images");
   mkdirSync(out, { recursive: true });
@@ -42,8 +60,18 @@ for (const lang of langs) {
   await page.locator(".session-row", { hasText: "webshop" }).locator("button[aria-label]").first().click().catch(() => {});
   await settle(page, 1500);
   await shot(page, "dateien.png");
+  await page.evaluate((entries) => fetch("/api/palette", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ entries }) }), PALETTE[lang]);
   await page.goto(base + "/#/terminal/1"); await settle(page, 2500);
   await shot(page, "terminal.png");
+  // Palette im Terminal öffnen
+  await page.getByRole("button", { name: "Palette" }).first().click(); await settle(page, 800);
+  await shot(page, "palette.png");
+  await page.keyboard.press("Escape");
+  // Palette pflegen in den Einstellungen
+  await page.goto(base + "/#/einstellungen"); await settle(page, 1500);
+  await page.getByRole("heading", { name: "Palette" }).first().evaluate((el) => el.scrollIntoView({ block: "start" })).catch(() => {});
+  await settle(page, 500);
+  await shot(page, "einstellungen-palette.png");
   await page.goto(base + "/#/hosts/1/details"); await settle(page, 2500);
   await shot(page, "host-details.png");
 
