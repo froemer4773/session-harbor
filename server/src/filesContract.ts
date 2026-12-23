@@ -108,6 +108,16 @@ export function describeSessionFiles(
       expect(skipped).toBe(1);
     });
 
+    it("behält ein BOM am Anfang eines Namens: beide Namen stehen getrennt in der Liste und lassen sich ansprechen", async () => {
+      put("foo", "plain");
+      put("\uFEFFfoo", "bom");
+      expect((await files.list([])).entries.map((e) => e.name).sort()).toEqual(["foo", "\uFEFFfoo"]);
+      expect((await files.stat(["\uFEFFfoo"])).size).toBe(3);
+      expect(await text((await files.read(["\uFEFFfoo"])).stream)).toBe("bom");
+      await files.remove(["\uFEFFfoo"]);
+      expect(readFileSync(inRoot("foo"), "utf8")).toBe("plain");
+    });
+
     it("zeigt Symlinks als link, auch bei Ziel innerhalb der Wurzel", async () => {
         put("ziel.txt");
         symlinkSync("ziel.txt", inRoot("innen"));
@@ -201,6 +211,20 @@ export function describeSessionFiles(
           expect(await code(files.read(["zu", "x"]))).toBe("ioError");
           expect(await code(files.mkdir(["zu", "x"]))).toBe("ioError");
           expect(await code(files.remove(["zu", "x"]))).toBe("ioError");
+        } finally {
+          chmodSync(inRoot("zu"), 0o755);
+        }
+      });
+
+      it.skipIf(process.getuid?.() === 0)("meldet einen Symlink auf ein Ziel ohne Zugriffsrecht als ioError, nicht als notFound (als root gelten Rechte nicht)", async () => {
+        mkdirSync(inRoot("zu"));
+        put("zu/x");
+        symlinkSync("zu/x", inRoot("l"));
+        symlinkSync("zu/x", inRoot("l2"));
+        chmodSync(inRoot("zu"), 0);
+        try {
+          expect(await code(files.read(["l"]))).toBe("ioError");
+          expect(await code(files.list(["l2", "y"]))).toBe("ioError");
         } finally {
           chmodSync(inRoot("zu"), 0o755);
         }

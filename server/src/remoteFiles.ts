@@ -5,7 +5,9 @@ import type { FileEntry, SessionFiles } from "./sessionTargets.js";
 import { shq, type RunResult, type SshProc } from "./ssh.js";
 
 // Dateischicht des Datei-Explorers für den Projektordner einer Session auf einem Fremdhost (Linux mit POSIX-sh und
-// GNU-Werkzeugen: realpath, find -printf, stat -c, ln -T, mv -T, chmod --reference). Dieselben Regeln wie `localFiles`:
+// GNU-Werkzeugen: realpath, find -printf/-ignore_readdir_race, stat -c/-L, ln -T, mv -T, chmod, head -c, kill und sleep
+// für die Frist beim Öffnen, dazu /proc, über das die geöffnete Datei geprüft wird; BusyBox-Hosts und Hosts ohne /proc
+// scheitern mit ioError). Dieselben Regeln wie `localFiles`:
 // Die Eltern werden Teil für Teil aufgelöst und müssen unter der echten Wurzel bleiben, das letzte Teil wird nie
 // verfolgt (nur `read` und `list` folgen einem Symlink, wenn sein Ziel unter der Wurzel liegt).
 //
@@ -55,10 +57,20 @@ rp() {
   RP=\${RP%x}
   RP=\${RP%"$NL"}
 }
-rp "$1" || { if [ -e "$1" ]; then exit 1; fi; exit 42; }
+inside() { case "$1" in "$R"|"$R"/*) return 0;; esac; return 1; }
+# Warum ließ sich ein Pfad nicht auflösen? Fehlt er (42) oder darf man nicht hin (1, ioError wie lokal)? Ein Nicht-Ordner
+# unterwegs ist 45, alles andere ioError. Die Meldung von stat steht auf Englisch (LC_ALL=C).
+rpfail() {
+  M=$(LC_ALL=C stat -L -- "$1" 2>&1 >/dev/null) || true
+  case "$M" in
+    *"No such file or directory") exit 42;;
+    *"Not a directory") exit 45;;
+  esac
+  exit 1
+}
+rp "$1" || rpfail "$1"
 ROOT=$RP
 R=\${ROOT%/}
-inside() { case "$1" in "$R"|"$R"/*) return 0;; esac; return 1; }
 # Ohne Suchrecht im Ordner lässt sich nichts darin ansprechen: ioError, wie lokal (nicht notFound).
 searchable() { if [ ! -x "$D" ]; then exit 1; fi; }
 resolve() {
@@ -70,7 +82,7 @@ resolve() {
   for p in "$@"; do
     if [ ! -d "$D" ]; then exit 45; fi
     searchable
-    rp "$D/$p" || { if [ -e "$D/$p" ]; then exit 1; fi; exit 42; }
+    rp "$D/$p" || rpfail "$D/$p"
     D=$RP
     inside "$D" || exit 41
   done
@@ -103,12 +115,16 @@ find "$T" -maxdepth 0 -printf '${FIND_FIELDS}'
 const READ = `${PRELUDE}resolve "$2"
 searchable
 T="$D/$3"
-rp "$T" || { if [ -e "$T" ]; then exit 1; fi; exit 42; }
+rp "$T" || rpfail "$T"
 REAL=$RP
 inside "$REAL" || exit 41
 if [ -d "$REAL" ]; then exit 44; fi
 [ -f "$REAL" ] || exit 1
+# Wurde die Datei inzwischen durch eine FIFO ersetzt, blockiert das Öffnen: Eine Frist (Argument 4) beendet das Skript dann.
+( sleep "$4"; kill $$ ) >/dev/null 2>&1 </dev/null &
+WD=$!
 exec 3<"$REAL" || exit 1
+kill "$WD" 2>/dev/null || true
 rp /proc/self/fd/3 2>/dev/null || exit 1
 inside "$RP" || exit 41
 STF=$(stat -L -c '%f %s' /proc/self/fd/3) || exit 1
@@ -231,9 +247,11 @@ export interface RemoteFilesDeps {
   root(): Promise<string>;
   /** Höchstens so lange ohne Fortschritt warten (Standard 45 s; der ssh-Prozess hat darunter 30 s Leerlauf). */
   idleMs?: number;
+  /** Frist in Sekunden für das Öffnen einer Datei beim Lesen (Standard 5), gegen eine FIFO, die den Platz der Datei einnimmt. */
+  openTimeoutSec?: number;
 }
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }) // ignoreBOM: ein BOM am Anfang gehört zum Namen;
 const MAX_LIST_BYTES = 64 * 1024 * 1024;
 const joinRel = (parts: string[]) => parts.join("/");
 
@@ -423,7 +441,13 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         await guard(
           Promise.race([
             new Promise<void>((resolve, reject) => {
-              stdin.write(buf, (err) => (err ? reject(new FilesError("ioError", "file operation failed")) : resolve()));
+              stdin.write(buf, (err) => {
+                if (!err) return resolve();
+                // Schreibfehler (EPIPE): Der Prozess ist meist schon beendet; sein Exit-Code sagt, warum (z. B. 41).
+                Promise.race([proc.exit, new Promise<null>((r) => setTimeout(() => r(null), idleMs))]).then((code) =>
+                  reject(code === 0 || code === null ? new FilesError("ioError", "file operation failed") : exitError(code)),
+                );
+              });
             }),
             gone,
           ]),
@@ -481,7 +505,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     read: (rel) =>
       translated(async () => {
         const { parent, name } = locate(rel);
-        const proc = await start(READ, parent, name);
+        const proc = await start(READ, parent, name, String(deps.openTimeoutSec ?? 5));
         try {
           return await openRead(proc);
         } catch (err) {

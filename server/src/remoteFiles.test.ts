@@ -209,6 +209,39 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(readdirSync(env.outside)).toEqual(["geheim.txt"]);
     });
 
+    it("meldet bei einem früh endenden Prozess den Exit-Code, nicht den Schreibfehler (großer Upload, Ziel nach draußen getauscht)", async () => {
+      mkdirSync(inRoot("sub"));
+      const ssh = new ShSsh();
+      const files = remoteFiles({
+        exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+        spawn(c) {
+          if (c.includes("exec cat")) {
+            renameSync(inRoot("sub"), inRoot("sub.alt"));
+            symlinkSync(env.outside, inRoot("sub"));
+          }
+          return ssh.spawn(sshArgsFor(c), { timeout: 20_000 });
+        },
+        root: async () => env.root,
+      });
+      for (let i = 0; i < 5; i++) {
+        mkdirSync(inRoot("sub"), { recursive: true });
+        const big = Readable.from((async function* () {
+          for (let k = 0; k < 40; k++) yield Buffer.alloc(256 * 1024, 1);
+        })());
+        expect(await code(files.write(["sub", `a${i}`], big, opts({ maxBytes: 100 * 1024 * 1024 })))).toBe("outsideRoot");
+        rmSync(inRoot("sub"), { force: true });
+        rmSync(inRoot("sub.alt"), { recursive: true, force: true });
+      }
+      expect(readdirSync(env.outside)).toEqual(["geheim.txt"]);
+    });
+
+    it("hängt bei einer FIFO anstelle der Datei nicht, sondern meldet sofort ioError", async () => {
+      spawnSync("mkfifo", [inRoot("fifo")]);
+      const t0 = Date.now();
+      expect(await code(env.files.read(["fifo"]))).toBe("ioError");
+      expect(Date.now() - t0).toBeLessThan(3000);
+    });
+
     it("löscht auch über die alte Gesamtgrenze hinaus, solange Fortschritt kommt, und bricht bei Stillstand ab", async () => {
       put("a");
       const ssh = new ShSsh();
