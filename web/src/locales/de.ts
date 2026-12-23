@@ -521,7 +521,6 @@ export const de: Record<Key, string> = {
   "terminalView.aria": "Claude Code Session {name}",
   "terminalView.back": "Zurück zur Liste der Claude Code Sessions",
   "terminalView.switch": "Claude Code Session wechseln",
-  "terminalView.rename": "Umbenennen",
   "terminalView.disconnect": "Trennen",
   "terminalView.disconnectTitle": "Verbindung schließen. Die Claude Code Session läuft weiter.",
   "terminalView.detached": "○ getrennt",

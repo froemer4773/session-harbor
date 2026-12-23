@@ -520,7 +520,6 @@ export const en = {
   "terminalView.aria": "Claude Code session {name}",
   "terminalView.back": "Back to the list of Claude Code sessions",
   "terminalView.switch": "Switch Claude Code session",
-  "terminalView.rename": "Rename",
   "terminalView.disconnect": "Disconnect",
   "terminalView.disconnectTitle": "Close the connection. The Claude Code session keeps running.",
   "terminalView.detached": "○ disconnected",
