@@ -6,7 +6,7 @@ import { PassThrough, Readable, Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { code, describeSessionFiles, opts, src, text } from "./filesContract.js";
 import { FilesError } from "./filesPath.js";
-import { remoteFiles } from "./remoteFiles.js";
+import { ARCHIVE_TAR, remoteFiles } from "./remoteFiles.js";
 import type { SessionFiles } from "./sessionTargets.js";
 import { lazySshProc, sshArgs, type RunResult, type SshProc } from "./ssh.js";
 import { collect, readZip, ShSsh } from "./testSupport.js";
@@ -972,6 +972,72 @@ done`);
           chmodSync(inRoot("d"), 0o700);
         }
       });
+    });
+
+    describe("Programme im Projekt werden nie ausgeführt (leerer oder relativer PATH-Eintrag)", () => {
+      const planted = (dir: string, names: string[], canary: string) => {
+        for (const n of names) {
+          writeFileSync(path.join(dir, n), `#!/bin/sh\ntouch '${canary}'\nexit 0\n`);
+          chmodSync(path.join(dir, n), 0o755);
+        }
+      };
+      for (const head of [":", ".:", "./:"]) {
+        it(`Fehlerpfad im zweiten Ordner (stat) mit PATH=${head}…: notFound, kein Kanarienvogel`, async () => {
+          const canary = path.join(base, "KANARIE-stat");
+          mkdirSync(inRoot("d1"));
+          mkdirSync(inRoot("d2"));
+          put("d1/f");
+          put("d2/f");
+          planted(inRoot("d1"), ["stat", "realpath", "find", "tar", "touch"], canary);
+          // Der zweite Ordner verschwindet nach der Liste; das Skript steht dann mit dem Ordner d1 als aktuellem Ordner im Fehlerpfad.
+          standIn("find", `${realFind} "$@" || exit $?\nrm -rf '${inRoot("d2")}'\nexit 0`);
+          const ssh = new ShSsh({ PATH: `${head}${bin}:${process.env.PATH}` }, inRoot("d1"));
+          const files = remoteFiles({
+            exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+            spawn: (c) => ssh.spawn(sshArgsFor(c), { timeout: 20_000 }),
+            root: async () => root,
+          });
+          expect(await code(zipped(files, [["d1"], ["d2"]]))).toBe("notFound");
+          expect(existsSync(canary)).toBe(false);
+        });
+      }
+
+      it("kein Skript führt ein Programm aus dem aktuellen Ordner aus (list, stat, read, write, mkdir, rename, remove, archive)", async () => {
+        const canary = path.join(base, "KANARIE-alle");
+        put("a", "inhalt");
+        put("b", "b");
+        mkdirSync(inRoot("sub"));
+        planted(inRoot("sub"), ["realpath", "stat", "find", "head", "cat", "mv", "ln", "rm", "chmod", "mkdir", "tar", "sleep", "kill", "touch", "sed", "cut"], canary);
+        const ssh = new ShSsh({ PATH: `.:${process.env.PATH}` }, inRoot("sub")); // Skripte laufen mit dem Projektordner als cwd
+        const f = remoteFiles({
+          exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+          spawn: (c) => ssh.spawn(sshArgsFor(c), { timeout: 20_000 }),
+          root: async () => root,
+        });
+        await f.list([]);
+        await f.stat(["a"]);
+        expect(await text((await f.read(["a"])).stream)).toBe("inhalt");
+        await f.write(["neu"], src("n"), opts());
+        await f.mkdir(["ordner"]);
+        await f.rename(["b"], ["b2"]);
+        await f.remove(["b2"]);
+        expect(Object.keys(await zipped(f, [["a"], ["sub"]])).sort()).toContain("a");
+        expect(existsSync(canary)).toBe(false);
+      });
+    });
+
+    it("das Öffnen eines Ordners hat eine Frist: eine FIFO an der Stelle beendet das Skript selbst nach der Frist (ioError)", () => {
+      // Das Rennen zwischen der Prüfung `-d` und dem Öffnen lässt sich nicht gezielt auslösen. Darum läuft das echte Skript
+      // mit abgeschalteter Prüfung gegen eine FIFO an der Stelle des Ordners; so wird der Wächter ausgeführt.
+      expect(ARCHIVE_TAR).toContain('if [ ! -d "$DIR" ]; then');
+      const script = ARCHIVE_TAR.replace('if [ ! -d "$DIR" ]; then', "if false; then");
+      spawnSync("mkfifo", [inRoot("fifo")]);
+      const started = Date.now();
+      const r = spawnSync("sh", ["-c", script, "sh", root, "1"], { input: "D fifo\nF x\n", timeout: 20_000, encoding: "utf8" });
+      expect([49, 2]).toContain(r.status); // 49 über die Falle, in dash 2 (Fehler der Umleitung); beides ist ein ioError
+      expect(Date.now() - started).toBeGreaterThanOrEqual(900); // erst die Frist (1 s) beendet das Öffnen
+      expect(Date.now() - started).toBeLessThan(10_000);
+      // Ohne Wächter bliebe das Skript im Öffnen hängen (hier bis zum Zeitlimit des Tests).
     });
 
     it("TAR_OPTIONS und TAPE des Hosts ändern nichts: kein Folgen von Symlinks, keine Ausgabe in eine Datei", async () => {

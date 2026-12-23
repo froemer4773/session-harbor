@@ -52,6 +52,17 @@ async function translated<T>(fn: () => Promise<T>): Promise<T> {
 const PRELUDE = `set -eu
 set -f
 unset TAR_OPTIONS TAPE
+# PATH nur aus absoluten Einträgen: Ein leerer oder relativer Eintrag (".") ließe ein Programm aus dem aktuellen Ordner laufen,
+# etwa eine im Projekt abgelegte Datei namens stat oder tar. Ohne einen einzigen absoluten Eintrag gilt /usr/bin:/bin.
+_P=
+_ifs=$IFS
+IFS=:
+for _d in \${PATH:-}; do
+  case "$_d" in /*) _P="$_P\${_P:+:}$_d";; esac
+done
+IFS=$_ifs
+PATH=\${_P:-/usr/bin:/bin}
+export PATH
 NL=$(printf '\\nx')
 NL=\${NL%x}
 rp() {
@@ -277,7 +288,20 @@ done
 // -f -: immer nach stdout (eine gesetzte TAPE-Variable des Hosts darf nichts umlenken, TAR_OPTIONS ebenso, beide sind
 // im Vorspann gelöscht). Kein --ignore-failed-read: Gelöschtes, nicht Lesbares, Gekürztes oder Gewachsenes lässt tar mit
 // Exit ≠ 0 enden (set -e), und das Skript bricht ab.
-const ARCHIVE_TAR = `${PRELUDE}# Kein eval: feste Umleitungen je Kennung, der Ordnername steht immer in Anführungszeichen und wird nie als Code gelesen.
+export const ARCHIVE_TAR = `${PRELUDE}# Kein eval: feste Umleitungen je Kennung, der Ordnername steht immer in Anführungszeichen und wird nie als Code gelesen.
+# Öffnen mit Frist (wie READ): Ersetzt jemand einen Ordner nach der Prüfung durch eine FIFO, blockiert das Öffnen. Der Wächter
+# beendet das Skript dann nach $2 Sekunden mit Code 49 (ioError, nie 255 = „Host nicht erreichbar“); ohne ihn bliebe die
+# entfernte Shell nach dem Ende der ssh-Verbindung hängen. Der Wächter zählt in kurzen Schritten und endet selbst, sobald
+# die Kennung offen ist.
+OPEN_SEC=$2
+guardedopen() {
+  trap 'exit 49' TERM
+  ( i=0; max=$(( OPEN_SEC * 5 )); while [ "$i" -lt "$max" ]; do sleep 0.2; if [ -e /proc/$$/fd/$1 ]; then exit 0; fi; i=$((i+1)); done; kill -TERM $$ ) >/dev/null 2>&1 </dev/null &
+  WD=$!
+  openfd "$1"
+  kill "$WD" 2>/dev/null || true
+  trap - TERM
+}
 openfd() {
   case "$1" in
     4) exec 4<"$DIR";;
@@ -326,6 +350,7 @@ while IFS= read -r LINE; do
   case "$LINE" in
     T) flush;;
     "D "*)
+      cd / # nie aus dem vorigen Projektordner heraus weiterarbeiten (alle Pfade unten sind absolut)
       FD=$((NFD + 4))
       NFD=$((NFD + 1))
       REL=\${LINE#D }
@@ -337,7 +362,7 @@ while IFS= read -r LINE; do
         if [ -e "$DIR" ]; then exit 45; fi
         rpfail "$DIR"
       fi
-      openfd "$FD"
+      guardedopen "$FD"
       cd -P /proc/self/fd/$FD || exit 1
       inside "$PWD" || exit 41
       ARGS="$ARGS\${ARGS:+$NL}-C$NL/proc/self/fd/$FD";;
@@ -739,7 +764,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
 
     async function nextEntry(): Promise<TarEntry> {
       if (!proc) {
-        proc = await start(ARCHIVE_TAR);
+        proc = await start(ARCHIVE_TAR, String(deps.openTimeoutSec ?? 5));
         onProc(proc);
         proc.stdin.on("error", () => {});
         const { text, counts } = tarRuns(wanted.map((w) => w.file));

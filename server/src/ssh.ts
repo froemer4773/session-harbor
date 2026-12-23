@@ -168,8 +168,8 @@ function execFileResult(file: string, args: string[], opts: { input?: string; ti
  * Startet `file` mit Strömen. Jeder Fluss auf stdout oder stdin setzt die Leerlaufuhr zurück; läuft sie ab, wird der
  * Prozess beendet. Von ssh und (in Tests) von einer lokalen Shell genutzt.
  */
-export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv }): SshProc {
-  const child = spawnProcess(file, args, { env: opts.env ?? sshEnv(), stdio: ["pipe", "pipe", "pipe"] });
+export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv; cwd?: string }): SshProc {
+  const child = spawnProcess(file, args, { env: opts.env ?? sshEnv(), cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
   let timer: NodeJS.Timeout | undefined;
   const touch = () => {
     clearTimeout(timer);

@@ -133,7 +133,7 @@ export class FakeSsh implements SshDeps {
  */
 export class ShSsh implements SshDeps {
   runs: string[] = [];
-  constructor(private env: NodeJS.ProcessEnv = {}) {}
+  constructor(private env: NodeJS.ProcessEnv = {}, private cwd?: string) {}
   private command(args: string[]) {
     const i = args.indexOf("--");
     return args.slice(i + 2).join(" ");
@@ -148,7 +148,7 @@ export class ShSsh implements SshDeps {
     const command = this.command(args);
     this.runs.push(command);
     return new Promise((resolve) => {
-      const child = execFile("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env }, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const child = execFile("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env }, cwd: this.cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
         resolve({ stdout: String(stdout), stderr: String(stderr), code: !e ? 0 : e.killed ? null : typeof e.code === "number" ? e.code : 255 });
       });
@@ -159,7 +159,7 @@ export class ShSsh implements SshDeps {
   spawn(args: string[], opts: { timeout: number }): SshProc {
     const command = this.command(args);
     this.runs.push(command);
-    return spawnWithIdleLimit("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env } });
+    return spawnWithIdleLimit("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env }, cwd: this.cwd });
   }
   writeKnownHosts() {
     return "/nonexistent/known_hosts";
