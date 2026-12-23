@@ -43,11 +43,11 @@ function toEntry(name: string, st: Stats): FileEntry {
 }
 
 const collator = new Intl.Collator("en", { sensitivity: "accent" });
-const byTypeAndName = (a: FileEntry, b: FileEntry) =>
+export const byTypeAndName = (a: FileEntry, b: FileEntry) =>
   Number(b.type === "dir") - Number(a.type === "dir") || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : 1);
 
 /** Lässt sich der Name über die Schnittstelle ansprechen? */
-function isAddressable(name: string): boolean {
+export function isAddressable(name: string): boolean {
   try {
     parseName(name);
     return true;
@@ -69,7 +69,7 @@ async function exists(p: string): Promise<boolean> {
 const existsError = () => new FilesError("exists", "target already exists");
 
 /** Name der Teildatei, siehe `isPartName`; lange Namen werden gekürzt, damit 255 Bytes nicht überschritten werden. */
-function partName(name: string): string {
+export function partName(name: string): string {
   let short = "";
   for (const ch of name) {
     if (Buffer.byteLength(short + ch) > 200) break;

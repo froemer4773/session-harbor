@@ -1,11 +1,12 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Readable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { crc32 } from "node:zlib";
 import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import type { PtyProcess } from "./terminal.js";
-import type { HostKey, RunResult, SshDeps } from "./ssh.js";
+import { execFile } from "node:child_process";
+import { spawnWithIdleLimit, type HostKey, type RunResult, type SshDeps, type SshProc } from "./ssh.js";
 
 // tmux-Attrappe: merkt sich Sessions im Speicher und protokolliert die Aufrufe.
 export class FakeTmux implements TmuxDriver {
@@ -105,6 +106,18 @@ export class FakeSsh implements SshDeps {
     }
     return this.result;
   }
+  /** Wie `run` über `handler`/`result`, aber als Strom: die Eingabe auf stdin wird gesammelt und ignoriert. */
+  spawn(args: string[]): SshProc {
+    const i = args.indexOf("--");
+    const r = this.handler ? this.handler(args.slice(i + 2).join(" ")) : this.result;
+    return {
+      stdin: new Writable({ write: (_c, _e, cb) => cb() }),
+      stdout: Readable.from(r.stdout ? [Buffer.from(r.stdout)] : []),
+      stderr: Promise.resolve(r.stderr),
+      exit: Promise.resolve(r.code),
+      kill() {},
+    };
+  }
   writeKnownHosts(id: number, content: string) {
     this.known.set(id, content);
     return `/data/ssh/known_hosts/${id}`;
@@ -112,6 +125,46 @@ export class FakeSsh implements SshDeps {
   removeKnownHosts(id: number) {
     this.known.delete(id);
   }
+}
+
+/**
+ * ssh-Attrappe, die den Befehl (der Teil nach „-- ADRESSE“) lokal mit `sh -c` ausführt, ohne ssh. So laufen die
+ * echten Skripte der Dateischicht gegen einen Wegwerf-Ordner. `env` ergänzt die Umgebung (z. B. ein vorgeschalteter PATH).
+ */
+export class ShSsh implements SshDeps {
+  runs: string[] = [];
+  constructor(private env: NodeJS.ProcessEnv = {}) {}
+  private command(args: string[]) {
+    const i = args.indexOf("--");
+    return args.slice(i + 2).join(" ");
+  }
+  async ensureKey() {
+    return { keyFile: "/nonexistent/key", publicKey: "" };
+  }
+  async scanHostKeys(): Promise<HostKey[]> {
+    return [];
+  }
+  run(args: string[], opts: { input?: string; timeout: number }): Promise<RunResult> {
+    const command = this.command(args);
+    this.runs.push(command);
+    return new Promise((resolve) => {
+      const child = execFile("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env }, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
+        resolve({ stdout: String(stdout), stderr: String(stderr), code: !e ? 0 : e.killed ? null : typeof e.code === "number" ? e.code : 255 });
+      });
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(opts.input ?? "");
+    });
+  }
+  spawn(args: string[], opts: { timeout: number }): SshProc {
+    const command = this.command(args);
+    this.runs.push(command);
+    return spawnWithIdleLimit("sh", ["-c", command], { timeout: opts.timeout, env: { ...process.env, ...this.env } });
+  }
+  writeKnownHosts() {
+    return "/nonexistent/known_hosts";
+  }
+  removeKnownHosts() {}
 }
 
 /** Liest einen Strom ganz ein; ein Fehler des Stroms lehnt ab. */

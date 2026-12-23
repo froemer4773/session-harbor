@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn as spawnProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { PassThrough, Writable, type Readable } from "node:stream";
 
 // ---------------------------------------------------------------------------------------------
 // Eingaben prüfen. Die Prüfung schützt vor Optionen im Argument (z. B. „-oProxyCommand=…“); `--` ist nur
@@ -76,6 +77,10 @@ export function sshArgs(opts: {
   ];
 }
 
+// Setzt einen Wert in einfache Anführungszeichen für die Shell des Fremdhosts. Die Bausteine sind schon streng
+// geprüft (Namen, Ordner); das Anführen ist die zweite Absicherung, auch gegen zsh („=name“ würde dort expandiert).
+export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
 // ---------------------------------------------------------------------------------------------
 // Host-Schlüssel (Fingerabdruck)
 
@@ -113,6 +118,17 @@ export interface RunResult {
   code: number | null; // null bei Zeitüberschreitung
 }
 
+/** Ein laufender ssh-Prozess mit Strömen (für große Dateien, die nicht in den Speicher passen). */
+export interface SshProc {
+  stdin: Writable;
+  stdout: Readable;
+  /** Die ersten 4 KB von stderr; erfüllt, wenn der Prozess zu Ende ist. */
+  stderr: Promise<string>;
+  /** Exit-Code; null, wenn der Prozess beendet wurde (kill oder Leerlauf), 255 bei ssh-Fehlern (auch: ssh fehlt). */
+  exit: Promise<number | null>;
+  kill(): void;
+}
+
 export interface SshDeps {
   /** Schlüsselpaar der App; wird beim ersten Aufruf erzeugt. */
   ensureKey(): Promise<{ keyFile: string; publicKey: string }>;
@@ -120,6 +136,8 @@ export interface SshDeps {
   scanHostKeys(address: string, port: number): Promise<HostKey[]>;
   /** Startet ssh und schreibt `input` auf stdin. */
   run(args: string[], opts: { input?: string; timeout: number }): Promise<RunResult>;
+  /** Startet ssh mit Strömen. `timeout`: Leerlauf in ms ohne Fluss auf stdin oder stdout, danach `kill()`. */
+  spawn(args: string[], opts: { timeout: number }): SshProc;
   /** Schreibt die known_hosts-Datei eines Hosts und gibt den Pfad zurück. */
   writeKnownHosts(hostId: number, content: string): string;
   removeKnownHosts(hostId: number): void;
@@ -144,6 +162,93 @@ function execFileResult(file: string, args: string[], opts: { input?: string; ti
     if (opts.input !== undefined) child.stdin?.end(opts.input);
     else child.stdin?.end();
   });
+}
+
+/**
+ * Startet `file` mit Strömen. Jeder Fluss auf stdout oder stdin setzt die Leerlaufuhr zurück; läuft sie ab, wird der
+ * Prozess beendet. Von ssh und (in Tests) von einer lokalen Shell genutzt.
+ */
+export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv }): SshProc {
+  const child = spawnProcess(file, args, { env: opts.env ?? sshEnv(), stdio: ["pipe", "pipe", "pipe"] });
+  let timer: NodeJS.Timeout | undefined;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(kill, opts.timeout);
+  };
+  const kill = () => {
+    clearTimeout(timer);
+    child.kill();
+    child.stdout.destroy();
+    child.stdin.destroy();
+  };
+  touch();
+  child.stdout.on("data", touch);
+  child.stdin.on("error", () => {}); // Prozess früh beendet (EPIPE): das Ergebnis kommt über `exit`
+  const stdin = new Writable({
+    write(chunk, _enc, cb) {
+      touch();
+      child.stdin.write(chunk, (err) => {
+        touch();
+        cb(err ?? undefined);
+      });
+    },
+    final(cb) {
+      child.stdin.end(() => cb());
+    },
+    destroy(err, cb) {
+      child.stdin.destroy();
+      cb(err);
+    },
+  });
+  const exit = new Promise<number | null>((resolve) => {
+    child.once("error", () => {
+      clearTimeout(timer);
+      resolve(255); // ssh nicht startbar
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+  const stderr = new Promise<string>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    child.stderr.on("data", (c: Buffer) => {
+      if (size < 4096) chunks.push(c.subarray(0, 4096 - size));
+      size += c.length;
+    });
+    const done = () => resolve(Buffer.concat(chunks).toString("utf8"));
+    child.stderr.once("close", done);
+    child.once("error", done);
+  });
+  return { stdin, stdout: child.stdout, stderr, exit, kill };
+}
+
+/** Wie `spawn`, aber die Argumente liegen erst später vor (z. B. nach dem Erzeugen des Schlüssels). */
+export function lazySshProc(make: () => Promise<SshProc>): SshProc {
+  const procP = make();
+  let killed = false;
+  procP.then((p) => killed && p.kill(), () => {});
+  const stdout = new PassThrough();
+  procP.then((p) => p.stdout.pipe(stdout), () => stdout.end());
+  const stdin = new Writable({
+    write(chunk, _enc, cb) {
+      procP.then((p) => p.stdin.write(chunk, (err) => cb(err ?? undefined)), () => cb(new Error("ssh not started")));
+    },
+    final(cb) {
+      procP.then((p) => p.stdin.end(() => cb()), () => cb());
+    },
+  });
+  return {
+    stdin,
+    stdout,
+    stderr: procP.then((p) => p.stderr, () => ""),
+    exit: procP.then((p) => p.exit, () => 255),
+    kill() {
+      killed = true;
+      procP.then((p) => p.kill(), () => {});
+    },
+  };
 }
 
 export function realSshDeps(dir: string): SshDeps {
@@ -174,6 +279,7 @@ export function realSshDeps(dir: string): SshDeps {
       return parseKeyscan(r.stdout);
     },
     run: (args, opts) => execFileResult("ssh", args, opts),
+    spawn: (args, opts) => spawnWithIdleLimit("ssh", args, opts),
     writeKnownHosts(hostId, content) {
       const d = path.join(dir, "known_hosts");
       mkdirSync(d, { recursive: true, mode: 0o700 });

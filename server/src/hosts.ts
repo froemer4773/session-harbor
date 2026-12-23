@@ -10,6 +10,7 @@ import {
   isValidAddress,
   isValidHostPath,
   isValidPort,
+  lazySshProc,
   SSH_USER_RE,
   sshArgs,
   type RunResult,
@@ -30,6 +31,8 @@ function problem(code: string, message: string, params?: Record<string, string |
 }
 const CACHE_MS = 5_000;
 const CHECK_TIMEOUT_MS = 25_000;
+// Leerlauf, nach dem ein Datenstrom zu einem Fremdhost (Dateien) abgebrochen wird.
+const FILES_IDLE_MS = 30_000;
 
 interface HostRow extends SshTarget {
   id: number;
@@ -201,6 +204,8 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     if (!row) return undefined;
     const target = remoteTarget({
       exec: async (command) => ssh.run(await connectArgs(row, { command: [command] }), { timeout: SESSION_CMD_TIMEOUT_MS }),
+      spawn: (command) =>
+        lazySshProc(async () => ssh.spawn(await connectArgs(row, { command: [command] }), { timeout: FILES_IDLE_MS })),
       attachArgs: async (command) => ({ file: "ssh", args: await connectArgs(row, { tty: true, command: [command] }) }),
       ...(row.projects_dir ? { projectsDir: row.projects_dir } : {}),
       ...(row.claude_path ? { claudePath: row.claude_path } : {}),

@@ -4,7 +4,8 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { FilesError } from "./filesPath.js";
 import { localFiles } from "./localFiles.js";
-import { DEFAULT_CLAUDE_PATH, DEFAULT_PROJECTS_DIR, expandHome, type RunResult } from "./ssh.js";
+import { remoteFiles } from "./remoteFiles.js";
+import { DEFAULT_CLAUDE_PATH, DEFAULT_PROJECTS_DIR, expandHome, shq, type RunResult, type SshProc } from "./ssh.js";
 import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import { trustFolder } from "./trust.js";
 
@@ -121,9 +122,7 @@ export function localTarget(cfg: LocalTargetConfig): SessionTarget {
   };
 }
 
-// Setzt einen Wert in einfache Anführungszeichen für die Shell des Fremdhosts. Die Bausteine sind schon streng
-// geprüft (Namen, Ordner); das Anführen ist die zweite Absicherung, auch gegen zsh („=name“ würde dort expandiert).
-export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+export { shq };
 
 const firstLine = (s: string) => s.split(/\r?\n/).find((l) => l.trim())?.trim().slice(0, 200) ?? "";
 
@@ -157,6 +156,8 @@ export function sshTmuxDriver(exec: (command: string) => Promise<RunResult>): Tm
 // Ziel auf einem Fremdhost. `exec` führt einen Befehl per SSH aus, `attachArgs` liefert den ssh-Aufruf mit Terminal.
 export function remoteTarget(deps: {
   exec: (command: string) => Promise<RunResult>;
+  /** Startet einen Befehl mit Strömen (Dateien lesen und schreiben). */
+  spawn: (command: string) => SshProc;
   attachArgs: (command: string) => Promise<AttachCommand>;
   /** Projektordner und Claude-Pfad des Hosts („~/“ = Home des Hosts). Vorgaben, wenn nicht gesetzt. */
   projectsDir?: string;
@@ -169,6 +170,8 @@ export function remoteTarget(deps: {
   const getHome = () =>
     (home ??= deps.exec('printf %s "$HOME"').then((r) => {
       const h = r.stdout.trim();
+      // 255: ssh selbst ist gescheitert (Host nicht erreichbar); die Dateischicht meldet das als 502.
+      if (r.code === 255) throw new FilesError("hostUnreachable", "could not determine the host's home folder");
       if (r.code !== 0 || !/^\/[^\0\n]*$/.test(h)) throw new Error("could not determine the host's home folder");
       return h;
     })).catch((err) => {
@@ -192,9 +195,6 @@ export function remoteTarget(deps: {
       return cwd;
     },
     attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)} \\; set-option mouse on`),
-    files() {
-      // Vorläufig: Task 5 ersetzt das durch die Dateischicht per SSH.
-      throw new FilesError("ioError", "not implemented");
-    },
+    files: (folder) => remoteFiles({ exec: deps.exec, spawn: deps.spawn, root: () => folderPath(folder) }),
   };
 }
