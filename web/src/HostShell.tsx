@@ -6,6 +6,7 @@ import { confirmWithPasskey, usePasswordLogin } from "./authConfig";
 import { useT } from "./LanguageContext";
 import { ConnState, TerminalCore } from "./TerminalCore";
 import { HostEntry } from "./useHosts";
+import { Ico } from "./BtnIcon";
 
 // Die Verbindungszustände (`ConnState`) sind Schnittstellenwerte; angezeigt wird der Text aus dem Wörterbuch.
 const STATUS_KEY = {
@@ -101,7 +102,8 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
         </span>
         {!detached && !needAuth && !gone && closedCode === null && (
           <button className="btn" title={t("hostShell.disconnectTitle")} onClick={() => setDetached(true)}>
-            {t("hostShell.disconnect")}
+            <Ico name="unplug" />
+            <span className="btn-label">{t("hostShell.disconnect")}</span>
           </button>
         )}
       </div>

@@ -28,6 +28,7 @@ import { useHosts } from "./useHosts";
 import { Session, sessionLabel } from "./useSessions";
 import { useSheetHistory } from "./useSheetHistory";
 import { useUploads } from "./useUploads";
+import { Ico } from "./BtnIcon";
 
 type Listing = { entries: FileEntry[]; skipped: number };
 type Open = { kind: "mkdir" } | { kind: "rename" | "move" | "delete"; entries: FileEntry[] };
@@ -49,6 +50,7 @@ function ZipButton({ url, download }: { url: string | null; download: Download }
   const t = useT();
   return (
     <button className="btn" disabled={download.pending !== null} onClick={() => download.start(url)}>
+      <Ico name="zip" />
       {t(url !== null && download.pending === url ? "files.working" : "files.zip")}
     </button>
   );
@@ -101,19 +103,19 @@ function FileRow({
             title={t("files.download", { name })}
             onClick={() => download.start(downloadUrl(sessionId, path))}
           >
-            ↓
+            <Ico name="download" />
           </button>
         )}
         <button className="btn btn-ghost btn-icon" aria-expanded={menu} aria-label={t("files.moreActions", { name })} onClick={() => setMenu((v) => !v)}>
-          ⋯
+          <Ico name="more" />
         </button>
       </div>
       {menu && (
         <div className="files-menu">
           {type === "dir" && <ZipButton url={archiveRequest(sessionId, [path])} download={download} />}
-          <button className="btn" onClick={() => onAction("rename")}>{t("files.rename")}</button>
-          <button className="btn" onClick={() => onAction("move")}>{t("files.move")}</button>
-          <button className="btn btn-danger" onClick={() => onAction("delete")}>{t("files.delete")}</button>
+          <button className="btn" onClick={() => onAction("rename")}><Ico name="rename" />{t("files.rename")}</button>
+          <button className="btn" onClick={() => onAction("move")}><Ico name="move" />{t("files.move")}</button>
+          <button className="btn btn-danger" onClick={() => onAction("delete")}><Ico name="trash" />{t("files.delete")}</button>
         </div>
       )}
     </li>
@@ -462,13 +464,13 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           {chosen.length > 0 ? (
             <>
               <ZipButton url={archiveRequest(id, chosen.map(pathOf))} download={downloads} />
-              <button className="btn" onClick={() => ask({ kind: "move", entries: chosen })}>{t("files.move")}</button>
-              <button className="btn btn-danger" onClick={() => ask({ kind: "delete", entries: chosen })}>{t("files.delete")}</button>
+              <button className="btn" onClick={() => ask({ kind: "move", entries: chosen })}><Ico name="move" />{t("files.move")}</button>
+              <button className="btn btn-danger" onClick={() => ask({ kind: "delete", entries: chosen })}><Ico name="trash" />{t("files.delete")}</button>
             </>
           ) : (
             <>
-              <button className="btn btn-primary" disabled={listing === null} onClick={() => picker.current?.click()}>{t("files.upload")}</button>
-              <button className="btn" disabled={listing === null} onClick={() => ask({ kind: "mkdir" })}>{t("files.newFolder")}</button>
+              <button className="btn btn-primary" disabled={listing === null} onClick={() => picker.current?.click()}><Ico name="upload" />{t("files.upload")}</button>
+              <button className="btn" disabled={listing === null} onClick={() => ask({ kind: "mkdir" })}><Ico name="newFolder" />{t("files.newFolder")}</button>
               <button
                 className="btn"
                 onClick={() => {
@@ -476,6 +478,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
                   void reload();
                 }}
               >
+                <Ico name="refresh" />
                 {t("files.refresh")}
               </button>
               <span className="muted small only-desktop">{t("files.dropHint")}</span>

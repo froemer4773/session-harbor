@@ -7,6 +7,7 @@ import { Files } from "./Files";
 import { filesAvailable } from "./filesModel";
 import { goto, hostHref, terminalHref } from "./router";
 import { Session, sessionLabel, useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 type State = "connecting" | "connected" | "disconnected" | "detached" | "notRunning" | "notFound" | "ended" | "hostGone";
 
@@ -72,7 +73,7 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
     <section className="term-panel glass" aria-label={t("terminalView.aria", { name })}>
       <div className="term-head">
         <a className="btn btn-ghost btn-icon only-mobile" href={hostHref(session.hostId)} aria-label={t("terminalView.back")}>
-          ←
+          <Ico name="back" />
         </a>
         <div className="term-title">
           <h1 className="only-desktop">{name}</h1>
@@ -99,7 +100,8 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
               (document.activeElement as HTMLElement | null)?.blur?.();
               setPalette(true);
             }}>
-            {t("palette.open")}
+            <Ico name="keys" />
+            <span className="btn-label">{t("palette.open")}</span>
           </button>
         )}
         <button
@@ -113,25 +115,30 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
             setShowFiles(true);
           }}
         >
-          {t("files.open")}
+          <Ico name="files" />
+          <span className="btn-label">{t("files.open")}</span>
         </button>
         {!detached && closedCode === null && (
           <button className="btn" title={t("terminalView.disconnectTitle")} onClick={() => setDetached(true)}>
-            {t("terminalView.disconnect")}
+            <Ico name="unplug" />
+            <span className="btn-label">{t("terminalView.disconnect")}</span>
           </button>
         )}
         <div className="term-actions only-desktop">
           {running ? (
             <>
               <button className="btn" onClick={() => void restart()}>
+                <Ico name="restart" />
                 {t("terminalView.restart")}
               </button>
               <button className="btn btn-danger" onClick={() => void act("POST", `/api/sessions/${id}/stop`)}>
+                <Ico name="stop" />
                 {t("terminalView.stop")}
               </button>
             </>
           ) : (
             <button className="btn btn-primary" onClick={() => void startAndConnect()}>
+              <Ico name="play" />
               {t("terminalView.start")}
             </button>
           )}
@@ -142,10 +149,12 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
         <div className="term-notice">
           {state === "notRunning" ? (
             <button className="btn btn-primary" onClick={() => void startAndConnect()}>
+              <Ico name="play" />
               {t("terminalView.startAndConnect")}
             </button>
           ) : (
             <button className="btn" onClick={reconnect}>
+              <Ico name="refresh" />
               {t("terminalView.reconnect")}
             </button>
           )}

@@ -6,6 +6,7 @@ import { filesAvailable } from "./filesModel";
 import { terminalHref } from "./router";
 import { t } from "./i18n";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 // Die Statuswerte `läuft`/`beendet`/`unbekannt` kommen so vom Server; angezeigt wird der übersetzte Text.
 // Achtung: Die Hilfsfunktion nutzt das globale `t` ohne Hook. Aufrufer müssen in einer Komponente stehen,
@@ -40,10 +41,12 @@ export function SessionRow({ s }: { s: Session }) {
         <span className={"status " + (running ? "on" : "off")}>{sessionStatusText(s)}</span>
         {running ? (
           <a className="btn btn-primary" href={terminalHref(s.id)}>
+            <Ico name="open" />
             {t("sessionRow.open")}
           </a>
         ) : unknown ? null : (
           <button className="btn" onClick={() => void act("POST", `/api/sessions/${s.id}/start`)}>
+            <Ico name="play" />
             {t("sessionRow.start")}
           </button>
         )}
@@ -54,6 +57,7 @@ export function SessionRow({ s }: { s: Session }) {
           aria-label={t("files.openAria", { name: sessionLabel(s) })}
           onClick={() => setShowFiles(true)}
         >
+          <Ico name="files" />
           {t("files.open")}
         </button>
         <button
@@ -62,7 +66,7 @@ export function SessionRow({ s }: { s: Session }) {
           aria-label={t("sessionRow.moreActions", { name: sessionLabel(s) })}
           onClick={() => setOpen((v) => !v)}
         >
-          ⋯
+          <Ico name="more" />
         </button>
       </div>
       {showFiles && <Files session={s} onClose={() => setShowFiles(false)} />}
@@ -78,6 +82,7 @@ export function SessionRow({ s }: { s: Session }) {
       {open && !renaming && (
         <div className="session-actions">
           <button className="btn" onClick={() => setRenaming(true)}>
+            <Ico name="rename" />
             {t("sessionRow.rename")}
           </button>
           <button
@@ -87,6 +92,7 @@ export function SessionRow({ s }: { s: Session }) {
               void act("POST", `/api/sessions/${s.id}/restart`);
             }}
           >
+            <Ico name="restart" />
             {t("sessionRow.restart")}
           </button>
           {running && (
@@ -97,6 +103,7 @@ export function SessionRow({ s }: { s: Session }) {
                 void act("POST", `/api/sessions/${s.id}/stop`);
               }}
             >
+              <Ico name="stop" />
               {t("sessionRow.stop")}
             </button>
           )}
@@ -106,6 +113,7 @@ export function SessionRow({ s }: { s: Session }) {
               if (confirm(t("sessionRow.confirmDelete", { name: sessionLabel(s) }))) void remove(s.id);
             }}
           >
+            <Ico name="trash" />
             {t("sessionRow.delete")}
           </button>
         </div>

@@ -117,55 +117,99 @@ a {
   }
 }
 
-/* Schaltflächen */
+/* Schaltflächen: Glas-Look mit Symbol, weicher Fläche und Hover-Effekt */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 8px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 8px;
-  background: transparent;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 15px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color: var(--text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s,
+    color 0.16s,
+    transform 0.16s;
 }
-.btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+.btn-ico {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+.btn:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transform: translateY(0) scale(0.98);
 }
 .btn-primary {
+  border-color: transparent;
   background: var(--accent);
-  border-color: var(--accent);
+  box-shadow: 0 0 0 rgba(212, 242, 58, 0);
   color: var(--accent-ink);
   font-weight: 700;
 }
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
+  border-color: transparent;
   background: #e0f75e;
+  box-shadow: 0 6px 22px rgba(212, 242, 58, 0.32);
 }
 .btn-danger {
   border-color: var(--danger-line);
+  background: rgba(255, 120, 120, 0.1);
   color: var(--danger-text);
+}
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--danger-text);
+  background: rgba(255, 120, 120, 0.2);
+  box-shadow: 0 6px 18px rgba(255, 90, 90, 0.18);
 }
 .btn-ghost {
   border-color: transparent;
   background: var(--fill);
+  box-shadow: none;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
 }
 .btn-icon {
-  min-width: 36px;
+  min-width: 38px;
   padding: 8px 10px;
 }
 .btn-block {
   width: 100%;
 }
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btn:hover:not(:disabled),
+  .btn:active:not(:disabled) {
+    transform: none;
+    transition: none;
+  }
 }
 @media (pointer: coarse) {
   .btn {
@@ -173,6 +217,16 @@ a {
   }
   .btn-icon {
     min-width: 44px;
+  }
+}
+/* Handy: in der Kopfzeile von Terminal und Shell nur Symbole, der Name bleibt als aria-label/Hinweis */
+@media (max-width: 899px) {
+  .term-head .btn-label {
+    display: none;
+  }
+  .term-head .btn {
+    min-width: 44px;
+    padding: 8px 10px;
   }
 }
 
