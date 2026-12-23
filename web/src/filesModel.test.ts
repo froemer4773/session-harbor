@@ -230,8 +230,9 @@ describe("filesAvailable", () => {
     expect(filesAvailable({ hostId: "pi", status: "läuft" })).toEqual({ ok: true });
     expect(filesAvailable({ hostId: "pi", status: "beendet" })).toEqual({ ok: true });
   });
-  it("sagt auf Fremdhosts, dass es noch nicht geht", () => {
-    expect(filesAvailable({ hostId: "3", status: "läuft" })).toEqual({ ok: false, reason: "files.remoteSoon" });
+  it("geht auch auf Fremdhosts, solange der Host erreichbar ist", () => {
+    expect(filesAvailable({ hostId: "3", status: "läuft" })).toEqual({ ok: true });
+    expect(filesAvailable({ hostId: "3", status: "beendet" })).toEqual({ ok: true });
   });
   it("nennt einen nicht erreichbaren Host zuerst", () => {
     expect(filesAvailable({ hostId: "3", status: "unbekannt" })).toEqual({ ok: false, reason: "files.hostUnavailable" });

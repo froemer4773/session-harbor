@@ -135,7 +135,7 @@ if [ -d "$REAL" ]; then exit 44; fi
 [ -f "$REAL" ] || exit 1
 # Wurde die Datei inzwischen durch eine FIFO ersetzt, blockiert das Öffnen. Ein Wächter beendet das Skript dann nach
 # $4 Sekunden: Das TERM-Signal unterbricht das Öffnen, die Falle beendet das Skript mit eigenem Code (49 bzw. in dash 2,
-# beides ioError; ohne Falle käme über ssh womöglich 255 = „Host nicht erreichbar“). Der Wächter zählt in kurzen Schritten,
+# beides ioError; ohne Falle käme über ssh womöglich 255 = „Host nicht erreichbar“; praktisch nie 255, nur wenn die Hauptshell zwischen Start des Wächters und trap die ganze Frist stillsteht). Der Wächter zählt in kurzen Schritten,
 # damit nach dem Öffnen kein langer sleep zurückbleibt (er endet auch selbst, sobald Kennung 3 offen ist). Reihenfolge wichtig:
 # Die Falle kommt erst NACH dem Start des Wächters (sonst erbt er sie, und dash verliert ein früh eintreffendes kill), und nach
 # dem Öffnen wird der Wächter beendet UND abgewartet (wait): Danach kann er nie mehr ein Signal an diese PID schicken.
@@ -293,7 +293,7 @@ done
 // Exit ≠ 0 enden (set -e), und das Skript bricht ab.
 export const ARCHIVE_TAR = `${PRELUDE}# Kein eval: feste Umleitungen je Kennung, der Ordnername steht immer in Anführungszeichen und wird nie als Code gelesen.
 # Öffnen mit Frist (wie READ): Ersetzt jemand einen Ordner nach der Prüfung durch eine FIFO, blockiert das Öffnen. Der Wächter
-# beendet das Skript dann nach $2 Sekunden mit Code 49 (ioError, nie 255 = „Host nicht erreichbar“); ohne ihn bliebe die
+# beendet das Skript dann nach $2 Sekunden mit Code 49 (ioError; praktisch nie 255 = „Host nicht erreichbar“, nur wenn die Hauptshell zwischen Start des Wächters und trap die ganze Frist stillsteht); ohne ihn bliebe die
 # entfernte Shell nach dem Ende der ssh-Verbindung hängen. Der Wächter zählt in kurzen Schritten und endet selbst, sobald
 # die Kennung offen ist. Die Falle wird erst nach dem Start des Wächters gesetzt (sonst erbt er sie, und dash verliert ein früh
 # eintreffendes kill), und nach dem Öffnen wird der Wächter beendet und abgewartet (wait): Er kann danach nie mehr ein

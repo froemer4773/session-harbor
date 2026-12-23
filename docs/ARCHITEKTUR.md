@@ -43,7 +43,7 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 
 ## Dateien je Claude Code Session
 
-Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“ in der Zeile). Stand: lokal (dieser Pi) umgesetzt. Die Dateischicht für Fremdhosts per SSH samt ZIP-Download ist im Server gebaut; im Frontend ist der Button für Sessions auf Fremdhosts gesperrt.
+Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“ in der Zeile). Stand: lokal (dieser Pi) und auf Fremdhosts per SSH samt ZIP-Download umgesetzt; der Button ist nur gesperrt, solange der Host nicht erreichbar ist (Status „unbekannt“).
 
 - `server/src/filesPath.ts`: Pfad- und Namensregeln (`parseRel`, `parseName`, `joinRel`, `isPartName`), Fehlertyp `FilesError` mit Codes. Reine Funktionen ohne Dateizugriff.
 - `server/src/localFiles.ts`: `SessionFiles` für den lokalen Projektordner (list, read, stat, write, mkdir, rename, remove, archive).
@@ -140,7 +140,7 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 - Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
 - Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`), Server-Logs und Doku bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
-- Dateien: Fremdhosts (SSH) und der ZIP-Download dort sind im Server gebaut, aber im Frontend ist der Button für sie noch gesperrt.
+- Dateien auf Fremdhosts: Bricht der ZIP-Strom nach den ersten Bytes ab (Datei während des Packens geändert), kann die Probe das nicht vorab sehen; der Browser meldet dann einen fehlgeschlagenen Download, der Text zu `files.ioError` weist auf Wiederholen hin.
 - Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.
 - Dateien: Nach einem Absturz des Servers mitten im Upload bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
 - Dateien: Die Vorprüfung eines Downloads ist ein vollständiges `GET`, das das Frontend nach den Kopfzeilen abbricht; danach startet der eigentliche Download. Eine ZIP-Auswahl wird also zweimal durchlaufen, und Vorprüfung und Download belegen je einen der 6 Plätze für Datenströme.

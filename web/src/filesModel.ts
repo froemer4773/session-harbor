@@ -1,7 +1,6 @@
 /** Reine Hilfsfunktionen des Datei-Explorers (ohne DOM). Pfade sind relativ zum Projektordner, die Wurzel ist "". */
 
 import type { Key } from "./i18n";
-import { LOCAL_HOST } from "./router";
 
 export type FileEntry = { name: string; type: "file" | "dir" | "link" | "other"; size: number; mtime: number };
 
@@ -76,10 +75,9 @@ export function archiveUrlFits(url: string): boolean {
   return url.length <= ARCHIVE_URL_MAX;
 }
 
-/** Wo der Datei-Explorer geht. Fremdhosts kommen später dazu: dann entfällt nur die Zeile mit `remoteSoon`. */
+/** Wo der Datei-Explorer geht: auf diesem Pi und auf Fremdhosts, solange der Host erreichbar ist (Status nicht „unbekannt“). */
 export function filesAvailable(s: { hostId: string; status: string }): { ok: true } | { ok: false; reason: Key } {
   if (s.status === "unbekannt") return { ok: false, reason: "files.hostUnavailable" };
-  if (s.hostId !== LOCAL_HOST.id) return { ok: false, reason: "files.remoteSoon" };
   return { ok: true };
 }
 
