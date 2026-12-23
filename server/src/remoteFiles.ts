@@ -120,11 +120,16 @@ REAL=$RP
 inside "$REAL" || exit 41
 if [ -d "$REAL" ]; then exit 44; fi
 [ -f "$REAL" ] || exit 1
-# Wurde die Datei inzwischen durch eine FIFO ersetzt, blockiert das Öffnen: Eine Frist (Argument 4) beendet das Skript dann.
-( sleep "$4"; kill $$ ) >/dev/null 2>&1 </dev/null &
+# Wurde die Datei inzwischen durch eine FIFO ersetzt, blockiert das Öffnen. Ein Wächter beendet das Skript dann nach
+# $4 Sekunden: Das TERM-Signal unterbricht das Öffnen, die Falle beendet das Skript mit eigenem Code (49 bzw. in dash 2,
+# beides ioError; ohne Falle käme über ssh womöglich 255 = „Host nicht erreichbar“). Der Wächter zählt in kurzen Schritten,
+# damit nach dem Öffnen kein langer sleep zurückbleibt (er endet auch selbst, sobald Kennung 3 offen ist).
+trap 'exit 49' TERM
+( i=0; max=$(( $4 * 5 )); while [ "$i" -lt "$max" ]; do sleep 0.2; if [ -e /proc/$$/fd/3 ]; then exit 0; fi; i=$((i+1)); done; kill -TERM $$ ) >/dev/null 2>&1 </dev/null &
 WD=$!
 exec 3<"$REAL" || exit 1
 kill "$WD" 2>/dev/null || true
+trap - TERM
 rp /proc/self/fd/3 2>/dev/null || exit 1
 inside "$RP" || exit 41
 STF=$(stat -L -c '%f %s' /proc/self/fd/3) || exit 1
@@ -251,8 +256,17 @@ export interface RemoteFilesDeps {
   openTimeoutSec?: number;
 }
 
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }) // ignoreBOM: ein BOM am Anfang gehört zum Namen;
+// ignoreBOM: Ein BOM am Anfang gehört zum Namen.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const MAX_LIST_BYTES = 64 * 1024 * 1024;
+/** Wie `Promise.race` mit einer Frist, aber der Zeitgeber bleibt nicht zurück, wenn `p` früher fertig ist. */
+function withTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
+  let timer: NodeJS.Timeout;
+  const limit = new Promise<F>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
 const joinRel = (parts: string[]) => parts.join("/");
 
 export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
@@ -444,7 +458,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
               stdin.write(buf, (err) => {
                 if (!err) return resolve();
                 // Schreibfehler (EPIPE): Der Prozess ist meist schon beendet; sein Exit-Code sagt, warum (z. B. 41).
-                Promise.race([proc.exit, new Promise<null>((r) => setTimeout(() => r(null), idleMs))]).then((code) =>
+                withTimeout(proc.exit, idleMs, null).then((code) =>
                   reject(code === 0 || code === null ? new FilesError("ioError", "file operation failed") : exitError(code)),
                 );
               });
@@ -526,7 +540,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         const cleanup = async () => {
           proc?.kill();
           // Erst warten, bis der Schreiber beendet ist, sonst könnte er die Teildatei nach dem Löschen neu anlegen.
-          if (proc) await Promise.race([proc.exit, new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
+          if (proc) await withTimeout(proc.exit, 5000, null).catch(() => {});
           await run(CLEAN, parent, tmpName).catch(() => {});
         };
         let a: RunResult;

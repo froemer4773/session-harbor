@@ -235,6 +235,71 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(readdirSync(env.outside)).toEqual(["geheim.txt"]);
     });
 
+    it("lässt nach einem Schreibfehler und nach dem Aufräumen keinen langen Zeitgeber zurück", async () => {
+      mkdirSync(inRoot("sub"));
+      const ssh = new ShSsh();
+      const files = remoteFiles({
+        exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+        spawn(c) {
+          if (c.includes("exec cat")) {
+            renameSync(inRoot("sub"), inRoot("sub.alt"));
+            symlinkSync(env.outside, inRoot("sub"));
+          }
+          return ssh.spawn(sshArgsFor(c), { timeout: 20_000 });
+        },
+        root: async () => env.root,
+        idleMs: 60_000,
+      });
+      const live = new Set<unknown>();
+      const { setTimeout: realSet, clearTimeout: realClear } = globalThis;
+      globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+        if ((ms ?? 0) < 1000) return realSet(fn, ms, ...rest);
+        const timer = realSet(() => (live.delete(timer), fn()), ms, ...rest);
+        live.add(timer);
+        return timer;
+      }) as typeof setTimeout;
+      globalThis.clearTimeout = ((timer: Parameters<typeof clearTimeout>[0]) => (live.delete(timer), realClear(timer))) as typeof clearTimeout;
+      try {
+        const big = Readable.from((async function* () {
+          for (let k = 0; k < 40; k++) yield Buffer.alloc(256 * 1024, 1);
+        })());
+        expect(await code(files.write(["sub", "a"], big, opts({ maxBytes: 100 * 1024 * 1024 })))).toBe("outsideRoot");
+        expect(live.size).toBe(0);
+      } finally {
+        globalThis.setTimeout = realSet;
+        globalThis.clearTimeout = realClear;
+      }
+    });
+
+    it("lässt nach einem Lesen keinen sleep des Wächters zurück und beendet ein langsam gelesenes Lesen nicht", async () => {
+      const realSleep = spawnSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).stdout.trim();
+      const shim = shimDir({ sleep: 'echo $$ >> "$PIDFILE"\nexec "$REALSLEEP" "$@"' });
+      const pidFile = path.join(env.base, "sleep-pids");
+      try {
+        const big = Buffer.alloc(6 * 1024 * 1024, 7);
+        writeFileSync(inRoot("gross"), big);
+        const sh = new ShSsh({ PATH: `${shim}:${process.env.PATH}`, REALSLEEP: realSleep, PIDFILE: pidFile });
+        const files = remoteFiles({
+          exec: (c) => sh.run(sshArgsFor(c), { timeout: 20_000 }),
+          spawn: (c) => sh.spawn(sshArgsFor(c), { timeout: 20_000 }),
+          root: async () => env.root,
+          openTimeoutSec: 1,
+        });
+        const { stream } = await files.read(["gross"]);
+        await new Promise((r) => setTimeout(r, 1500)); // länger als die Frist: Gegendruck hält das Lesen an
+        const chunks: Buffer[] = [];
+        for await (const c of stream) chunks.push(c as Buffer);
+        expect(Buffer.concat(chunks).equals(big)).toBe(true);
+        // Meist wird der Wächter beendet, bevor er sein erstes sleep startet; dann gibt es keine Datei.
+        const pids = existsSync(pidFile) ? readFileSync(pidFile, "utf8").split("\n").filter(Boolean).map(Number) : [];
+        const alive = () => pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+        for (let i = 0; i < 20 && alive().length > 0; i++) await new Promise((r) => setTimeout(r, 100));
+        expect(alive()).toEqual([]); // spätestens nach einem Schritt des Wächters (0,2 s) ist kein sleep mehr da
+      } finally {
+        rmSync(shim, { recursive: true, force: true });
+      }
+    });
+
     it("hängt bei einer FIFO anstelle der Datei nicht, sondern meldet sofort ioError", async () => {
       spawnSync("mkfifo", [inRoot("fifo")]);
       const t0 = Date.now();

@@ -230,6 +230,13 @@ export function describeSessionFiles(
         }
       });
 
+      it("meldet eine Wurzel, deren Pfad durch eine Datei führt, als notADirectory, und eine fehlende als notFound", async () => {
+        put("datei");
+        expect(await code(makeFiles(inRoot("datei", "unter")).list([]))).toBe("notADirectory");
+        expect(await code(makeFiles(inRoot("datei", "unter")).stat(["a"]))).toBe("notADirectory");
+        expect(await code(makeFiles(inRoot("fehlt", "unter")).list([]))).toBe("notFound");
+      });
+
       it("erlaubt eine Wurzel, die selbst ein Symlink ist", async () => {
         put("a", "abc");
         symlinkSync(root, path.join(base, "alias"));
