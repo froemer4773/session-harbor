@@ -63,7 +63,7 @@ function useClosedGroups(): [Set<GroupId>, (id: GroupId) => void] {
   return [closed, toggle];
 }
 
-function Icon({ name }: { name: "dashboard" | "settings" | "chevron" | "plus" }) {
+function Icon({ name }: { name: "dashboard" | "settings" | "chevron" | "plus" | "server" | "terminal" }) {
   const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
   switch (name) {
     case "dashboard":
@@ -80,6 +80,21 @@ function Icon({ name }: { name: "dashboard" | "settings" | "chevron" | "plus" })
         <svg className="sb-ico" viewBox="0 0 24 24" strokeWidth="1.9" {...common}>
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+        </svg>
+      );
+    case "server":
+      return (
+        <svg className="sb-ico" viewBox="0 0 24 24" strokeWidth="1.9" {...common}>
+          <rect x="3" y="4" width="18" height="7" rx="2" />
+          <rect x="3" y="13" width="18" height="7" rx="2" />
+          <path d="M7 7.5h.01M7 16.5h.01" />
+        </svg>
+      );
+    case "terminal":
+      return (
+        <svg className="sb-ico" viewBox="0 0 24 24" strokeWidth="1.9" {...common}>
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="m7.5 10 3 2.5-3 2.5M13 15.5h3.5" />
         </svg>
       );
     case "chevron":
@@ -115,6 +130,7 @@ function SideItem({
   label,
   icon,
   extra,
+  sub,
 }: {
   href: string;
   active: boolean;
@@ -122,10 +138,11 @@ function SideItem({
   label: string;
   icon: ReactNode;
   extra?: ReactNode;
+  sub?: boolean;
 }) {
   return (
     <a
-      className={"sb-item" + (active ? " active" : "")}
+      className={"sb-item" + (sub ? " sub" : "") + (active ? " active" : "")}
       href={href}
       data-tip={tip}
       aria-label={tip}
@@ -138,27 +155,45 @@ function SideItem({
   );
 }
 
+// Kategorie wie ein Menüpunkt: Symbol, Titel, Pfeil zum Auf- und Zuklappen. In der schmalen Leiste bleibt nur das Symbol;
+// ein Klick klappt die Leiste auf (onRail), damit die Einträge der Kategorie erreichbar sind.
 function GroupHead({
   title,
+  icon,
   open,
+  rail,
   onToggle,
+  onRail,
   addHref,
   addLabel,
 }: {
   title: string;
+  icon: ReactNode;
   open: boolean;
+  rail: boolean;
   onToggle: () => void;
+  onRail: () => void;
   addHref?: string;
   addLabel?: string;
 }) {
   return (
     <div className="sb-ghead">
-      <button type="button" className={"sb-gtoggle" + (open ? " open" : "")} aria-expanded={open} onClick={onToggle}>
-        <Icon name="chevron" />
-        {title}
+      <button
+        type="button"
+        className={"sb-item sb-gtoggle" + (open ? " open" : "")}
+        data-tip={title}
+        aria-label={title}
+        aria-expanded={rail ? false : open}
+        onClick={rail ? onRail : onToggle}
+      >
+        {icon}
+        <span className="sb-text sb-label">{title}</span>
+        <span className="sb-text sb-chev">
+          <Icon name="chevron" />
+        </span>
       </button>
       {addHref && (
-        <a className="sb-add" href={addHref} aria-label={addLabel} title={addLabel}>
+        <a className="sb-add sb-text" href={addHref} aria-label={addLabel} title={addLabel}>
           <Icon name="plus" />
         </a>
       )}
@@ -200,9 +235,13 @@ export function Shell({
   const fullTerminal = (route.name === "terminal" && route.id !== null) || (route.name === "host" && route.tab === "shell");
   const hostsActive = route.name === "hosts" || route.name === "host";
   const hostName = (id: string) => hosts.find((h) => h.id === id)?.name ?? id;
-  // Eingeklappt gelten die Gruppen als offen, damit alle Hosts und Sessions erreichbar bleiben.
-  const hostsOpen = rail || !closed.has("hosts");
-  const ccOpen = rail || !closed.has("cc");
+  // Eingeklappt (nur Symbole) zeigt die Leiste keine Einträge der Kategorien; der Klick auf das Kategorie-Symbol klappt sie auf.
+  const hostsOpen = !rail && !closed.has("hosts");
+  const ccOpen = !rail && !closed.has("cc");
+  const openFromRail = (id: GroupId) => {
+    toggleRail();
+    if (closed.has(id)) toggleGroup(id);
+  };
   const sortedSessions = [...sessions].sort((a, b) => hosts.findIndex((h) => h.id === a.hostId) - hosts.findIndex((h) => h.id === b.hostId));
 
   return (
@@ -226,7 +265,7 @@ export function Shell({
           <SideItem href="#/hosts" active={route.name === "hosts"} tip={t("nav.dashboard")} label={t("nav.dashboard")} icon={<Icon name="dashboard" />} />
 
           <nav className="sb-group" aria-label={t("nav.hosts")}>
-            <GroupHead title={t("nav.hosts")} open={hostsOpen} onToggle={() => toggleGroup("hosts")} addHref="#/hosts/neu" addLabel={t("nav.addHost")} />
+            <GroupHead title={t("nav.hosts")} icon={<Icon name="server" />} open={hostsOpen} rail={rail} onToggle={() => toggleGroup("hosts")} onRail={() => openFromRail("hosts")} addHref="#/hosts/neu" addLabel={t("nav.addHost")} />
             {hostsOpen &&
               hosts.map((h) => (
                 <SideItem
@@ -235,13 +274,14 @@ export function Shell({
                   active={route.name === "host" && route.id === h.id}
                   tip={t("nav.hostTip", { name: h.name })}
                   label={h.name}
-                  icon={<span className="sb-tile">{h.name.charAt(0).toLowerCase()}</span>}
+                  sub
+                  icon={<i className="sb-subdot" aria-hidden="true" />}
                 />
               ))}
           </nav>
 
           <nav className="sb-group" aria-label={t("nav.sessions")}>
-            <GroupHead title={t("nav.claudeCode")} open={ccOpen} onToggle={() => toggleGroup("cc")} />
+            <GroupHead title={t("nav.claudeCode")} icon={<Icon name="terminal" />} open={ccOpen} rail={rail} onToggle={() => toggleGroup("cc")} onRail={() => openFromRail("cc")} />
             {ccOpen && sessions.length === 0 && <p className="muted small sb-empty sb-text">{t("nav.noSessions")}</p>}
             {ccOpen &&
               sortedSessions.map((s) => {
@@ -255,12 +295,8 @@ export function Shell({
                     active={active}
                     tip={hosts.length > 1 ? t("nav.sessionTipHost", { name: sessionLabel(s), status: text, host: hostName(s.hostId) }) : t("nav.sessionTip", { name: sessionLabel(s), status: text })}
                     label={sessionLabel(s)}
-                    icon={
-                      <span className="sb-tile">
-                        {sessionLabel(s).charAt(0)}
-                        <i className={"sb-dot " + (running ? "on" : "off")} aria-hidden="true" />
-                      </span>
-                    }
+                    sub
+                    icon={<i className={"sb-subdot " + (running ? "on" : "off")} aria-hidden="true" />}
                     extra={
                       <span className={"status sb-text " + (running ? "on" : "off")}>
                         {text}

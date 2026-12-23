@@ -990,45 +990,35 @@ code {
 .sb-ghead {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 4px 0 11px;
-  color: var(--muted);
+  gap: 2px;
 }
 .sb-gtoggle {
-  display: flex;
   flex: 1;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0;
+  min-width: 0;
   border: 0;
   background: none;
-  color: inherit;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.09em;
   text-align: left;
-  text-transform: uppercase;
   cursor: pointer;
 }
-.sb-gtoggle svg {
-  width: 12px;
-  height: 12px;
+.sb-chev svg {
+  display: block;
+  width: 14px;
+  height: 14px;
   transform: rotate(-90deg);
   transition: transform 0.18s;
 }
-.sb-gtoggle.open svg {
+.sb-gtoggle.open .sb-chev svg {
   transform: none;
 }
 .sb-add {
   display: grid;
+  flex: none;
   place-items: center;
   width: 26px;
   height: 26px;
   border-radius: 9px;
-  color: inherit;
+  color: var(--muted);
 }
 .sb-add:hover {
   background: var(--accent);
@@ -1038,41 +1028,23 @@ code {
   width: 15px;
   height: 15px;
 }
-.sb-empty {
-  padding: 4px 11px;
+.sb-item.sub {
+  height: 36px;
+  padding-left: 20px;
 }
-.sb-tile {
-  position: relative;
-  display: grid;
+.sb-subdot {
   flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  background: var(--fill);
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 600;
-}
-.sb-item.active .sb-tile {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.sb-dot {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 9px;
-  height: 9px;
-  border: 2px solid #1d1d1b;
+  width: 8px;
+  height: 8px;
+  margin: 0 6px;
   border-radius: 50%;
   background: #777;
 }
-.sb-dot.on {
+.sb-subdot.on {
   background: var(--accent);
+}
+.sb-empty {
+  padding: 4px 11px;
 }
 .sb-bottom {
   display: flex;
@@ -1095,16 +1067,6 @@ code {
 .shell.rail .sb-item {
   justify-content: center;
   padding: 0;
-}
-.shell.rail .sb-ghead {
-  height: 12px;
-  margin: 4px 14px 0;
-  padding: 0;
-  border-top: 1px solid var(--line-soft);
-}
-.shell.rail .sb-gtoggle,
-.shell.rail .sb-add {
-  display: none;
 }
 .shell.rail .sb-group {
   margin-top: 6px;
@@ -1134,7 +1096,7 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
   .sb-handle svg,
-  .sb-gtoggle svg {
+  .sb-chev svg {
     transition: none;
   }
 }
