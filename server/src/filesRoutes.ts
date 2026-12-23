@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-import { pipeline, Transform } from "node:stream";
+import { finished, pipeline, Transform } from "node:stream";
 import { sendError } from "./errors.js";
 import { FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
 import type { SessionFiles, TargetResolver } from "./sessionTargets.js";
@@ -14,6 +14,8 @@ export interface FilesConfig {
   maxUploadBytes: number;
   /** Höchstzahl gleichzeitiger Datenströme (Downloads und Uploads zusammen). */
   maxStreams?: number;
+  /** Bewegt sich so lange kein Byte, wird eine Übertragung abgebrochen (Vorgabe 60 s). */
+  idleMs?: number;
 }
 
 /**
@@ -56,6 +58,31 @@ export function contentDisposition(name: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+/**
+ * Beendet eine Übertragung, bei der `ms` lang kein Byte über die Verbindung geht (Gegenseite ohne Verbindungsende
+ * verschwunden, Quelle hängt). Die Zeitgrenze des Sockets zählt beide Richtungen und auch das Abfließen gepufferter
+ * Daten. Das Schließen der Verbindung räumt den Rest auf: Der Upload bricht ab, der gesendete Strom wird zerstört.
+ */
+function watchIdle(req: FastifyRequest, reply: FastifyReply, ms: number, onIdle: () => void): void {
+  const { socket } = req.raw;
+  if (typeof socket.setTimeout !== "function") return; // `inject` in Tests hat keinen echten Socket
+  const idle = () => {
+    stop();
+    onIdle();
+    socket.destroy();
+  };
+  const stop = () => {
+    socket.off("timeout", idle);
+    socket.setTimeout(0);
+    reply.raw.off("finish", stop).off("close", stop);
+  };
+  socket.on("timeout", idle);
+  socket.setTimeout(ms);
+  // Vor dem eigenen `finish` von Node, das danach die Frist für Keep-Alive setzt; die darf hier nicht verloren gehen.
+  reply.raw.prependListener("finish", stop);
+  reply.raw.once("close", stop);
+}
+
 /** Zählt die Bytes und bricht ab, wenn es nicht genau `size` sind: Die Länge steht schon in der Kopfzeile. */
 function exactly(size: number) {
   let bytes = 0;
@@ -82,6 +109,7 @@ const body = (properties: object) => ({ params, body: { type: "object", required
 
 export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: FilesConfig): void {
   const max = cfg.maxStreams ?? 6;
+  const idleMs = cfg.idleMs ?? 60_000;
   let open = 0;
 
   /** Belegt einen Platz für einen Datenstrom; `undefined`, wenn keiner frei ist. Mehrfaches Freigeben schadet nicht. */
@@ -101,7 +129,9 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
   interface Context {
     files: SessionFiles;
     /** Nur Aktion, Session, Host, Benutzer, relativer Pfad und Bytes, nie Inhalte. */
-    log(action: string, path: string, bytes?: number): void;
+    log(action: string, path: string, extra?: { bytes?: number; complete?: boolean }): void;
+    /** Wie `log`, als Warnung: Die Übertragung stand still und wurde beendet. */
+    warnIdle(action: string, path: string): void;
   }
 
   /** Dateischicht der Session aus der Adresse; `undefined`, wenn die Antwort (404) schon gesendet ist. */
@@ -115,10 +145,11 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       sendError(reply, 404, "files.sessionNotFound", "Claude Code session not found.");
       return undefined;
     }
+    const fields = (action: string, path: string) => ({ action, session: row.name, host: row.host_id, user: req.user?.username, path });
     return {
       files: target.files(row.folder),
-      log: (action, path, bytes) =>
-        req.log.info({ action, session: row.name, host: row.host_id, user: req.user?.username, path, bytes }, "files"),
+      log: (action, path, extra) => req.log.info({ ...fields(action, path), ...extra }, "files"),
+      warnIdle: (action, path) => req.log.warn({ ...fields(action, path), complete: false }, "files: Übertragung ohne Fortschritt beendet"),
     };
   }
 
@@ -160,19 +191,25 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       "/api/sessions/:id/files/download",
       // Kein HEAD: Fastify würde dafür die ganze Datei lesen und verwerfen.
       { exposeHeadRoute: false, schema: query({ path: text }, ["path"]) },
-      route(async ({ files, log }, req, reply) => {
+      route(async ({ files, log, warnIdle }, req, reply) => {
         const rel = parseRel((req.query as { path: string }).path);
         const disposition = contentDisposition(rel[rel.length - 1]!);
         const release = takeSlot();
         if (!release) return busy(reply);
+        watchIdle(req, reply, idleMs, () => {
+          release();
+          warnIdle("download", joinRel(rel));
+        });
         try {
           const { size, stream } = await files.read(rel);
           const counted = exactly(size);
           // `close` kommt immer: am Ende, bei einem Fehler der Quelle und wenn der Browser abbricht (Fastify zerstört
           // dann den gesendeten Strom, `pipeline` damit auch die Quelle).
-          counted.stream.once("close", () => {
-            release();
-            log("download", joinRel(rel), counted.bytes());
+          counted.stream.once("close", release);
+          // Erst mit der Antwort steht fest, ob alles hinausging: Der gezählte Strom endet schon vor dem letzten Senden.
+          finished(reply.raw, (err) => {
+            const bytes = counted.bytes();
+            log("download", joinRel(rel), { bytes, complete: !err && bytes === size });
           });
           pipeline(stream, counted.stream, () => {});
           return reply
@@ -233,7 +270,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       up.removeAllContentTypeParsers();
       up.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
 
-      const handle = route(async ({ files, log }, req, reply) => {
+      const handle = route(async ({ files, log, warnIdle }, req, reply) => {
         const q = req.query as { path?: string; name: string; overwrite?: string };
         const rel = [...parseRel(q.path ?? "", { allowRoot: true }), parseName(q.name)];
         if (Number(req.headers["content-length"] ?? 0) > cfg.maxUploadBytes) {
@@ -241,11 +278,22 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
         }
         const release = takeSlot();
         if (!release) return busy(reply);
+        let idle = false;
+        watchIdle(req, reply, idleMs, () => {
+          idle = true;
+          release();
+          warnIdle("upload", joinRel(rel));
+        });
         try {
           // req.raw statt req.body: Ohne Inhalt und Inhaltstyp gibt es keinen body, der Strom ist dann einfach leer.
           const { size } = await files.write(rel, req.raw, { overwrite: q.overwrite === "1", maxBytes: cfg.maxUploadBytes });
-          log("upload", joinRel(rel), size);
+          log("upload", joinRel(rel), { bytes: size, complete: true });
           return { name: q.name, size };
+        } catch (err) {
+          // Verbindung mitten im Upload weg: kein Fehler der Dateischicht, und eine Antwort kommt nicht mehr an.
+          if (!req.raw.destroyed || req.raw.complete) throw err;
+          if (!idle) log("upload", joinRel(rel), { complete: false });
+          return reply.hijack();
         } finally {
           release();
         }

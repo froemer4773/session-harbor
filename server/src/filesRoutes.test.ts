@@ -11,6 +11,7 @@ import { maxUploadBytes } from "./config.js";
 import { openDb } from "./db.js";
 import { FilesError, type FilesErrorCode } from "./filesPath.js";
 import { contentDisposition, registerFiles } from "./filesRoutes.js";
+import { localFiles } from "./localFiles.js";
 import type { SessionFiles, SessionTarget } from "./sessionTargets.js";
 import { FakeTmux, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
 import { upsertUser } from "./users.js";
@@ -325,16 +326,20 @@ describe("filesRoutes mit Attrappe", () => {
   let files: Partial<SessionFiles>;
   let folders: string[];
   let filesThrows: Error | undefined;
+  let logs: Record<string, any>[];
   const url = "/api/sessions/1/files";
 
-  beforeEach(async () => {
+  beforeEach(() => start());
+
+  async function start(idleMs?: number) {
     const db = openDb(":memory:");
     addSession(db, "fern", "ordner", 7);
     addSession(db, "ohne-host", "ordner", 8);
     files = {};
     folders = [];
     filesThrows = undefined;
-    app = Fastify();
+    logs = [];
+    app = Fastify({ logger: { level: "info", stream: { write: (line: string) => void logs.push(JSON.parse(line)) } } });
     registerFiles(app, db, {
       resolve: (host) =>
         host !== 7
@@ -348,9 +353,10 @@ describe("filesRoutes mit Attrappe", () => {
             } as unknown as SessionTarget),
       maxUploadBytes: 1000,
       maxStreams: 2,
+      idleMs,
     });
     await app.listen({ host: "127.0.0.1", port: 0 });
-  });
+  }
 
   afterEach(() => app.close());
 
@@ -510,6 +516,159 @@ describe("filesRoutes mit Attrappe", () => {
     expect(JSON.parse(res.body).code).toBe("files.hostUnreachable");
     expect(res.body).not.toContain("/srv");
     expect(res.headers["content-disposition"]).toBeUndefined();
+  });
+
+  const INFO = 30;
+  const WARN = 40;
+  const octets = { "content-type": "application/octet-stream" };
+  const logged = (action: string) => logs.filter((l) => l.action === action);
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("vermerkt beim Download, ob alle Bytes ausgeliefert wurden", async () => {
+    files.read = async () => ({ size: 6, stream: Readable.from([Buffer.from("anfang")]) });
+    const full = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    full.req.end();
+    await full.done;
+    await vi.waitFor(() => expect(logged("download")).toHaveLength(1));
+    expect(logged("download")[0]).toMatchObject({ level: INFO, path: "a", bytes: 6, complete: true });
+
+    // Abbruch durch den Browser.
+    const stream = new PassThrough();
+    stream.write("anf");
+    files.read = async () => ({ size: 6, stream });
+    const cut = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    const started = new Promise((resolve) => cut.req.on("response", resolve));
+    cut.req.end();
+    await started;
+    cut.req.destroy();
+    await vi.waitFor(() => expect(logged("download")).toHaveLength(2));
+    expect(logged("download")[1]).toMatchObject({ bytes: 3, complete: false });
+  });
+
+  it("meldet einen vom Browser abgebrochenen Upload nur als Info", async () => {
+    let writing = false;
+    files.write = async (_rel, stream) => {
+      writing = true;
+      for await (const _ of stream);
+      return { size: 0 };
+    };
+    const { req } = rawRequest(app, "PUT", `${url}/upload?path=&name=a`, { ...octets, "content-length": 4 });
+    req.write("ab");
+    await vi.waitFor(() => expect(writing).toBe(true));
+    req.destroy();
+    await vi.waitFor(() => expect(logged("upload")).toHaveLength(1));
+    expect(logged("upload")[0]).toMatchObject({ level: INFO, path: "a", complete: false });
+    expect(logs.filter((l) => l.level > INFO)).toEqual([]);
+  });
+
+  describe("Leerlauf", () => {
+    const IDLE = 60;
+    beforeEach(async () => {
+      await app.close();
+      await start(IDLE);
+    });
+
+    /** Beide Plätze sind frei: zwei Downloads gleichzeitig gelingen. */
+    async function expectSlotsFree() {
+      files.read = async () => ({ size: 1, stream: Readable.from([Buffer.from("x")]) });
+      const codes = await Promise.all([1, 2].map(() => status(`${url}/download?path=a`)));
+      expect(codes).toEqual([200, 200]);
+    }
+
+    it("beendet Downloads, deren Quelle nichts mehr liefert", async () => {
+      const streams: PassThrough[] = [];
+      files.read = async () => {
+        const stream = new PassThrough();
+        stream.write("anfang");
+        streams.push(stream);
+        return { size: 100, stream };
+      };
+      const runs = [1, 2].map(() => rawRequest(app, "GET", `${url}/download?path=a`, {}));
+      for (const r of runs) r.req.end();
+      for (const r of runs) await expect(r.done).rejects.toThrow("aborted");
+      await vi.waitFor(() => expect(streams.map((s) => s.destroyed)).toEqual([true, true]));
+      expect(logs.filter((l) => l.level === WARN && l.action === "download")).toHaveLength(2);
+      await expectSlotsFree();
+    });
+
+    it("beendet Downloads, deren Empfänger nichts mehr abnimmt", async () => {
+      const size = 64 * 1024 * 1024;
+      const stream = new Readable({
+        read() {
+          this.push(Buffer.alloc(64 * 1024));
+        },
+      });
+      files.read = async () => ({ size, stream });
+      const { req } = rawRequest(app, "GET", `${url}/download?path=a`, {});
+      req.removeAllListeners("response");
+      req.on("response", (res) => {
+        res.on("error", () => {});
+        res.pause();
+      });
+      req.end();
+      await vi.waitFor(() => expect(stream.destroyed).toBe(true), 5000);
+      expect(logged("download").some((l) => l.level === WARN)).toBe(true);
+      req.destroy();
+      await expectSlotsFree();
+    });
+
+    it("beendet stehende Uploads und gibt den Platz auch frei, wenn die Dateischicht hängt", async () => {
+      let hang = false;
+      files.write = async (_rel, stream) => {
+        if (hang) return new Promise(() => {});
+        for await (const _ of stream);
+        return { size: 0 };
+      };
+      for (hang of [false, true]) {
+        const runs = [1, 2].map(() => rawRequest(app, "PUT", `${url}/upload?path=&name=a`, { ...octets, "content-length": 4 }));
+        for (const r of runs) r.req.write("ab");
+        for (const r of runs) await expect(r.done).rejects.toThrow();
+        await expectSlotsFree();
+      }
+      expect(logged("upload").filter((l) => l.level === WARN)).toHaveLength(4);
+      expect(logs.filter((l) => l.level > WARN)).toEqual([]);
+    });
+
+    it("lässt langsame Übertragungen laufen und stört die Verbindung danach nicht", async () => {
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const connections = vi.fn();
+      app.server.on("connection", connections);
+      try {
+        const stream = new PassThrough();
+        files.read = async () => ({ size: 8, stream });
+        const slow = rawRequest(app, "GET", `${url}/download?path=a`, {}, agent);
+        slow.req.end();
+        for (let i = 0; i < 8; i++) {
+          await sleep(IDLE / 3);
+          stream.write("x");
+        }
+        stream.end();
+        expect((await slow.done).body).toBe("xxxxxxxx");
+        await sleep(IDLE * 3);
+        files.list = async () => ({ entries: [], skipped: 0 });
+        const next = rawRequest(app, "GET", url, {}, agent);
+        next.req.end();
+        expect((await next.done).status).toBe(200);
+        expect(connections).toHaveBeenCalledTimes(1);
+        expect(logs.filter((l) => l.level >= WARN)).toEqual([]);
+      } finally {
+        agent.destroy();
+      }
+    });
+
+    it("hinterlässt keine Teildatei, wenn ein Upload stehen bleibt", async () => {
+      const dir = tempProjectsDir();
+      try {
+        files = localFiles(dir);
+        const { req, done } = rawRequest(app, "PUT", `${url}/upload?path=&name=a`, { ...octets, "content-length": 8 });
+        req.write("halb");
+        await vi.waitFor(() => expect(readdirSync(dir)).toHaveLength(1), { interval: 5 });
+        await expect(done).rejects.toThrow();
+        await vi.waitFor(() => expect(readdirSync(dir)).toEqual([]));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 
   it("bietet kein HEAD für Downloads an (es würde die ganze Datei lesen)", async () => {
