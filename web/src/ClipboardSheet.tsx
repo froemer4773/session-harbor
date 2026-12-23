@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useT } from "./LanguageContext";
+import { Sheet } from "./Sheet";
 
 // Blatt für Zwischenablage am Handy. Modus „copy“: zeigt den Terminaltext zum Markieren und Kopieren.
 // Modus „paste“: Eingabefeld zum Einfügen (lange tippen), „Senden“ gibt den Text ans Terminal.
@@ -40,8 +41,7 @@ export function ClipboardSheet({
   }
 
   return (
-    <div className="clip-backdrop" role="dialog" aria-modal="true" aria-label={t(mode === "copy" ? "clipboard.copyTitle" : "clipboard.pasteTitle")}>
-      <div className="clip-sheet glass">
+    <Sheet label={t(mode === "copy" ? "clipboard.copyTitle" : "clipboard.pasteTitle")}>
         <h3>{t(mode === "copy" ? "clipboard.copyTitle" : "clipboard.pasteTitle")}</h3>
         <p className="muted">{t(mode === "copy" ? "clipboard.copyHint" : "clipboard.pasteHint")}</p>
         <textarea
@@ -75,7 +75,6 @@ export function ClipboardSheet({
           )}
           <button className="btn btn-ghost" onClick={onClose}>{t("clipboard.close")}</button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

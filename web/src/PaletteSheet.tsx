@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useT } from "./LanguageContext";
+import { Sheet } from "./Sheet";
 import { loadPalette } from "./paletteApi";
 import type { PaletteItem } from "./paletteEdit";
 
@@ -22,8 +23,7 @@ export function PaletteSheet({ onUse, onClose }: { onUse: (text: string, send: b
   }, [t]);
 
   return (
-    <div className="clip-backdrop" role="dialog" aria-modal="true" aria-label={t("palette.title")}>
-      <div className="clip-sheet glass">
+    <Sheet label={t("palette.title")}>
         <h3>{t("palette.title")}</h3>
         <p className="muted">{t("palette.hint")}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -51,7 +51,6 @@ export function PaletteSheet({ onUse, onClose }: { onUse: (text: string, send: b
           <a className="btn" href="#/einstellungen">{t("palette.manage")}</a>
           <button className="btn btn-ghost" onClick={onClose}>{t("palette.close")}</button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

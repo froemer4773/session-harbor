@@ -417,6 +417,7 @@ export const de: Record<Key, string> = {
   "palette.emptySettings": "Noch keine Einträge. Mit „Eintrag hinzufügen“ legst du einen an, zum Beispiel für einen Installationsbefehl.",
   "palette.manage": "In den Einstellungen verwalten",
   "palette.saved": "Gespeichert.",
+  "palette.incomplete": "Jeder Eintrag braucht eine Beschriftung und einen Text, sonst lässt sich nicht speichern.",
   "palette.discard": "Änderungen verwerfen",
   "palette.sendsEnter": "sendet Enter",
   "palette.label": "Beschriftung",

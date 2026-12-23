@@ -416,6 +416,7 @@ export const en = {
   "palette.emptySettings": "No entries yet. Press “Add entry”, for example for an install command.",
   "palette.manage": "Manage in settings",
   "palette.saved": "Saved.",
+  "palette.incomplete": "Every entry needs a label and a text before you can save.",
   "palette.discard": "Discard changes",
   "palette.sendsEnter": "sends Enter",
   "palette.label": "Label",
