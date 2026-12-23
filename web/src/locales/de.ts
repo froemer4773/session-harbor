@@ -251,7 +251,7 @@ export const de: Record<Key, string> = {
   "settings.title": "Einstellungen",
   "settings.aria": "App-Einstellungen",
   "settings.app": "App",
-  "settings.intro": "Hier liegen später Einstellungen für die ganze App. Host-Einstellungen stehen beim jeweiligen Host, Passkeys und Abmelden im",
+  "settings.intro": "Hier verwaltest du deine Palette und installierst die App. Host-Einstellungen stehen beim jeweiligen Host, Passkeys und Abmelden im",
   "settings.profileLink": "Profil",
   "backup.title": "Sicherung",
   "backup.tooLarge": "Die Datei ist zu groß für eine Sicherung.",

@@ -250,7 +250,7 @@ export const en = {
   "settings.title": "Settings",
   "settings.aria": "App settings",
   "settings.app": "App",
-  "settings.intro": "Settings for the whole app will live here later. Host settings are on the respective host, passkeys and sign-out are in the",
+  "settings.intro": "Here you manage your palette and install the app. Host settings are on the respective host, passkeys and sign-out are in the",
   "settings.profileLink": "profile",
   "backup.title": "Backup",
   "backup.tooLarge": "The file is too large for a backup.",
