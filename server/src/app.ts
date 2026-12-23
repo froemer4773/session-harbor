@@ -12,7 +12,8 @@ import { registerPalette } from "./palette.js";
 import { realHostDeps, registerHost, type HostDeps } from "./host.js";
 import { LOCAL_HOST_NUM, localTarget, type RemoteSupport, type TargetResolver } from "./sessionTargets.js";
 import { registerTmuxSessions, type SessionConfig } from "./tmuxSessions.js";
-import { dataDir } from "./config.js";
+import { dataDir, maxUploadBytes } from "./config.js";
+import { registerFiles } from "./filesRoutes.js";
 import { registerHosts } from "./hosts.js";
 import { liveLocalConfig } from "./localHost.js";
 import { realSshDeps, type SshDeps } from "./ssh.js";
@@ -34,6 +35,8 @@ export async function buildApp(opts: {
   spawnPty?: SpawnPty;
   maxTerminals?: number;
   maxShells?: number;
+  /** Obergrenze je hochgeladener Datei (Vorgabe: MAX_UPLOAD_BYTES). */
+  maxUploadBytes?: number;
   shell?: ShellCommand;
   host?: HostDeps;
   ssh?: SshDeps;
@@ -73,6 +76,7 @@ export async function buildApp(opts: {
     spawnPty: opts.spawnPty ?? realSpawnPty,
     maxTerminals: opts.maxTerminals,
   });
+  registerFiles(app, opts.db, { resolve, maxUploadBytes: opts.maxUploadBytes ?? maxUploadBytes() });
 
   registerShell(app, {
     spawnPty: opts.spawnPty ?? realSpawnPty,

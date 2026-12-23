@@ -24,6 +24,13 @@ export function claudeConfigFile(): string {
   return dir ? path.join(dir, ".claude.json") : path.join(homedir(), ".claude.json");
 }
 
+// Obergrenze je hochgeladener Datei in Bytes. Ungültige Werte gelten als nicht gesetzt.
+export function maxUploadBytes(): number {
+  const raw = process.env.MAX_UPLOAD_BYTES?.trim() ?? "";
+  const n = /^\d+$/.test(raw) ? Number(raw) : 0;
+  return n > 0 && Number.isSafeInteger(n) ? n : 200 * 1024 * 1024;
+}
+
 export function dbFile(): string {
   return path.join(dataDir(), "tmux-manager.db");
 }

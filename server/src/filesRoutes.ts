@@ -1,0 +1,269 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+import { pipeline, Transform } from "node:stream";
+import { sendError } from "./errors.js";
+import { FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
+import type { SessionFiles, TargetResolver } from "./sessionTargets.js";
+
+// HTTP-Schnittstellen des Datei-Explorers. Die Wurzel kommt immer aus der Datenbank (Session → Host und Ordner), nie
+// aus der Anfrage; der Browser schickt nur Pfade relativ dazu.
+
+export interface FilesConfig {
+  /** Ziel einer Session je Host (0 = dieser Pi). */
+  resolve: TargetResolver;
+  maxUploadBytes: number;
+  /** Höchstzahl gleichzeitiger Datenströme (Downloads und Uploads zusammen). */
+  maxStreams?: number;
+}
+
+/**
+ * Fehlerantwort zu einem Fehler der Dateischicht. Die Texte stehen hier, weil die Meldung des Fehlers selbst Pfade
+ * enthalten kann; je Code ein eigener Aufruf, damit der Übersetzungstest des Frontends alle Codes findet.
+ */
+function failWith(reply: FastifyReply, err: unknown): FastifyReply {
+  const code: FilesErrorCode = err instanceof FilesError ? err.code : "ioError";
+  switch (code) {
+    case "notFound":
+      return sendError(reply, 404, "files.notFound", "File or folder not found.");
+    case "exists":
+      return sendError(reply, 409, "files.exists", "A file or folder with this name already exists.");
+    case "outsideRoot":
+      return sendError(reply, 403, "files.outsideRoot", "The path leads outside the project folder.");
+    case "invalidName":
+      return sendError(reply, 400, "files.invalidName", "The name or path is not allowed.");
+    case "rootForbidden":
+      return sendError(reply, 400, "files.rootForbidden", "This is not possible for the project folder itself.");
+    case "tooLarge":
+      return sendError(reply, 413, "files.tooLarge", "Too large: the limit for one transfer has been exceeded.");
+    case "notADirectory":
+      return sendError(reply, 409, "files.notADirectory", "This is not a folder.");
+    case "isDirectory":
+      return sendError(reply, 400, "files.isDirectory", "This is a folder, not a file.");
+    case "intoItself":
+      return sendError(reply, 400, "files.intoItself", "A folder cannot be moved into itself.");
+    case "hostUnreachable":
+      return sendError(reply, 502, "files.hostUnreachable", "The host is not reachable.");
+    case "ioError":
+      reply.log.error({ err }, "Dateizugriff fehlgeschlagen");
+      return sendError(reply, 500, "files.ioError", "The file operation failed.");
+  }
+}
+
+/** Kopfzeile für den Download: `filename` nur mit harmlosem ASCII, der echte Name steht kodiert in `filename*`. */
+export function contentDisposition(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/gu, "_");
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/** Zählt die Bytes und bricht ab, wenn es nicht genau `size` sind: Die Länge steht schon in der Kopfzeile. */
+function exactly(size: number) {
+  let bytes = 0;
+  const mismatch = () => new FilesError("ioError", "file changed while reading");
+  const stream = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      bytes += chunk.length;
+      if (bytes > size) done(mismatch());
+      else done(null, chunk);
+    },
+    flush: (done) => done(bytes === size ? null : mismatch()),
+  });
+  return { stream, bytes: () => bytes };
+}
+
+const params = {
+  type: "object",
+  required: ["id"],
+  properties: { id: { type: "integer", minimum: 1 } },
+};
+const text = { type: "string" };
+const query = (properties: object, required: string[] = []) => ({ params, querystring: { type: "object", required, properties } });
+const body = (properties: object) => ({ params, body: { type: "object", required: Object.keys(properties), properties } });
+
+export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: FilesConfig): void {
+  const max = cfg.maxStreams ?? 6;
+  let open = 0;
+
+  /** Belegt einen Platz für einen Datenstrom; `undefined`, wenn keiner frei ist. Mehrfaches Freigeben schadet nicht. */
+  function takeSlot(): (() => void) | undefined {
+    if (open >= max) return undefined;
+    open++;
+    let held = true;
+    return () => {
+      if (held) open--;
+      held = false;
+    };
+  }
+
+  const busy = (reply: FastifyReply) =>
+    sendError(reply, 429, "files.busy", "Too many transfers at the same time. Please try again shortly.");
+
+  interface Context {
+    files: SessionFiles;
+    /** Nur Aktion, Session, Host, Benutzer, relativer Pfad und Bytes, nie Inhalte. */
+    log(action: string, path: string, bytes?: number): void;
+  }
+
+  /** Dateischicht der Session aus der Adresse; `undefined`, wenn die Antwort (404) schon gesendet ist. */
+  function resolveSession(req: FastifyRequest, reply: FastifyReply): Context | undefined {
+    const { id } = req.params as { id: number };
+    const row = db.prepare("SELECT name, folder, host_id FROM tmux_sessions WHERE id = ?").get(id) as
+      | { name: string; folder: string; host_id: number }
+      | undefined;
+    const target = row && cfg.resolve(row.host_id);
+    if (!row || !target) {
+      sendError(reply, 404, "files.sessionNotFound", "Claude Code session not found.");
+      return undefined;
+    }
+    return {
+      files: target.files(row.folder),
+      log: (action, path, bytes) =>
+        req.log.info({ action, session: row.name, host: row.host_id, user: req.user?.username, path, bytes }, "files"),
+    };
+  }
+
+  type Handler = (ctx: Context, req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+  /** Gemeinsamer Rahmen: Session auflösen, Fehler der Dateischicht (auch synchrone) übersetzen. */
+  const route = (handler: Handler) => async (req: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const ctx = resolveSession(req, reply);
+      return ctx ? await handler(ctx, req, reply) : reply;
+    } catch (err) {
+      return failWith(reply, err);
+    }
+  };
+
+  // Eigener Kontext, damit Fehlerbehandlung und Parser nirgends sonst gelten.
+  void app.register(async (scope) => {
+    // Hier landet nur, was nicht aus den Handlern kommt: Ein Download scheitert vor dem ersten Byte (danach bricht
+    // Fastify die Verbindung ab) oder Fastify lehnt die Anfrage ab (Schema, Inhaltstyp), das bleibt wie überall.
+    scope.setErrorHandler((err, _req, reply) => {
+      if (!(err instanceof FilesError) && (err as { statusCode?: number }).statusCode) return reply.send(err);
+      for (const name of ["content-disposition", "content-length", "content-type"]) {
+        reply.removeHeader(name);
+        reply.raw.removeHeader(name);
+      }
+      return failWith(reply, err);
+    });
+
+    scope.get(
+      "/api/sessions/:id/files",
+      { schema: query({ path: text }) },
+      route(async ({ files }, req) => {
+        const rel = parseRel((req.query as { path?: string }).path ?? "", { allowRoot: true });
+        const { entries, skipped } = await files.list(rel);
+        return { path: joinRel(rel), entries, skipped };
+      }),
+    );
+
+    scope.get(
+      "/api/sessions/:id/files/download",
+      // Kein HEAD: Fastify würde dafür die ganze Datei lesen und verwerfen.
+      { exposeHeadRoute: false, schema: query({ path: text }, ["path"]) },
+      route(async ({ files, log }, req, reply) => {
+        const rel = parseRel((req.query as { path: string }).path);
+        const disposition = contentDisposition(rel[rel.length - 1]!);
+        const release = takeSlot();
+        if (!release) return busy(reply);
+        try {
+          const { size, stream } = await files.read(rel);
+          const counted = exactly(size);
+          // `close` kommt immer: am Ende, bei einem Fehler der Quelle und wenn der Browser abbricht (Fastify zerstört
+          // dann den gesendeten Strom, `pipeline` damit auch die Quelle).
+          counted.stream.once("close", () => {
+            release();
+            log("download", joinRel(rel), counted.bytes());
+          });
+          pipeline(stream, counted.stream, () => {});
+          return reply
+            .headers({
+              "content-type": "application/octet-stream",
+              "content-length": size,
+              "content-disposition": disposition,
+              "x-content-type-options": "nosniff",
+            })
+            .send(counted.stream);
+        } catch (err) {
+          release();
+          throw err;
+        }
+      }),
+    );
+
+    scope.post(
+      "/api/sessions/:id/files/mkdir",
+      { schema: body({ path: text }) },
+      route(async ({ files, log }, req) => {
+        const rel = parseRel((req.body as { path: string }).path);
+        await files.mkdir(rel);
+        log("mkdir", joinRel(rel));
+        return { ok: true };
+      }),
+    );
+
+    scope.post(
+      "/api/sessions/:id/files/rename",
+      { schema: body({ from: text, to: text }) },
+      route(async ({ files, log }, req) => {
+        const b = req.body as { from: string; to: string };
+        const from = parseRel(b.from);
+        const to = parseRel(b.to);
+        await files.rename(from, to);
+        log("rename", `${joinRel(from)} -> ${joinRel(to)}`);
+        return { ok: true };
+      }),
+    );
+
+    scope.post(
+      "/api/sessions/:id/files/delete",
+      { schema: body({ paths: { type: "array", minItems: 1, maxItems: 100, items: text } }) },
+      route(async ({ files, log }, req) => {
+        // Erst alle Pfade prüfen, dann löschen; beim ersten Fehler ist Schluss.
+        const rels = (req.body as { paths: string[] }).paths.map((p) => parseRel(p));
+        for (const rel of rels) {
+          await files.remove(rel);
+          log("delete", joinRel(rel));
+        }
+        return { ok: true };
+      }),
+    );
+
+    void scope.register(async (up) => {
+      // Der Körper bleibt ein Strom und wird nie gepuffert; andere Inhaltstypen lehnt Fastify hier mit 415 ab.
+      up.removeAllContentTypeParsers();
+      up.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
+
+      const handle = route(async ({ files, log }, req, reply) => {
+        const q = req.query as { path?: string; name: string; overwrite?: string };
+        const rel = [...parseRel(q.path ?? "", { allowRoot: true }), parseName(q.name)];
+        if (Number(req.headers["content-length"] ?? 0) > cfg.maxUploadBytes) {
+          throw new FilesError("tooLarge", "content-length above the limit");
+        }
+        const release = takeSlot();
+        if (!release) return busy(reply);
+        try {
+          // req.raw statt req.body: Ohne Inhalt und Inhaltstyp gibt es keinen body, der Strom ist dann einfach leer.
+          const { size } = await files.write(rel, req.raw, { overwrite: q.overwrite === "1", maxBytes: cfg.maxUploadBytes });
+          log("upload", joinRel(rel), size);
+          return { name: q.name, size };
+        } finally {
+          release();
+        }
+      });
+
+      up.put(
+        "/api/sessions/:id/files/upload",
+        { schema: query({ path: text, name: text, overwrite: text }, ["name"]) },
+        async (req, reply) => {
+          try {
+            return await handle(req, reply);
+          } finally {
+            // Nach einem Fehler steht der Rest noch aus. Er wird verworfen, sonst hinge die Verbindung und der Browser
+            // sähe statt der Antwort (409, 413 …) nur einen Netzwerkfehler. Nach einem Erfolg wirkungslos.
+            req.raw.resume();
+          }
+        },
+      );
+    });
+  });
+}

@@ -1,0 +1,535 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { PassThrough, Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+import { buildApp } from "./app.js";
+import { maxUploadBytes } from "./config.js";
+import { openDb } from "./db.js";
+import { FilesError, type FilesErrorCode } from "./filesPath.js";
+import { contentDisposition, registerFiles } from "./filesRoutes.js";
+import type { SessionFiles, SessionTarget } from "./sessionTargets.js";
+import { FakeTmux, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
+import { upsertUser } from "./users.js";
+
+const PASSWORD = "ein-langes-passwort";
+const ORIGIN = { host: "tmux.test", origin: "http://tmux.test" };
+const LIMIT = 10;
+
+const addSession = (db: DatabaseSync, name: string, folder: string, hostId = 0) =>
+  Number(
+    db
+      .prepare("INSERT INTO tmux_sessions (name, folder, autostart, resume, started_before, created_at, host_id) VALUES (?, ?, 0, 0, 0, 0, ?)")
+      .run(name, folder, hostId).lastInsertRowid,
+  );
+
+interface Answer {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}
+
+/** Echte HTTP-Anfrage: `inject` kennt weder Verbindungsabbrüche noch die Prüfung von Content-Length. */
+function rawRequest(
+  app: FastifyInstance,
+  method: string,
+  url: string,
+  headers: http.OutgoingHttpHeaders,
+  agent?: http.Agent,
+): { req: http.ClientRequest; done: Promise<Answer> } {
+  const { port } = app.server.address() as AddressInfo;
+  const req = http.request({ host: "127.0.0.1", port, method, path: url, headers, agent });
+  const done = new Promise<Answer>((resolve, reject) => {
+    req.on("error", reject);
+    req.on("response", (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (body += c));
+      res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body }));
+      res.on("error", reject);
+    });
+  });
+  done.catch(() => {}); // Tests, die selbst abbrechen, werten das Ergebnis nicht aus
+  return { req, done };
+}
+
+describe("filesRoutes", () => {
+  let app: FastifyInstance;
+  let projectsDir: string;
+  let root: string;
+  let base: string; // Adresse der Datei-Schnittstellen der Session
+  let headers: Record<string, string>;
+
+  beforeEach(async () => {
+    const db = openDb(":memory:");
+    await upsertUser(db, "alice", PASSWORD);
+    projectsDir = tempProjectsDir();
+    root = path.join(projectsDir, "ordner");
+    mkdirSync(root);
+    base = `/api/sessions/${addSession(db, "demo", "ordner")}/files`;
+    app = await buildApp({
+      db,
+      sessions: { tmux: new FakeTmux(), projectsDir, claudeBin: "/opt/claude", claudeConfigFile: tempClaudeConfig() },
+      maxUploadBytes: LIMIT,
+    });
+    await app.ready();
+    const login = await app.inject({ method: "POST", url: "/api/auth/login", headers: ORIGIN, payload: { username: "alice", password: PASSWORD } });
+    headers = { ...ORIGIN, cookie: `sid=${login.cookies[0]!.value}` };
+  });
+
+  afterEach(async () => {
+    await app.close();
+    rmSync(projectsDir, { recursive: true, force: true });
+  });
+
+  const get = (url: string) => app.inject({ method: "GET", url: base + url, headers });
+  const post = (url: string, payload: object) => app.inject({ method: "POST", url: base + url, headers, payload });
+  const upload = (query: string, body: string | Buffer, extra: Record<string, string> = {}) =>
+    app.inject({
+      method: "PUT",
+      url: `${base}/upload?${query}`,
+      headers: { ...headers, "content-type": "application/octet-stream", ...extra },
+      payload: body,
+    });
+  const put = (rel: string, content = "x") => writeFileSync(path.join(root, rel), content);
+  const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
+
+  /** Erwartet Status und Code und dass die Antwort keinen absoluten Pfad verrät. */
+  function expectError(res: { statusCode: number; body: string; json(): any }, status: number, code: string) {
+    expect(res.json().code).toBe(code);
+    expect(res.statusCode).toBe(status);
+    expect(res.body).not.toContain(projectsDir);
+    expect(res.json().error).toMatch(/^[\x20-\x7e]+$/); // englischer Rückfalltext
+  }
+
+  const ALL_ROUTES = [
+    ["GET", ""],
+    ["GET", "/download?path=a"],
+    ["PUT", "/upload?path=&name=a"],
+    ["POST", "/mkdir"],
+    ["POST", "/rename"],
+    ["POST", "/delete"],
+  ] as const;
+
+  it("verlangt auf allen Routen eine Anmeldung", async () => {
+    for (const [method, url] of ALL_ROUTES) {
+      const res = await app.inject({ method, url: base + url, headers: ORIGIN });
+      expect(res.statusCode, url).toBe(401);
+      expect(res.json().code, url).toBe("common.unauthorized");
+    }
+  });
+
+  it("lehnt ändernde Anfragen mit fremdem Origin ab", async () => {
+    for (const [method, url] of ALL_ROUTES.filter(([m]) => m !== "GET")) {
+      const res = await app.inject({ method, url: base + url, headers: { ...headers, origin: "http://evil.test" } });
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json().code, url).toBe("common.origin");
+    }
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("meldet eine unbekannte Session auf allen Routen", async () => {
+    const other = "/api/sessions/999/files";
+    const bodies: Record<string, object> = { "/mkdir": { path: "a" }, "/rename": { from: "a", to: "b" }, "/delete": { paths: ["a"] } };
+    for (const [method, url] of ALL_ROUTES) {
+      const isUpload = method === "PUT";
+      const res = await app.inject({
+        method,
+        url: other + url,
+        headers: isUpload ? { ...headers, "content-type": "application/octet-stream" } : headers,
+        payload: isUpload ? "x" : bodies[url],
+      });
+      expectError(res, 404, "files.sessionNotFound");
+    }
+    expect((await app.inject({ method: "GET", url: "/api/sessions/0/files", headers })).statusCode).toBe(400);
+  });
+
+  describe("Liste", () => {
+    it("liefert Wurzel und Unterordner", async () => {
+      put("a.txt", "abc");
+      mkdirSync(path.join(root, "sub"));
+      put("sub/b");
+      const res = await get("");
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ path: "", skipped: 0, entries: [{ name: "sub", type: "dir" }, { name: "a.txt", type: "file", size: 3 }] });
+      expect(res.body).not.toContain(projectsDir);
+      expect((await get("?path=sub")).json()).toMatchObject({ path: "sub", entries: [{ name: "b" }] });
+    });
+
+    it("lehnt ungültige Pfade ab und meldet Fehlendes", async () => {
+      for (const bad of ["../x", "/etc", "a//b", "a%0Ab"]) expectError(await get(`?path=${bad}`), 400, "files.invalidName");
+      put("datei");
+      expectError(await get("?path=datei"), 409, "files.notADirectory");
+      rmSync(root, { recursive: true });
+      expectError(await get(""), 404, "files.notFound");
+    });
+  });
+
+  describe("Download", () => {
+    it("liefert Inhalt und Kopfzeilen", async () => {
+      const name = 'Über mich #1 "x".md';
+      put(name, "hallo");
+      const res = await get(`/download?path=${encodeURIComponent(name)}`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toBe("hallo");
+      expect(res.headers).toMatchObject({
+        "content-type": "application/octet-stream",
+        "content-length": "5",
+        "x-content-type-options": "nosniff",
+        "content-disposition": `attachment; filename="_ber mich #1 _x_.md"; filename*=UTF-8''%C3%9Cber%20mich%20%231%20%22x%22.md`,
+      });
+    });
+
+    it("kodiert den Namen so, dass er die Kopfzeile nicht verlassen kann", () => {
+      expect(contentDisposition(`a\r\nb"\\'()*😀`)).toBe(
+        `attachment; filename="a__b__'()*_"; filename*=UTF-8''a%0D%0Ab%22%5C%27%28%29%2A%F0%9F%98%80`,
+      );
+    });
+
+    it("liefert leere Dateien und meldet Fehler", async () => {
+      put("leer", "");
+      const res = await get("/download?path=leer");
+      expect([res.statusCode, res.body, res.headers["content-length"]]).toEqual([200, "", "0"]);
+
+      mkdirSync(path.join(root, "d"));
+      writeFileSync(path.join(projectsDir, "geheim"), "geheim");
+      symlinkSync(path.join(projectsDir, "geheim"), path.join(root, "aussen"));
+      expectError(await get("/download?path=aussen"), 403, "files.outsideRoot");
+      expectError(await get("/download?path=d"), 400, "files.isDirectory");
+      expectError(await get("/download?path=fehlt"), 404, "files.notFound");
+      expectError(await get("/download?path=../geheim"), 400, "files.invalidName");
+      expectError(await get("/download?path="), 400, "files.rootForbidden");
+    });
+  });
+
+  describe("Upload", () => {
+    it("legt an, fragt bei vorhandenem Namen und überschreibt nur auf Wunsch", async () => {
+      const res = await upload("path=&name=neu.txt", "eins");
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ name: "neu.txt", size: 4 });
+      expectError(await upload("path=&name=neu.txt", "zwei"), 409, "files.exists");
+      expectError(await upload("path=&name=neu.txt&overwrite=0", "zwei"), 409, "files.exists");
+      expect(read("neu.txt")).toBe("eins");
+      expect((await upload("path=&name=neu.txt&overwrite=1", "zwei")).statusCode).toBe(200);
+      expect(read("neu.txt")).toBe("zwei");
+      mkdirSync(path.join(root, "sub"));
+      expect((await upload("path=sub&name=x", "")).json()).toEqual({ name: "x", size: 0 });
+      expect(read("sub/x")).toBe("");
+    });
+
+    it("lehnt ungültige Namen und Ziele ab", async () => {
+      for (const bad of ["a/b", "..", "", ".x.part-abcd"]) {
+        expectError(await upload(`path=&name=${encodeURIComponent(bad)}`, "x"), 400, "files.invalidName");
+      }
+      expectError(await upload("path=fehlt&name=a", "x"), 404, "files.notFound");
+      expect((await upload("path=", "x")).statusCode).toBe(400); // Name fehlt
+      expect(readdirSync(root)).toEqual([]);
+    });
+
+    it("nimmt nur application/octet-stream an", async () => {
+      expect((await upload("path=&name=a", "{}", { "content-type": "application/json" })).statusCode).toBe(415);
+      expect(readdirSync(root)).toEqual([]);
+    });
+
+    it("hält die Obergrenze ein", async () => {
+      expect((await upload("path=&name=genau", "x".repeat(LIMIT))).statusCode).toBe(200);
+      expectError(await upload("path=&name=a", "x".repeat(LIMIT + 1)), 413, "files.tooLarge");
+      expectError(await upload("path=&name=a", "x".repeat(LIMIT + 1), { "content-length": "3" }), 413, "files.tooLarge");
+      expect(readdirSync(root)).toEqual(["genau"]);
+    });
+
+    it("antwortet über eine echte Verbindung auch dann, wenn der Rest der Daten verworfen wird", async () => {
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const big = Buffer.alloc(3 * 1024 * 1024, "x");
+      put("da", "alt");
+      const h = { ...headers, "content-type": "application/octet-stream" };
+      try {
+        for (const [query, extra, status] of [
+          ["path=&name=a", { "content-length": big.length }, 413], // schon am Kopf erkannt
+          ["path=&name=a", { "transfer-encoding": "chunked" }, 413], // erst beim Zählen erkannt
+          ["path=&name=da", { "transfer-encoding": "chunked" }, 409],
+          ["path=..&name=a", { "transfer-encoding": "chunked" }, 400],
+        ] as const) {
+          const { req, done } = rawRequest(app, "PUT", `${base}/upload?${query}`, { ...h, ...extra }, agent);
+          req.end(big);
+          expect((await done).status, query).toBe(status);
+        }
+        // Dieselbe Verbindung bleibt danach benutzbar.
+        const { req, done } = rawRequest(app, "GET", base, headers, agent);
+        req.end();
+        expect((await done).status).toBe(200);
+      } finally {
+        agent.destroy();
+      }
+      expect(readdirSync(root)).toEqual(["da"]);
+      expect(read("da")).toBe("alt");
+    });
+
+    it("hinterlässt nichts, wenn der Browser die Verbindung abbricht", async () => {
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      const { req } = rawRequest(app, "PUT", `${base}/upload?path=&name=a`, {
+        ...headers,
+        "content-type": "application/octet-stream",
+        "content-length": 8,
+      });
+      req.write("halb");
+      await vi.waitFor(() => expect(readdirSync(root)).toHaveLength(1)); // Teildatei
+      req.destroy();
+      await vi.waitFor(() => expect(readdirSync(root)).toEqual([]));
+    });
+  });
+
+  it("mkdir legt einen Ordner an", async () => {
+    expect((await post("/mkdir", { path: "d" })).json()).toEqual({ ok: true });
+    expect((await post("/mkdir", { path: "d/e" })).statusCode).toBe(200);
+    expect(existsSync(path.join(root, "d", "e"))).toBe(true);
+    expectError(await post("/mkdir", { path: "d" }), 409, "files.exists");
+    expectError(await post("/mkdir", { path: "" }), 400, "files.rootForbidden");
+    expectError(await post("/mkdir", {}), 400, "common.badRequest");
+  });
+
+  it("rename benennt um, überschreibt nie und verschiebt keinen Ordner in sich selbst", async () => {
+    put("a", "a");
+    put("b", "b");
+    mkdirSync(path.join(root, "d"));
+    expect((await post("/rename", { from: "a", to: "d/a" })).json()).toEqual({ ok: true });
+    expect(read("d/a")).toBe("a");
+    expectError(await post("/rename", { from: "b", to: "d/a" }), 409, "files.exists");
+    expectError(await post("/rename", { from: "d", to: "d/x" }), 400, "files.intoItself");
+    expectError(await post("/rename", { from: "b", to: "../b" }), 400, "files.invalidName");
+  });
+
+  it("delete löscht mehrere Einträge, prüft vorher alle Pfade", async () => {
+    put("a");
+    put("bleibt");
+    mkdirSync(path.join(root, "d"));
+    put("d/x");
+    expect((await post("/delete", { paths: ["a", "d"] })).json()).toEqual({ ok: true });
+    expect(readdirSync(root)).toEqual(["bleibt"]);
+    expectError(await post("/delete", { paths: ["bleibt", "../x"] }), 400, "files.invalidName");
+    expectError(await post("/delete", { paths: ["bleibt", ""] }), 400, "files.rootForbidden");
+    expectError(await post("/delete", { paths: [] }), 400, "common.badRequest");
+    expectError(await post("/delete", { paths: Array(101).fill("bleibt") }), 400, "common.badRequest");
+    expect(readdirSync(root)).toEqual(["bleibt"]);
+    expectError(await post("/delete", { paths: ["fehlt"] }), 404, "files.notFound");
+  });
+});
+
+// Mit einer Attrappe der Dateischicht: Fehlerzuordnung, Zählung der Ströme, Abbrüche.
+describe("filesRoutes mit Attrappe", () => {
+  let app: FastifyInstance;
+  let files: Partial<SessionFiles>;
+  let folders: string[];
+  let filesThrows: Error | undefined;
+  const url = "/api/sessions/1/files";
+
+  beforeEach(async () => {
+    const db = openDb(":memory:");
+    addSession(db, "fern", "ordner", 7);
+    addSession(db, "ohne-host", "ordner", 8);
+    files = {};
+    folders = [];
+    filesThrows = undefined;
+    app = Fastify();
+    registerFiles(app, db, {
+      resolve: (host) =>
+        host !== 7
+          ? undefined
+          : ({
+              files(folder: string) {
+                folders.push(folder);
+                if (filesThrows) throw filesThrows;
+                return files;
+              },
+            } as unknown as SessionTarget),
+      maxUploadBytes: 1000,
+      maxStreams: 2,
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+  });
+
+  afterEach(() => app.close());
+
+  const status = async (p: string) => (await app.inject({ method: "GET", url: p })).statusCode;
+
+  it("ordnet jedem Fehlercode Status und Code zu, ohne den Text der Dateischicht weiterzugeben", async () => {
+    const want: Record<FilesErrorCode, number> = {
+      notFound: 404,
+      exists: 409,
+      outsideRoot: 403,
+      invalidName: 400,
+      rootForbidden: 400,
+      tooLarge: 413,
+      notADirectory: 409,
+      isDirectory: 400,
+      intoItself: 400,
+      ioError: 500,
+      hostUnreachable: 502,
+    };
+    for (const [code, expected] of Object.entries(want)) {
+      files.list = async () => {
+        throw new FilesError(code as FilesErrorCode, "geheim /srv/absolut");
+      };
+      const res = await app.inject({ method: "GET", url });
+      expect(res.statusCode, code).toBe(expected);
+      expect(res.json().code).toBe(`files.${code}`);
+      expect(res.body).not.toContain("/srv");
+    }
+    files.list = async () => {
+      throw new Error("unerwartet /srv/absolut");
+    };
+    const res = await app.inject({ method: "GET", url });
+    expect([res.statusCode, res.json().code]).toEqual([500, "files.ioError"]);
+    expect(res.body).not.toContain("/srv");
+  });
+
+  it("fängt auch Fehler beim Anlegen der Dateischicht und übergibt nur den gespeicherten Ordner", async () => {
+    filesThrows = new FilesError("ioError", "not implemented");
+    const res = await app.inject({ method: "GET", url: `${url}?folder=boese` });
+    expect([res.statusCode, res.json().code]).toEqual([500, "files.ioError"]);
+    expect(folders).toEqual(["ordner"]);
+    expect(await status("/api/sessions/2/files")).toBe(404); // Host unbekannt
+  });
+
+  it("begrenzt gleichzeitige Ströme und gibt Plätze nach Ende, Fehler und Abbruch frei", async () => {
+    const streams: PassThrough[] = [];
+    files.read = async () => {
+      const stream = new PassThrough();
+      stream.write("anfang");
+      streams.push(stream);
+      return { size: 9, stream };
+    };
+    let writing = false;
+    files.write = async (_rel, stream) => {
+      writing = true;
+      let size = 0;
+      for await (const c of stream) size += (c as Buffer).length;
+      return { size };
+    };
+    const busy = async () => {
+      const d = await app.inject({ method: "GET", url: `${url}/download?path=a` });
+      expect([d.statusCode, d.json().code]).toEqual([429, "files.busy"]);
+    };
+
+    // Ein Download und ein Upload belegen beide Plätze, für beide Arten.
+    const down = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    down.req.end();
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    const up = rawRequest(app, "PUT", `${url}/upload?path=&name=a`, { "content-type": "application/octet-stream", "content-length": 4 });
+    up.req.write("ab");
+    await vi.waitFor(() => expect(writing).toBe(true));
+    await busy();
+    const rejected = await app.inject({
+      method: "PUT",
+      url: `${url}/upload?path=&name=b`,
+      headers: { "content-type": "application/octet-stream" },
+      payload: "x",
+    });
+    expect([rejected.statusCode, rejected.json().code]).toEqual([429, "files.busy"]);
+
+    // Regulär beendet: beide Plätze wieder frei.
+    streams[0]!.end("END"); // mit „anfang“ genau die gemeldeten 9 Bytes
+    up.req.end("cd");
+    expect((await up.done).body).toBe('{"name":"a","size":4}');
+    expect((await down.done).body).toBe("anfangEND");
+
+    // Vom Browser abgebrochen: Quelle wird zerstört, der Platz wird frei.
+    const a = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    const b = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    a.req.end();
+    b.req.end();
+    await vi.waitFor(() => expect(streams).toHaveLength(3));
+    await busy();
+    a.req.destroy();
+    b.req.destroy();
+    await vi.waitFor(() => expect(streams.slice(1).every((s) => s.destroyed)).toBe(true));
+
+    // Fehler vor dem Strom und beim Schreiben belegen nichts dauerhaft.
+    files.read = async () => {
+      throw new FilesError("notFound", "x");
+    };
+    files.write = async () => {
+      throw new FilesError("exists", "x");
+    };
+    for (let i = 0; i < 3; i++) {
+      expect(await status(`${url}/download?path=a`)).toBe(404);
+      const res = await app.inject({ method: "PUT", url: `${url}/upload?path=&name=a`, headers: { "content-type": "application/octet-stream" }, payload: "x" });
+      expect(res.statusCode).toBe(409);
+    }
+  });
+
+  it("zerstört die Quelle auch, wenn der Browser schon vor dem Öffnen der Datei weg ist", async () => {
+    const stream = new PassThrough();
+    let opened!: () => void;
+    let started = false;
+    files.read = () => {
+      started = true;
+      return new Promise((resolve) => (opened = () => resolve({ size: 5, stream })));
+    };
+    const closed = new Promise((resolve) => app.server.once("connection", (socket) => socket.once("close", resolve)));
+    const { req } = rawRequest(app, "GET", `${url}/download?path=a`, {}, new http.Agent());
+    req.end();
+    await vi.waitFor(() => expect(started).toBe(true));
+    req.destroy();
+    await closed;
+    opened();
+    await vi.waitFor(() => expect(stream.destroyed).toBe(true));
+  });
+
+  it("bricht die Verbindung ab, wenn der Strom nach Beginn scheitert oder die Länge nicht stimmt", async () => {
+    for (const finish of [(s: PassThrough) => s.destroy(new Error("weg")), (s: PassThrough) => s.end(), (s: PassThrough) => s.end("x".repeat(100))]) {
+      const stream = new PassThrough();
+      files.read = async () => ({ size: 100, stream });
+      const { req, done } = rawRequest(app, "GET", `${url}/download?path=a`, {});
+      const started = new Promise((resolve) => req.on("response", resolve));
+      req.end();
+      stream.write("anfang");
+      await started;
+      finish(stream);
+      await expect(done).rejects.toThrow("aborted");
+    }
+  });
+
+  it("meldet einen Fehler vor dem ersten Byte als normale Fehlerantwort", async () => {
+    files.read = async () => ({
+      size: 100,
+      stream: new Readable({
+        read() {
+          this.destroy(new FilesError("hostUnreachable", "ssh /srv/absolut"));
+        },
+      }),
+    });
+    const { req, done } = rawRequest(app, "GET", `${url}/download?path=a`, {});
+    req.end();
+    const res = await done;
+    expect(res.status).toBe(502);
+    expect(JSON.parse(res.body).code).toBe("files.hostUnreachable");
+    expect(res.body).not.toContain("/srv");
+    expect(res.headers["content-disposition"]).toBeUndefined();
+  });
+
+  it("bietet kein HEAD für Downloads an (es würde die ganze Datei lesen)", async () => {
+    files.read = vi.fn();
+    expect((await app.inject({ method: "HEAD", url: `${url}/download?path=a` })).statusCode).toBe(404);
+    expect(files.read).not.toHaveBeenCalled();
+  });
+});
+
+describe("maxUploadBytes", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("liest MAX_UPLOAD_BYTES und nimmt bei ungültigen Werten die Vorgabe", () => {
+    const def = 200 * 1024 * 1024;
+    vi.stubEnv("MAX_UPLOAD_BYTES", undefined);
+    expect(maxUploadBytes()).toBe(def);
+    vi.stubEnv("MAX_UPLOAD_BYTES", " 5000 ");
+    expect(maxUploadBytes()).toBe(5000);
+    for (const bad of ["", "0", "-1", "1.5", "200MB", "1e9", "99999999999999999999"]) {
+      vi.stubEnv("MAX_UPLOAD_BYTES", bad);
+      expect(maxUploadBytes(), bad).toBe(def);
+    }
+  });
+});
