@@ -148,7 +148,7 @@ function UploadList({ queue, onCancel, onRetry, onClear }: { queue: UploadQueue;
     <section className="files-uploads" aria-label={t("files.uploads")}>
       <div className="card-head">
         <h4>{t("files.uploads")}</h4>
-        {open < queue.items.length && <button className="btn btn-ghost" onClick={onClear}>{t("files.clearUploads")}</button>}
+        {open < queue.items.length && <button className="btn btn-ghost" onClick={onClear}><Ico name="trash" />{t("files.clearUploads")}</button>}
       </div>
       <ul>
         {uploadsForDisplay(queue).map((i) => (
@@ -161,10 +161,10 @@ function UploadList({ queue, onCancel, onRetry, onClear }: { queue: UploadQueue;
               {i.status === "uploading" && <progress max={1} value={i.progress} aria-label={i.name} />}
             </div>
             {(i.status === "queued" || i.status === "uploading") && (
-              <button className="btn" aria-label={t("files.cancelUpload", { name: i.name })} onClick={() => onCancel(i.id)}>{t("files.cancel")}</button>
+              <button className="btn" aria-label={t("files.cancelUpload", { name: i.name })} onClick={() => onCancel(i.id)}><Ico name="close" />{t("files.cancel")}</button>
             )}
             {(i.status === "failed" || i.status === "aborted") && (
-              <button className="btn" aria-label={t("files.retryUpload", { name: i.name })} onClick={() => onRetry(i.id)}>{t("files.retry")}</button>
+              <button className="btn" aria-label={t("files.retryUpload", { name: i.name })} onClick={() => onRetry(i.id)}><Ico name="refresh" />{t("files.retry")}</button>
             )}
           </li>
         ))}
@@ -421,7 +421,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           <h3>{t("files.title", { name: rootLabel })}</h3>
           <p className="muted small">{hosts.find((h) => h.id === session.hostId)?.name}</p>
         </div>
-        <button className="btn btn-ghost" disabled={busy} onClick={close}>{t("files.close")}</button>
+        <button className="btn btn-ghost" disabled={busy} onClick={close}><Ico name="close" />{t("files.close")}</button>
       </div>
       {(error || tooMany) && <p className="form-error" role="alert">{error || t("files.tooManySelected")}</p>}
       {dialog ?? (

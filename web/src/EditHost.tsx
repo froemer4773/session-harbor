@@ -4,6 +4,7 @@ import { withReauth } from "./authConfig";
 import { useT } from "./LanguageContext";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry, useHosts } from "./useHosts";
+import { Ico } from "./BtnIcon";
 
 interface ScanKey {
   type: string;
@@ -39,7 +40,7 @@ export function HostConnection({ host, onUnauthorized }: { host: HostEntry; onUn
       </ul>
       <div>
         <button className="btn" onClick={() => setEditing(true)}>
-          {t("editHost.edit")}
+          <Ico name="rename" />{t("editHost.edit")}
         </button>
       </div>
     </section>
@@ -172,10 +173,11 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
         {!shown && (
           <div className="inline-form">
             <button className="btn btn-primary" type="submit" disabled={busy}>
+              <Ico name={addressChanged ? "fingerprint" : "check"} />
               {addressChanged ? t("editHost.getFingerprint") : t("editHost.save")}
             </button>
             <button className="btn btn-ghost" type="button" onClick={onClose}>
-              {t("editHost.cancel")}
+              <Ico name="close" />{t("editHost.cancel")}
             </button>
           </div>
         )}
@@ -191,10 +193,10 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
           </p>
           <div className="inline-form">
             <button className="btn btn-primary" onClick={() => void guarded(() => save(shown.fingerprint))} disabled={busy}>
-              {t("editHost.confirm")}
+              <Ico name="check" />{t("editHost.confirm")}
             </button>
             <button className="btn btn-ghost" type="button" onClick={() => setKeys(null)} disabled={busy}>
-              {t("editHost.back")}
+              <Ico name="back" />{t("editHost.back")}
             </button>
           </div>
         </div>

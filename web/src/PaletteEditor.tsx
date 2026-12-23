@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useT } from "./LanguageContext";
 import { loadPalette, savePalette } from "./paletteApi";
 import { isComplete, moveItem, PaletteItem, removeItem, updateItem } from "./paletteEdit";
+import { Ico } from "./BtnIcon";
 
 // Palette pflegen (Einstellungen): Einträge anlegen, ändern, sortieren, löschen. Gespeichert wird die ganze Liste.
 export function PaletteEditor() {
@@ -57,10 +58,10 @@ export function PaletteEditor() {
         <div className="palette-list">
           <div className="clip-actions">
             <button className="btn btn-primary" disabled={busy || !changed || !complete} onClick={() => void save()}>
-              {t("palette.save")}
+              <Ico name="check" />{t("palette.save")}
             </button>
             <button className="btn btn-ghost" disabled={busy || !changed} onClick={() => { setDraft(saved); setMsg(""); }}>
-              {t("palette.discard")}
+              <Ico name="undo" />{t("palette.discard")}
             </button>
           </div>
           {changed && !complete && <p className="muted small">{t("palette.incomplete")}</p>}
@@ -89,14 +90,14 @@ export function PaletteEditor() {
                 {t("palette.sendEnter")}
               </label>
               <div className="clip-actions">
-                <button className="btn" disabled={i === 0} aria-label={t("palette.up")} onClick={() => setDraft(moveItem(draft, i, -1))}>↑</button>
-                <button className="btn" disabled={i === draft.length - 1} aria-label={t("palette.down")} onClick={() => setDraft(moveItem(draft, i, 1))}>↓</button>
-                <button className="btn btn-danger" onClick={() => setDraft(removeItem(draft, i))}>{t("palette.remove")}</button>
+                <button className="btn" disabled={i === 0} aria-label={t("palette.up")} onClick={() => setDraft(moveItem(draft, i, -1))}><Ico name="up" /></button>
+                <button className="btn" disabled={i === draft.length - 1} aria-label={t("palette.down")} onClick={() => setDraft(moveItem(draft, i, 1))}><Ico name="down" /></button>
+                <button className="btn btn-danger" onClick={() => setDraft(removeItem(draft, i))}><Ico name="trash" />{t("palette.remove")}</button>
               </div>
             </div>
           ))}
           <button className="btn" disabled={draft.length >= 100} onClick={() => setDraft([...draft, { label: "", text: "", send: false }])}>
-            {t("palette.add")}
+            <Ico name="plus" />{t("palette.add")}
           </button>
           <p className="muted">{t("palette.secretsHint")}</p>
         </div>

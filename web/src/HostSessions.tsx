@@ -4,6 +4,7 @@ import { SessionRow } from "./SessionRow";
 import { useT } from "./LanguageContext";
 import { hostHref } from "./router";
 import { useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 // Reiter „Claude Code Sessions“ eines Hosts: Liste mit Suche, am Desktop daneben das Formular.
 export function HostSessions({ hostId, focusForm }: { hostId: string; focusForm: boolean }) {
@@ -41,7 +42,7 @@ export function HostSessions({ hostId, focusForm }: { hostId: string; focusForm:
             />
           </label>
           <a className="btn btn-primary only-mobile" href={hostHref(hostId, "neu")}>
-            {t("hostSessions.new")}
+            <Ico name="plus" />{t("hostSessions.new")}
           </a>
         </div>
         {!loaded ? (

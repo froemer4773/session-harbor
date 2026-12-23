@@ -5,6 +5,7 @@ import { useT } from "./LanguageContext";
 import { goto, hostHref } from "./router";
 import { SshKeyHint } from "./SshKeyHint";
 import { useHosts } from "./useHosts";
+import { Ico } from "./BtnIcon";
 
 interface ScanKey {
   type: string;
@@ -93,10 +94,10 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
         </div>
         <div className="inline-form">
           <button className="btn" type="submit" disabled={busy}>
-            {t("addHost.getFingerprint")}
+            <Ico name="fingerprint" />{t("addHost.getFingerprint")}
           </button>
           <button className="btn btn-ghost" type="button" onClick={onClose}>
-            {t("addHost.cancel")}
+            <Ico name="close" />{t("addHost.cancel")}
           </button>
         </div>
       </form>
@@ -111,7 +112,7 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
           </p>
           <SshKeyHint username={username} />
           <button className="btn btn-primary" onClick={save} disabled={busy}>
-            {t("addHost.confirm")}
+            <Ico name="check" />{t("addHost.confirm")}
           </button>
         </div>
       )}

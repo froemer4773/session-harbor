@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { readError } from "./errors";
 import { useT } from "./LanguageContext";
 import { LanguageSwitch } from "./LanguageSwitch";
+import { Ico } from "./BtnIcon";
 
 // Ersteinrichtung: Solange es noch keinen Benutzer gibt, legt man ihn hier an. Den Einrichtungscode zeigt das
 // Installationsskript an; er steht auch in der Datei setup-code im Datenordner der App.
@@ -66,7 +67,7 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
           <input className="input" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" minLength={12} required />
         </label>
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-          {t("setup.submit")}
+          <Ico name="check" />{t("setup.submit")}
         </button>
         <p className="muted small">{t("setup.next")}</p>
         {error && (

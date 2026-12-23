@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { useT } from "./LanguageContext";
 import { terminalHref, goto, LOCAL_HOST } from "./router";
 import { useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 const NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9_\\-]{0,39}";
 
@@ -85,6 +86,7 @@ export function NewSessionForm({ hostId = LOCAL_HOST.id, autoFocus = false }: { 
         </p>
       )}
       <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
+        <Ico name="plus" />
         {busy ? t("newSession.busy") : t("newSession.submit")}
       </button>
     </form>

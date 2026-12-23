@@ -5,6 +5,7 @@ import { LanguageSwitch } from "./LanguageSwitch";
 import { useT } from "./LanguageContext";
 import { Setup } from "./Setup";
 import { describeWebAuthnError } from "./Passkeys";
+import { Ico } from "./BtnIcon";
 
 export function Login({ onLogin }: { onLogin: (username: string) => void }) {
   const t = useT();
@@ -100,17 +101,17 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
               />
             </label>
             <button className="btn btn-primary btn-block" type="submit">
-              {t("login.submit")}
+              <Ico name="login" />{t("login.submit")}
             </button>
             {passkeyOk && (
               <button className="btn btn-block" type="button" onClick={() => void passkeyLogin()}>
-                {t("login.withPasskey")}
+                <Ico name="fingerprint" />{t("login.withPasskey")}
               </button>
             )}
           </>
         ) : passkeyOk ? (
           <button className="btn btn-primary btn-block" type="button" onClick={() => void passkeyLogin()} autoFocus>
-            {t("login.withPasskey")}
+            <Ico name="fingerprint" />{t("login.withPasskey")}
           </button>
         ) : (
           <p role="alert">

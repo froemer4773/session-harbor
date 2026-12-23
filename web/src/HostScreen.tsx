@@ -11,6 +11,7 @@ import type { Key } from "./i18n";
 import { useT } from "./LanguageContext";
 import { goto, HostTab, hostHref, useIsDesktop } from "./router";
 import { HostEntry, useHosts } from "./useHosts";
+import { Ico } from "./BtnIcon";
 
 // Reiter eines Hosts. Shell, Details und Sicherung gibt es immer. „Claude Code Sessions“ steht vorn und nur da,
 // wo es nutzbar ist: auf dem Pi immer, auf Fremdhosts erst, wenn der Host erreichbar ist und tmux und Claude Code
@@ -44,7 +45,7 @@ function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized:
       </p>
       <div>
         <button className="btn btn-danger" onClick={() => void remove()}>
-          {t("hostScreen.remove")}
+          <Ico name="trash" />{t("hostScreen.remove")}
         </button>
       </div>
       {msg && <p role="alert">{msg}</p>}

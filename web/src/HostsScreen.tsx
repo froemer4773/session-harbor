@@ -4,6 +4,7 @@ import { goto, hostHome } from "./router";
 import { useT } from "./LanguageContext";
 import { useHosts } from "./useHosts";
 import { useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 // Hostliste: der Pi und die per SSH angebundenen Fremdhosts. Erreichbarkeit zeigt die Host-Seite selbst.
 export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; onUnauthorized: () => void }) {
@@ -33,7 +34,7 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
         <h1 className="page-title">{t("hostsScreen.title")}</h1>
         {!adding && (
           <button className="btn btn-primary" onClick={() => setAdding(true)}>
-            {t("hostsScreen.add")}
+            <Ico name="plus" />{t("hostsScreen.add")}
           </button>
         )}
       </header>

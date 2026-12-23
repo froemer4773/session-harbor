@@ -111,7 +111,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
         <div className="term-notice shell-auth">
           <p>{t("hostShell.passkeyPrompt")}</p>
           <button className="btn btn-primary" type="button" onClick={() => void confirmPasskey()} disabled={busy} autoFocus>
-            {t("hostShell.passkeyButton")}
+            <Ico name="fingerprint" />{t("hostShell.passkeyButton")}
           </button>
           {msg && <p role="alert">{msg}</p>}
         </div>
@@ -130,7 +130,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
             />
           </label>
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            {t("hostShell.open")}
+            <Ico name="open" />{t("hostShell.open")}
           </button>
           {msg && <p role="alert">{msg}</p>}
         </form>
@@ -139,7 +139,7 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
         <div className="term-notice">
           {setupFailed && <p role="alert">{t("hostShell.setupFailed")}</p>}
           <button className="btn btn-primary" onClick={reconnect}>
-            {t("hostShell.newShell")}
+            <Ico name="plus" />{t("hostShell.newShell")}
           </button>
         </div>
       )}

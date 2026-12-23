@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useT } from "./LanguageContext";
 import { Sheet } from "./Sheet";
+import { Ico } from "./BtnIcon";
 
 // Blatt für Zwischenablage am Handy. Modus „copy“: zeigt den Terminaltext zum Markieren und Kopieren.
 // Modus „paste“: Eingabefeld zum Einfügen (lange tippen), „Senden“ gibt den Text ans Terminal.
@@ -57,10 +58,10 @@ export function ClipboardSheet({
         {note && <p className="muted" role="status">{note}</p>}
         <div className="clip-actions">
           {mode === "copy" ? (
-            <button className="btn btn-primary" onClick={copyAll}>{t("clipboard.copyAll")}</button>
+            <button className="btn btn-primary" onClick={copyAll}><Ico name="copy" />{t("clipboard.copyAll")}</button>
           ) : (
             <>
-              <button className="btn" onClick={readClipboard}>{t("clipboard.read")}</button>
+              <button className="btn" onClick={readClipboard}><Ico name="paste" />{t("clipboard.read")}</button>
               <button
                 className="btn btn-primary"
                 disabled={value === ""}
@@ -69,11 +70,11 @@ export function ClipboardSheet({
                   onClose();
                 }}
               >
-                {t("clipboard.send")}
+                <Ico name="open" />{t("clipboard.send")}
               </button>
             </>
           )}
-          <button className="btn btn-ghost" onClick={onClose}>{t("clipboard.close")}</button>
+          <button className="btn btn-ghost" onClick={onClose}><Ico name="close" />{t("clipboard.close")}</button>
         </div>
     </Sheet>
   );

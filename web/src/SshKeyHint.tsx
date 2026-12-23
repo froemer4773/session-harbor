@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 // Zeigt den öffentlichen SSH-Schlüssel der App zum Eintragen auf dem Zielhost.
 export function SshKeyHint({ username }: { username?: string }) {
@@ -32,7 +33,7 @@ export function SshKeyHint({ username }: { username?: string }) {
       <textarea className="input keybox" readOnly rows={3} value={key} onFocus={(e) => e.currentTarget.select()} aria-label={t("sshKeyHint.aria")} />
       <div className="inline-form">
         <button className="btn" type="button" onClick={() => void copy()} disabled={!key}>
-          {t("sshKeyHint.copy")}
+          <Ico name="copy" />{t("sshKeyHint.copy")}
         </button>
         {msg && <span className="muted small">{t(`sshKeyHint.${msg}`)}</span>}
       </div>

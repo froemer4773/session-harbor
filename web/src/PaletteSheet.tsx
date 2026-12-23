@@ -3,6 +3,7 @@ import { useT } from "./LanguageContext";
 import { Sheet } from "./Sheet";
 import { loadPalette } from "./paletteApi";
 import type { PaletteItem } from "./paletteEdit";
+import { Ico } from "./BtnIcon";
 
 // Auswahl der Palette in der Session: ein Klick fügt den Text ein. Gepflegt wird die Palette in den Einstellungen.
 export function PaletteSheet({ onUse, onClose }: { onUse: (text: string, send: boolean) => void; onClose: () => void }) {
@@ -48,8 +49,8 @@ export function PaletteSheet({ onUse, onClose }: { onUse: (text: string, send: b
           </div>
         )}
         <div className="clip-actions">
-          <a className="btn" href="#/einstellungen">{t("palette.manage")}</a>
-          <button className="btn btn-ghost" onClick={onClose}>{t("palette.close")}</button>
+          <a className="btn" href="#/einstellungen"><Ico name="sliders" />{t("palette.manage")}</a>
+          <button className="btn btn-ghost" onClick={onClose}><Ico name="close" />{t("palette.close")}</button>
         </div>
     </Sheet>
   );

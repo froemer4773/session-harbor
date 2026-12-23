@@ -4,6 +4,7 @@ import { intlLocale, type Translate } from "./i18n";
 import { useT } from "./LanguageContext";
 import { SshKeyHint } from "./SshKeyHint";
 import { HostEntry } from "./useHosts";
+import { Ico } from "./BtnIcon";
 
 export type Login = {
   state: "angemeldet" | "nicht angemeldet" | "nicht prüfbar" | "nicht installiert";
@@ -124,7 +125,7 @@ export function Host({ host, onUnauthorized }: { host: HostEntry; onUnauthorized
       <p className="muted small">{t("hostDetails.note")}</p>
       <div>
         <button className="btn" onClick={() => void load()} disabled={busy}>
-          {t("hostDetails.recheck")}
+          <Ico name="refresh" />{t("hostDetails.recheck")}
         </button>
       </div>
     </section>

@@ -5,6 +5,7 @@ import { hostHome, Route, terminalHref } from "./router";
 import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
 import { sessionLabel, useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 const RAIL_KEY = "sh-nav-rail";
 const GROUPS_KEY = "sh-nav-groups";
@@ -333,7 +334,7 @@ export function Shell({
           <div className="banner" role="status">
             <span>{t("update.available", { version: serverVersion.version })}</span>
             <button className="btn" onClick={() => window.location.reload()}>
-              {t("update.reload")}
+              <Ico name="refresh" />{t("update.reload")}
             </button>
           </div>
         )}
@@ -341,7 +342,7 @@ export function Shell({
           <div className="banner" role="alert">
             <span>{error}</span>
             <button className="btn btn-ghost" onClick={clearError}>
-              {t("nav.close")}
+              <Ico name="close" />{t("nav.close")}
             </button>
           </div>
         )}

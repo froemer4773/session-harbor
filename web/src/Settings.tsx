@@ -3,6 +3,7 @@ import { useT } from "./LanguageContext";
 import { useInstall } from "./install";
 import { PaletteEditor } from "./PaletteEditor";
 import { APP_VERSION, useServerVersion } from "./version";
+import { Ico } from "./BtnIcon";
 
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
 export function Settings() {
@@ -31,7 +32,7 @@ export function Settings() {
             <p className="muted">{t("settings.install.text")}</p>
             {installState === "available" ? (
               <button className="btn btn-primary install-button" onClick={() => void install()}>
-                {t("settings.install.button")}
+                <Ico name="download" />{t("settings.install.button")}
               </button>
             ) : (
               <p className="muted small">{t("settings.install.hint")}</p>

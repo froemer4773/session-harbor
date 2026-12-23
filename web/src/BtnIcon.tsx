@@ -20,6 +20,15 @@ const PATHS = {
   close: "M6 6l12 12M18 6 6 18",
   copy: "M8 8h11v12H8zM5 16V4h11",
   plus: "M12 5v14M5 12h14",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  login: "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10",
+  logout: "M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9",
+  fingerprint: "M7 11a5 5 0 0 1 10 0v2M12 11v5a3 3 0 0 1-3 3M8.5 8.5A5 5 0 0 0 7 11v1.5M16.5 15.5V17a4 4 0 0 1-1 2.5M4 11a8 8 0 0 1 16 0",
+  paste: "M9 4h6v3H9zM7 5H5v15h14V5h-2M9 12h6M9 16h6",
+  sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  undo: "M4 9h10a6 6 0 0 1 0 12H8M4 9l4-4M4 9l4 4",
 } as const;
 
 export type BtnIconName = keyof typeof PATHS;

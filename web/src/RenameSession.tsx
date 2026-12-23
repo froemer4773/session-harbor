@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { useT } from "./LanguageContext";
 import { Session, sessionLabel, useSessions } from "./useSessions";
+import { Ico } from "./BtnIcon";
 
 // Anzeigename einer Session ändern (nur in der App, der tmux-Name bleibt). Leer speichern setzt ihn zurück.
 export function RenameSession({ session, onDone }: { session: Session; onDone: () => void }) {
@@ -28,7 +29,7 @@ export function RenameSession({ session, onDone }: { session: Session; onDone: (
       <p className="muted small">{t("rename.hint", { name: session.name })}</p>
       <div className="rename-buttons">
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {t("rename.save")}
+          <Ico name="check" />{t("rename.save")}
         </button>
         <button
           className="btn"
@@ -38,7 +39,7 @@ export function RenameSession({ session, onDone }: { session: Session; onDone: (
             onDone();
           }}
         >
-          {t("rename.cancel")}
+          <Ico name="close" />{t("rename.cancel")}
         </button>
       </div>
     </form>

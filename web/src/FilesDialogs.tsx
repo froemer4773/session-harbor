@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { listFiles } from "./filesApi";
 import { canMoveAllInto, canMoveInto, crumbs, isPlainName, joinPath, nameSummary, type FileEntry, type UploadItem } from "./filesModel";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 // Rückfragen des Datei-Explorers. Sie stehen im Blatt an der Stelle der Liste, nicht als zweites Fenster darüber.
 
@@ -78,8 +79,8 @@ export function NameDialog({
       {error && <p className="form-error" role="alert">{error}</p>}
       <Working busy={busy} />
       <div className="clip-actions">
-        <button className="btn btn-primary" type="submit" disabled={busy || value.trim() === ""}>{action}</button>
-        <button className="btn" type="button" disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn btn-primary" type="submit" disabled={busy || value.trim() === ""}><Ico name="check" />{action}</button>
+        <button className="btn" type="button" disabled={busy} onClick={onClose}><Ico name="close" />{t("files.cancel")}</button>
       </div>
     </form>
   );
@@ -102,7 +103,7 @@ export function DeleteDialog({ entries, busy, onConfirm, onClose }: { entries: F
       <Working busy={busy} />
       <div className="clip-actions">
         <button className="btn btn-danger" disabled={busy} onClick={onConfirm}>{t("files.delete")}</button>
-        <button className="btn" autoFocus disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn" autoFocus disabled={busy} onClick={onClose}><Ico name="close" />{t("files.cancel")}</button>
       </div>
     </Dialog>
   );
@@ -172,9 +173,9 @@ export function MoveDialog({
       <Working busy={busy} />
       <div className="clip-actions">
         <button className="btn btn-primary" disabled={busy || folders === null || !canMoveAllInto(paths, dir)} onClick={() => onMove(dir)}>
-          {t("files.moveHere")}
+          <Ico name="move" />{t("files.moveHere")}
         </button>
-        <button className="btn" disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn" disabled={busy} onClick={onClose}><Ico name="close" />{t("files.cancel")}</button>
       </div>
     </Dialog>
   );
@@ -208,10 +209,10 @@ export function ConflictDialog({
             void onRename();
           }}
         >
-          {t("files.keepBoth")}
+          <Ico name="copy" />{t("files.keepBoth")}
         </button>
-        <button className="btn btn-danger" disabled={busy} onClick={onOverwrite}>{t("files.overwrite")}</button>
-        <button className="btn" disabled={busy} onClick={onSkip}>{t("files.skip")}</button>
+        <button className="btn btn-danger" disabled={busy} onClick={onOverwrite}><Ico name="refresh" />{t("files.overwrite")}</button>
+        <button className="btn" disabled={busy} onClick={onSkip}><Ico name="open" />{t("files.skip")}</button>
       </div>
     </Dialog>
   );

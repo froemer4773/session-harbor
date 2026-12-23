@@ -4,6 +4,7 @@ import { withReauth } from "./authConfig";
 import { intlLocale, t } from "./i18n";
 import { useT } from "./LanguageContext";
 import { readError } from "./errors";
+import { Ico } from "./BtnIcon";
 
 type Passkey = { id: string; name: string; createdAt: number; lastUsedAt: number | null };
 
@@ -104,7 +105,7 @@ export function Passkeys({ onUnauthorized }: { onUnauthorized: () => void }) {
               {t("passkeys.created", { date: fmt(p.createdAt) })}
               {p.lastUsedAt ? t("passkeys.lastUsed", { date: fmt(p.lastUsedAt) }) : t("passkeys.neverUsed")}{" "}
               <button className="btn btn-danger" onClick={() => void remove(p)}>
-                {t("passkeys.remove")}
+                <Ico name="trash" />{t("passkeys.remove")}
               </button>
             </li>
           ))}
@@ -122,7 +123,7 @@ export function Passkeys({ onUnauthorized }: { onUnauthorized: () => void }) {
           />
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {t("passkeys.add")}
+          <Ico name="fingerprint" />{t("passkeys.add")}
         </button>
       </form>
       {msg && <p role="status">{msg}</p>}

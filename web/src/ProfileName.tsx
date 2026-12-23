@@ -3,6 +3,7 @@ import { call, errorText } from "./api";
 import { readError } from "./errors";
 import { usePasswordLogin, withReauth } from "./authConfig";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 // Anmeldenamen ändern. Der Server verlangt dafür eine frische Bestätigung: im Modus „nur Passkey“ per Passkey
 // (wird bei Bedarf von selbst abgefragt), sonst mit dem Passwort.
@@ -98,7 +99,7 @@ export function ProfileName({
       <p className="muted small">{t("profileName.rules")}</p>
       <div className="inline-form">
         <button className="btn btn-primary" type="submit" disabled={busy || !changed || passwordLogin === null}>
-          {t("profileName.save")}
+          <Ico name="check" />{t("profileName.save")}
         </button>
         {changed && (
           <button
@@ -109,7 +110,7 @@ export function ProfileName({
               setMsg("");
             }}
           >
-            {t("profileName.reset")}
+            <Ico name="undo" />{t("profileName.reset")}
           </button>
         )}
       </div>

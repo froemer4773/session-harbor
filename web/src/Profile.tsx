@@ -4,6 +4,7 @@ import { LanguageSwitch } from "./LanguageSwitch";
 import { Passkeys } from "./Passkeys";
 import { PasswordForm } from "./PasswordForm";
 import { ProfileName } from "./ProfileName";
+import { Ico } from "./BtnIcon";
 
 // Profil: gehört zur angemeldeten Person, nicht zu einem Host.
 export function Profile({
@@ -30,7 +31,7 @@ export function Profile({
           <p>{t("profile.signedInAs", { username })}</p>
           <ProfileName username={username} onRenamed={onRenamed} onUnauthorized={onUnauthorized} />
           <button className="btn btn-danger" onClick={onLogout}>
-            {t("profile.logout")}
+            <Ico name="logout" />{t("profile.logout")}
           </button>
         </section>
         <section className="card glass" aria-label={t("lang.label")}>

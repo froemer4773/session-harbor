@@ -1,6 +1,7 @@
 import { ChangeEvent, useState } from "react";
 import { codeText } from "./errors";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 const MAX_FILE_BYTES = 1024 * 1024;
 
@@ -64,7 +65,7 @@ export function Backup({ hostId, onUnauthorized }: { hostId: string; onUnauthori
       </p>
       <p>
         <a className="btn" href={`/api/config/export?host=${encodeURIComponent(hostId)}`} download>
-          {t("backup.download")}
+          <Ico name="download" />{t("backup.download")}
         </a>
       </p>
       <p>

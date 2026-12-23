@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { call } from "./api";
 import { readError } from "./errors";
 import { useT } from "./LanguageContext";
+import { Ico } from "./BtnIcon";
 
 const MIN_LENGTH = 12;
 
@@ -59,7 +60,7 @@ export function PasswordForm({ onUnauthorized }: { onUnauthorized: () => void })
           <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {t("password.submit")}
+          <Ico name="check" />{t("password.submit")}
         </button>
       </form>
       {msg && <p role="alert">{msg}</p>}
