@@ -252,6 +252,8 @@ a {
 }
 .sidebar {
   position: relative;
+  /* Eigene Ebene über dem Inhalt (Glasflächen und Terminal bilden eigene Ebenen): sonst verschwinden die Hinweise der schmalen Leiste dahinter. Unter Dialogen (50). */
+  z-index: 30;
   display: flex;
   flex: none;
   flex-direction: column;
