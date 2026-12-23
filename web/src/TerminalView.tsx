@@ -3,7 +3,8 @@ import { Key } from "./i18n";
 import { useT } from "./LanguageContext";
 import { ConnState, PasteFn, TerminalCore } from "./TerminalCore";
 import { PaletteSheet } from "./PaletteSheet";
-import { RenameSession } from "./RenameSession";
+import { Files } from "./Files";
+import { filesAvailable } from "./filesModel";
 import { goto, hostHref, terminalHref } from "./router";
 import { Session, sessionLabel, useSessions } from "./useSessions";
 
@@ -31,8 +32,9 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
   const [attempt, setAttempt] = useState(0);
   // Vom Nutzer getrennt: das Terminal ist abgebaut und verbindet nicht von selbst neu. Die Session läuft in tmux weiter.
   const [detached, setDetached] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
   const [palette, setPalette] = useState(false);
+  const files = filesAvailable(session);
   const pasteRef = useRef<PasteFn | null>(null);
   const state: State = detached
     ? "detached"
@@ -100,15 +102,25 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
             {t("palette.open")}
           </button>
         )}
+        <button
+          className="btn"
+          disabled={!files.ok}
+          title={files.ok ? undefined : t(files.reason)}
+          aria-label={t("files.openAria", { name })}
+          onClick={() => {
+            // Die Bildschirmtastatur schließen, damit das Blatt Platz hat.
+            (document.activeElement as HTMLElement | null)?.blur?.();
+            setShowFiles(true);
+          }}
+        >
+          {t("files.open")}
+        </button>
         {!detached && closedCode === null && (
           <button className="btn" title={t("terminalView.disconnectTitle")} onClick={() => setDetached(true)}>
             {t("terminalView.disconnect")}
           </button>
         )}
         <div className="term-actions only-desktop">
-          <button className="btn" onClick={() => setRenaming((v) => !v)}>
-            {t("terminalView.rename")}
-          </button>
           {running ? (
             <>
               <button className="btn" onClick={() => void restart()}>
@@ -125,11 +137,7 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           )}
         </div>
       </div>
-      {renaming && (
-        <div className="term-notice">
-          <RenameSession session={session} onDone={() => setRenaming(false)} />
-        </div>
-      )}
+      {showFiles && <Files session={session} onClose={() => setShowFiles(false)} />}
       {(state === "notRunning" || state === "ended" || state === "disconnected" || state === "hostGone" || state === "detached") && (
         <div className="term-notice">
           {state === "notRunning" ? (
