@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-import { finished, pipeline, Transform } from "node:stream";
+import { finished, pipeline, Transform, type Readable } from "node:stream";
 import { sendError } from "./errors.js";
 import { FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
 import type { SessionFiles, TargetResolver } from "./sessionTargets.js";
@@ -83,19 +83,26 @@ function watchIdle(req: FastifyRequest, reply: FastifyReply, ms: number, onIdle:
   reply.raw.once("close", stop);
 }
 
-/** Zählt die Bytes und bricht ab, wenn es nicht genau `size` sind: Die Länge steht schon in der Kopfzeile. */
-function exactly(size: number) {
-  let bytes = 0;
+/**
+ * Zählt die Bytes. Mit `size` bricht er ab, wenn es nicht genau so viele sind: Die Länge steht dann schon in der
+ * Kopfzeile. `ended` sagt, ob die Quelle vollständig durchgelaufen ist.
+ */
+function counter(size?: number) {
+  const state = { bytes: 0, ended: false };
   const mismatch = () => new FilesError("ioError", "file changed while reading");
   const stream = new Transform({
     transform(chunk: Buffer, _enc, done) {
-      bytes += chunk.length;
-      if (bytes > size) done(mismatch());
+      state.bytes += chunk.length;
+      if (size !== undefined && state.bytes > size) done(mismatch());
       else done(null, chunk);
     },
-    flush: (done) => done(bytes === size ? null : mismatch()),
+    flush(done) {
+      if (size !== undefined && state.bytes !== size) return done(mismatch());
+      state.ended = true;
+      done();
+    },
   });
-  return { stream, bytes: () => bytes };
+  return { stream, state };
 }
 
 const params = {
@@ -128,6 +135,8 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
 
   interface Context {
     files: SessionFiles;
+    /** Letzter Teil des Projektordners. */
+    folderName: string;
     /** Nur Aktion, Session, Host, Benutzer, relativer Pfad und Bytes, nie Inhalte. */
     log(action: string, path: string, extra?: { bytes?: number; complete?: boolean }): void;
     /** Wie `log`, als Warnung: Die Übertragung stand still und wurde beendet. */
@@ -148,9 +157,55 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     const fields = (action: string, path: string) => ({ action, session: row.name, host: row.host_id, user: req.user?.username, path });
     return {
       files: target.files(row.folder),
+      folderName: row.folder.split("/").pop()!,
       log: (action, path, extra) => req.log.info({ ...fields(action, path), ...extra }, "files"),
       warnIdle: (action, path) => req.log.warn({ ...fields(action, path), complete: false }, "files: Übertragung ohne Fortschritt beendet"),
     };
+  }
+
+  /**
+   * Gemeinsamer Ablauf von Download und Archiv: Platz belegen, Leerlauf überwachen, Quelle öffnen und senden.
+   * Fastify schreibt die Kopfzeilen erst mit dem ersten Byte des Stroms. Scheitert die Quelle vorher, antwortet die
+   * Fehlerbehandlung unten normal (404, 413 …); so kommt auch die Vorabprüfung von `archive` ohne eigenen Schritt aus.
+   */
+  async function sendDownload(
+    { log, warnIdle }: Context,
+    req: FastifyRequest,
+    reply: FastifyReply,
+    action: string,
+    path: string,
+    start: () => Promise<{ name: string; type: string; size?: number; stream: Readable }>,
+  ): Promise<FastifyReply> {
+    const release = takeSlot();
+    if (!release) return busy(reply);
+    watchIdle(req, reply, idleMs, () => {
+      release();
+      warnIdle(action, path);
+    });
+    try {
+      const { name, type, size, stream } = await start();
+      const counted = counter(size);
+      // `close` kommt immer: am Ende, bei einem Fehler der Quelle und wenn der Browser abbricht (Fastify zerstört
+      // dann den gesendeten Strom, `pipeline` damit auch die Quelle).
+      counted.stream.once("close", release);
+      // Erst mit der Antwort steht fest, ob alles hinausging: Der gezählte Strom endet schon vor dem letzten Senden.
+      finished(reply.raw, (err) => {
+        const { bytes, ended } = counted.state;
+        log(action, path, { bytes, complete: !err && ended });
+      });
+      pipeline(stream, counted.stream, () => {});
+      if (size !== undefined) reply.header("content-length", size);
+      return reply
+        .headers({
+          "content-type": type,
+          "content-disposition": contentDisposition(name),
+          "x-content-type-options": "nosniff",
+        })
+        .send(counted.stream);
+    } catch (err) {
+      release();
+      throw err;
+    }
   }
 
   type Handler = (ctx: Context, req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
@@ -191,39 +246,28 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       "/api/sessions/:id/files/download",
       // Kein HEAD: Fastify würde dafür die ganze Datei lesen und verwerfen.
       { exposeHeadRoute: false, schema: query({ path: text }, ["path"]) },
-      route(async ({ files, log, warnIdle }, req, reply) => {
+      route(async (ctx, req, reply) => {
         const rel = parseRel((req.query as { path: string }).path);
-        const disposition = contentDisposition(rel[rel.length - 1]!);
-        const release = takeSlot();
-        if (!release) return busy(reply);
-        watchIdle(req, reply, idleMs, () => {
-          release();
-          warnIdle("download", joinRel(rel));
+        return sendDownload(ctx, req, reply, "download", joinRel(rel), async () => ({
+          name: rel[rel.length - 1]!,
+          type: "application/octet-stream",
+          ...(await ctx.files.read(rel)),
+        }));
+      }),
+    );
+
+    scope.get(
+      "/api/sessions/:id/files/archive",
+      { exposeHeadRoute: false, schema: query({ path: { type: "array", maxItems: 100, items: text } }) },
+      route(async (ctx, req, reply) => {
+        const rels = ((req.query as { path?: string[] }).path ?? []).map((p) => parseRel(p));
+        if (rels.length === 0) throw new FilesError("invalidName", "nothing selected");
+        return sendDownload(ctx, req, reply, "archive", rels.map(joinRel).join(", "), async () => {
+          const [first] = rels;
+          const single = rels.length === 1 && (await ctx.files.stat(first!)).type === "dir";
+          const name = single ? first![first!.length - 1]! : ctx.folderName;
+          return { name: `${name}.zip`, type: "application/zip", stream: ctx.files.archive(rels) };
         });
-        try {
-          const { size, stream } = await files.read(rel);
-          const counted = exactly(size);
-          // `close` kommt immer: am Ende, bei einem Fehler der Quelle und wenn der Browser abbricht (Fastify zerstört
-          // dann den gesendeten Strom, `pipeline` damit auch die Quelle).
-          counted.stream.once("close", release);
-          // Erst mit der Antwort steht fest, ob alles hinausging: Der gezählte Strom endet schon vor dem letzten Senden.
-          finished(reply.raw, (err) => {
-            const bytes = counted.bytes();
-            log("download", joinRel(rel), { bytes, complete: !err && bytes === size });
-          });
-          pipeline(stream, counted.stream, () => {});
-          return reply
-            .headers({
-              "content-type": "application/octet-stream",
-              "content-length": size,
-              "content-disposition": disposition,
-              "x-content-type-options": "nosniff",
-            })
-            .send(counted.stream);
-        } catch (err) {
-          release();
-          throw err;
-        }
       }),
     );
 

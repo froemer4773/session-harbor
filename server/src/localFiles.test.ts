@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilesError } from "./filesPath.js";
 import { localFiles } from "./localFiles.js";
 import { ARCHIVE_LIMITS, localTarget, type SessionFiles } from "./sessionTargets.js";
-import { FakeTmux, tempProjectsDir } from "./testSupport.js";
+import { collect, FakeTmux, readZip, tempProjectsDir } from "./testSupport.js";
 
 // Echtes Dateisystem; nur `link` ist umhüllt, damit sich Dateisysteme ohne Hardlinks nachstellen lassen.
 vi.mock("node:fs/promises", async (original) => {
@@ -399,9 +399,78 @@ describe("localFiles", () => {
     await expect(files.read(["fehlt"])).rejects.toSatisfy((e: Error) => !e.message.includes(base));
   });
 
-  it("archive ist noch nicht umgesetzt, die Obergrenzen stehen fest", () => {
-    expect(() => files.archive([["a"]])).toThrow(FilesError);
-    expect(ARCHIVE_LIMITS).toEqual({ maxFiles: 5000, maxBytes: 2 * 1024 ** 3 });
+  describe("archive", () => {
+    const zipped = async (...a: Parameters<SessionFiles["archive"]>) =>
+      Object.fromEntries(readZip(await collect(files.archive(...a))).map((e) => [e.name, e.data.toString()]));
+
+    it("packt Ordner rekursiv und sortiert, leere Ordner als eigener Eintrag", async () => {
+      mkdirSync(inRoot("x", "reports", "tief"), { recursive: true });
+      mkdirSync(inRoot("x", "reports", "leer"));
+      put("x/reports/z.txt", "z");
+      put("x/reports/Übung ä.txt", "ü");
+      put("x/reports/tief/a", "a");
+      put("einzeln.txt", "e");
+      const names = readZip(await collect(files.archive([["x", "reports"], ["einzeln.txt"]]))).map((e) => e.name);
+      expect(names).toEqual(["einzeln.txt", "reports/leer/", "reports/tief/a", "reports/z.txt", "reports/Übung ä.txt"]);
+      expect(await zipped([["x", "reports"]])).toEqual({ "reports/leer/": "", "reports/tief/a": "a", "reports/z.txt": "z", "reports/Übung ä.txt": "ü" });
+      expect(await zipped([["x", "reports", "leer"]])).toEqual({ "leer/": "" });
+    });
+
+    it("überspringt Symlinks, Teildateien und nicht ansprechbare Namen", async () => {
+      mkdirSync(inRoot("d"));
+      put("d/a", "a");
+      put("d/.b.part-abcdef");
+      put("d/zeile\numbruch");
+      put(".c.part-abcdef");
+      symlinkSync(outside, inRoot("d", "raus"));
+      symlinkSync(inRoot("d", "a"), inRoot("d", "link"));
+      symlinkSync(inRoot("d"), inRoot("ordnerlink"));
+      expect(await zipped([["d"], ["ordnerlink"], [".c.part-abcdef"]])).toEqual({ "d/a": "a" });
+      expect(await zipped([["ordnerlink"]])).toEqual({});
+    });
+
+    it("meldet Fehlendes, die Wurzel und Pfade nach draußen", async () => {
+      put("a");
+      symlinkSync(outside, inRoot("raus"));
+      expect(await code(zipped([["a"], ["fehlt"]]))).toBe("notFound");
+      expect(await code(zipped([[]]))).toBe("rootForbidden");
+      expect(await code(zipped([["raus", "geheim.txt"]]))).toBe("outsideRoot");
+    });
+
+    it("nimmt doppelt genannte Pfade einmal, gleiche Namen aus verschiedenen Ordnern lehnt es ab", async () => {
+      mkdirSync(inRoot("d"));
+      put("a", "1");
+      put("d/a", "2");
+      expect(await zipped([["a"], ["a"]])).toEqual({ a: "1" });
+      expect(await code(zipped([["a"], ["d", "a"]]))).toBe("exists");
+    });
+
+    it("hält die Obergrenzen vor dem ersten Byte ein", async () => {
+      mkdirSync(inRoot("d"));
+      for (const n of ["a", "b", "c"]) put(`d/${n}`, "12");
+      const first = (limits: { maxFiles: number; maxBytes: number }) =>
+        new Promise((resolve) => {
+          const zip = files.archive([["d"]], limits);
+          zip.once("data", () => {
+            resolve("Daten");
+            zip.destroy();
+          });
+          zip.once("error", (e) => resolve((e as FilesError).code));
+        });
+      expect(await first({ maxFiles: 3, maxBytes: 6 })).toBe("Daten");
+      expect(await first({ maxFiles: 2, maxBytes: 6 })).toBe("tooLarge");
+      expect(await first({ maxFiles: 3, maxBytes: 5 })).toBe("tooLarge");
+      expect(ARCHIVE_LIMITS).toEqual({ maxFiles: 5000, maxBytes: 2 * 1024 ** 3 });
+    });
+
+    it("bricht ab, wenn sich eine Datei während des Packens ändert", async () => {
+      put("a", "a".repeat(1024 * 1024)); // mehr als der Puffer, sonst wäre b schon gelesen
+      put("b", "kurz");
+      const read = async () => {
+        for await (const _ of files.archive([["a"], ["b"]])) put("b", "jetzt länger"); // nach dem Durchlauf, vor dem Öffnen von b
+      };
+      expect(await code(read())).toBe("ioError");
+    });
   });
 
   it("localTarget.files liest den Projektordner bei jedem Aufruf frisch", async () => {

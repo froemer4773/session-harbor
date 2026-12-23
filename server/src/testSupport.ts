@@ -1,6 +1,8 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { crc32 } from "node:zlib";
 import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import type { PtyProcess } from "./terminal.js";
 import type { HostKey, RunResult, SshDeps } from "./ssh.js";
@@ -110,4 +112,52 @@ export class FakeSsh implements SshDeps {
   removeKnownHosts(id: number) {
     this.known.delete(id);
   }
+}
+
+/** Liest einen Strom ganz ein; ein Fehler des Stroms lehnt ab. */
+export async function collect(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const c of stream) chunks.push(Buffer.from(c));
+  return Buffer.concat(chunks);
+}
+
+/** Kleiner ZIP-Leser (nur „store“): prüft Ende, zentrales Verzeichnis, lokale Köpfe, Datenbeschreibung und CRC. */
+export function readZip(zip: Buffer): { name: string; flags: number; data: Buffer }[] {
+  const must = (ok: boolean, what: string) => {
+    if (!ok) throw new Error(`ZIP ungültig: ${what}`);
+  };
+  const end = zip.length - 22; // ohne Kommentar
+  must(end >= 0 && zip.readUInt32LE(end) === 0x06054b50, "Endkennung");
+  const count = zip.readUInt16LE(end + 10);
+  const start = zip.readUInt32LE(end + 16);
+  must(zip.readUInt16LE(end + 8) === count, "Anzahl");
+  must(start + zip.readUInt32LE(end + 12) === end, "Lage des Verzeichnisses");
+  const entries = [];
+  let pos = start;
+  let expected = 0; // die Einträge liegen lückenlos hintereinander
+  for (let i = 0; i < count; i++) {
+    must(zip.readUInt32LE(pos) === 0x02014b50, "Kennung im Verzeichnis");
+    const [flags, method] = [zip.readUInt16LE(pos + 8), zip.readUInt16LE(pos + 10)];
+    const [crc, packed, size] = [zip.readUInt32LE(pos + 16), zip.readUInt32LE(pos + 20), zip.readUInt32LE(pos + 24)];
+    const nameLength = zip.readUInt16LE(pos + 28);
+    const offset = zip.readUInt32LE(pos + 42);
+    const name = zip.subarray(pos + 46, pos + 46 + nameLength);
+    must(method === 0 && packed === size, "Verfahren");
+    must(offset === expected && zip.readUInt32LE(offset) === 0x04034b50, "lokaler Kopf");
+    must(zip.readUInt16LE(offset + 6) === flags, "Bits im lokalen Kopf");
+    must(zip.subarray(offset + 30, offset + 30 + zip.readUInt16LE(offset + 26)).equals(name), "Name im lokalen Kopf");
+    const from = offset + 30 + nameLength;
+    const data = zip.subarray(from, from + size);
+    must(crc32(data) === crc, "CRC");
+    expected = from + size;
+    if (flags & 8) {
+      must(zip.readUInt32LE(expected) === 0x08074b50 && zip.readUInt32LE(expected + 4) === crc, "Datenbeschreibung");
+      must(zip.readUInt32LE(expected + 8) === size && zip.readUInt32LE(expected + 12) === size, "Größe in der Datenbeschreibung");
+      expected += 16;
+    }
+    entries.push({ name: name.toString("utf8"), flags, data });
+    pos += 46 + nameLength;
+  }
+  must(pos === end && expected === start, "Länge");
+  return entries;
 }

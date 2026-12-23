@@ -13,7 +13,7 @@ import { FilesError, type FilesErrorCode } from "./filesPath.js";
 import { contentDisposition, registerFiles } from "./filesRoutes.js";
 import { localFiles } from "./localFiles.js";
 import type { SessionFiles, SessionTarget } from "./sessionTargets.js";
-import { FakeTmux, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
+import { FakeTmux, readZip, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
 import { upsertUser } from "./users.js";
 
 const PASSWORD = "ein-langes-passwort";
@@ -109,6 +109,7 @@ describe("filesRoutes", () => {
   const ALL_ROUTES = [
     ["GET", ""],
     ["GET", "/download?path=a"],
+    ["GET", "/archive?path=a"],
     ["PUT", "/upload?path=&name=a"],
     ["POST", "/mkdir"],
     ["POST", "/rename"],
@@ -203,6 +204,49 @@ describe("filesRoutes", () => {
       expectError(await get("/download?path=fehlt"), 404, "files.notFound");
       expectError(await get("/download?path=../geheim"), 400, "files.invalidName");
       expectError(await get("/download?path="), 400, "files.rootForbidden");
+    });
+  });
+
+  describe("Archiv", () => {
+    const names = (res: { rawPayload: Buffer }) => readZip(res.rawPayload).map((e) => e.name);
+
+    it("liefert einen Ordner als ZIP mit seinem Namen", async () => {
+      mkdirSync(path.join(root, "Übung", "leer"), { recursive: true });
+      put("Übung/a.txt", "hallo");
+      const res = await get(`/archive?path=${encodeURIComponent("Übung")}`);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers).toMatchObject({
+        "content-type": "application/zip",
+        "x-content-type-options": "nosniff",
+        "content-disposition": `attachment; filename="_bung.zip"; filename*=UTF-8''%C3%9Cbung.zip`,
+      });
+      expect(res.headers["content-length"]).toBeUndefined();
+      expect(readZip(res.rawPayload).map((e) => [e.name, e.data.toString()])).toEqual([["Übung/a.txt", "hallo"], ["Übung/leer/", ""]]);
+    });
+
+    it("nennt das ZIP sonst nach dem Projektordner", async () => {
+      put("a");
+      put("b");
+      const two = await get("/archive?path=b&path=a");
+      expect(names(two)).toEqual(["a", "b"]);
+      expect(two.headers["content-disposition"]).toContain('filename="ordner.zip"');
+      const one = await get("/archive?path=a");
+      expect(names(one)).toEqual(["a"]);
+      expect(one.headers["content-disposition"]).toContain('filename="ordner.zip"');
+    });
+
+    it("lehnt eine leere oder ungültige Auswahl ab und meldet Fehlendes vor dem ersten Byte", async () => {
+      put("a");
+      expectError(await get("/archive"), 400, "files.invalidName");
+      expectError(await get("/archive?path=../x"), 400, "files.invalidName");
+      expectError(await get("/archive?path=a&path=../x"), 400, "files.invalidName");
+      expectError(await get("/archive?path="), 400, "files.rootForbidden");
+      expectError(await get(`/archive?${Array(101).fill("path=a").join("&")}`), 400, "common.badRequest");
+      expectError(await get("/archive?path=fehlt"), 404, "files.notFound");
+      const res = await get("/archive?path=a&path=fehlt");
+      expectError(res, 404, "files.notFound");
+      expect(res.headers["content-type"]).toContain("application/json");
+      expect(res.headers["content-disposition"]).toBeUndefined();
     });
   });
 
@@ -516,6 +560,37 @@ describe("filesRoutes mit Attrappe", () => {
     expect(JSON.parse(res.body).code).toBe("files.hostUnreachable");
     expect(res.body).not.toContain("/srv");
     expect(res.headers["content-disposition"]).toBeUndefined();
+  });
+
+  it("behandelt das Archiv wie einen Download: Obergrenze, Plätze, Abbruch, Protokoll", async () => {
+    files.stat = async () => ({ name: "a", type: "file", size: 1, mtime: 0 });
+    files.archive = () => new Readable({ read() { this.destroy(new FilesError("tooLarge", "/srv/absolut")); } });
+    const big = await app.inject({ method: "GET", url: `${url}/archive?path=a` });
+    expect([big.statusCode, big.json().code]).toEqual([413, "files.tooLarge"]);
+
+    const streams: PassThrough[] = [];
+    files.archive = () => {
+      const stream = new PassThrough();
+      stream.write("zip");
+      streams.push(stream);
+      return stream;
+    };
+    const runs = [1, 2].map(() => rawRequest(app, "GET", `${url}/archive?path=a&path=b`, {}));
+    const started = runs.map((r) => new Promise((resolve) => r.req.on("response", resolve)));
+    for (const r of runs) r.req.end();
+    await Promise.all(started);
+    expect(await status(`${url}/archive?path=a`)).toBe(429);
+    runs[0]!.req.destroy();
+    await vi.waitFor(() => expect(streams.filter((s) => s.destroyed)).toHaveLength(1));
+    streams.find((s) => !s.destroyed)!.end("!");
+    expect((await runs[1]!.done).body).toBe("zip!");
+    await vi.waitFor(() => expect(logged("archive")).toHaveLength(3));
+    const flags = logged("archive").map((l) => [l.path, l.bytes, l.complete]);
+    expect(flags).toEqual([["a", 0, false], ["a, b", 3, false], ["a, b", 4, true]]);
+
+    files.archive = () => Readable.from([Buffer.from("x")]);
+    expect(await Promise.all([1, 2].map(() => status(`${url}/archive?path=a`)))).toEqual([200, 200]);
+    expect((await app.inject({ method: "HEAD", url: `${url}/archive?path=a` })).statusCode).toBe(404);
   });
 
   const INFO = 30;

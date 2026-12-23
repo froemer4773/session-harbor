@@ -4,7 +4,8 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { FilesError, isPartName, parseName, type FilesErrorCode } from "./filesPath.js";
-import type { FileEntry, SessionFiles } from "./sessionTargets.js";
+import { ARCHIVE_LIMITS, type ArchiveLimits, type FileEntry, type SessionFiles } from "./sessionTargets.js";
+import { ZIP_MAX_ENTRIES, zipStream, type ZipItem } from "./zip.js";
 
 // Dateischicht des Datei-Explorers für den lokalen Projektordner. Regel für jeden Pfad: Die Eltern werden Teil für
 // Teil aufgelöst und müssen unter der echten Wurzel bleiben; das letzte Teil wird nie verfolgt (nur `read` und `list`
@@ -127,7 +128,52 @@ export function localFiles(root: string): SessionFiles {
     return locate(rel);
   }
 
-  return {
+  /**
+   * Durchläuft die Auswahl vollständig und prüft die Grenzen, bevor der erste Eintrag geliefert wird. Übersprungen wird,
+   * was die Liste ausblendet, und alles außer Dateien und Ordnern; Symlinks werden nie verfolgt.
+   */
+  async function archiveItems(rels: string[][], limits: ArchiveLimits): Promise<ZipItem[]> {
+    const items: ZipItem[] = [];
+    let count = 0;
+    let bytes = 0;
+
+    async function add(rel: string[], full: string, name: string, st: Stats): Promise<void> {
+      if (st.isFile()) {
+        count++;
+        bytes += st.size;
+        items.push({ name, size: st.size, open: async () => (await files.read(rel)).stream });
+      } else if (st.isDirectory()) {
+        const before = items.length;
+        for (const child of await fs.readdir(full)) {
+          if (isPartName(child) || !isAddressable(child)) continue;
+          const childFull = path.join(full, child);
+          const childStat = await fs.lstat(childFull).catch((err) => {
+            if (errno(err) === "ENOENT") return undefined; // gerade gelöscht
+            throw err;
+          });
+          if (childStat) await add([...rel, child], childFull, `${name}/${child}`, childStat);
+        }
+        if (items.length === before) items.push({ name, dir: true });
+      }
+      if (count > limits.maxFiles || bytes > limits.maxBytes || items.length > ZIP_MAX_ENTRIES) {
+        throw new FilesError("tooLarge", "selection is too large");
+      }
+    }
+
+    const names = new Set<string>();
+    for (const rel of new Map(rels.map((r) => [r.join("/"), r])).values()) {
+      const { name, full } = await locate(rel);
+      const st = await fs.lstat(full);
+      if (isPartName(name)) continue;
+      // Im ZIP steht nur der letzte Teil: Gleiche Namen aus verschiedenen Ordnern lägen dort übereinander.
+      if (names.has(name)) throw existsError();
+      names.add(name);
+      await add(rel, full, name, st);
+    }
+    return items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  const files: SessionFiles = {
     list: (rel) =>
       translated(async () => {
         rel.forEach(parseName);
@@ -245,9 +291,14 @@ export function localFiles(root: string): SessionFiles {
         await fs.rm((await locate(rel)).full, { recursive: true });
       }),
 
-    archive() {
-      // Folgt mit dem ZIP-Schreiber (Task 4).
-      throw new FilesError("ioError", "not implemented");
-    },
+    // Der Durchlauf startet erst beim ersten Lesen. Fehler daraus (fehlt, zu groß) kommen als Fehler des Stroms, aber
+    // immer vor dem ersten Byte: Der Aufrufer kann also noch normal antworten, solange er nichts gelesen hat.
+    archive: (rels, limits = ARCHIVE_LIMITS) =>
+      zipStream(
+        (async function* () {
+          yield* await translated(() => archiveItems(rels, limits));
+        })(),
+      ),
   };
+  return files;
 }

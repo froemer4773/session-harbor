@@ -52,6 +52,10 @@ export interface SessionFiles {
   rename(from: string[], to: string[]): Promise<void>;
   /** Löscht endgültig, Ordner mit Inhalt; bei einem Symlink nur den Link. */
   remove(rel: string[]): Promise<void>;
+  /**
+   * ZIP der Auswahl (Ordner mit Inhalt, ohne Symlinks). Fehlendes (`notFound`) und überschrittene Grenzen (`tooLarge`)
+   * meldet der Strom als Fehler vor dem ersten Byte. Der Aufrufer muss ihn zu Ende lesen oder zerstören.
+   */
   archive(rels: string[][], limits?: ArchiveLimits): Readable;
 }
 
