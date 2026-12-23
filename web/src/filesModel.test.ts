@@ -12,6 +12,7 @@ import {
   joinPath,
   nextFreeName,
   parentPath,
+  showsZipHint,
   type FileEntry,
 } from "./filesModel";
 import {
@@ -230,8 +231,9 @@ describe("filesAvailable", () => {
     expect(filesAvailable({ hostId: "pi", status: "läuft" })).toEqual({ ok: true });
     expect(filesAvailable({ hostId: "pi", status: "beendet" })).toEqual({ ok: true });
   });
-  it("sagt auf Fremdhosts, dass es noch nicht geht", () => {
-    expect(filesAvailable({ hostId: "3", status: "läuft" })).toEqual({ ok: false, reason: "files.remoteSoon" });
+  it("geht auch auf Fremdhosts, solange der Host erreichbar ist", () => {
+    expect(filesAvailable({ hostId: "3", status: "läuft" })).toEqual({ ok: true });
+    expect(filesAvailable({ hostId: "3", status: "beendet" })).toEqual({ ok: true });
   });
   it("nennt einen nicht erreichbaren Host zuerst", () => {
     expect(filesAvailable({ hostId: "3", status: "unbekannt" })).toEqual({ ok: false, reason: "files.hostUnavailable" });
@@ -542,5 +544,12 @@ describe("Verlauf des Blatts (Zurück-Taste)", () => {
     expect(staleSteps(sheetEntry("alt", ""), "s")).toBe(1);
     expect(staleSteps(e("a"), "s")).toBe(0);
     expect(staleSteps(null, null)).toBe(0);
+  });
+});
+
+describe("showsZipHint", () => {
+  it("zeigt den Hinweis nur für Sessions auf Fremdhosts, nicht für den Pi", () => {
+    expect(showsZipHint("3", "pi")).toBe(true);
+    expect(showsZipHint("pi", "pi")).toBe(false);
   });
 });

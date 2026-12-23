@@ -4,6 +4,7 @@ import {
   MAX_ARCHIVE_ENTRIES,
   activeUploads,
   archiveRequest,
+  showsZipHint,
   chunked,
   downloadUrl,
   formatSize,
@@ -22,6 +23,7 @@ import { ConflictDialog, Crumbs, DeleteDialog, MoveDialog, NameDialog } from "./
 import { intlLocale, type Translate } from "./i18n";
 import { useT } from "./LanguageContext";
 import { Sheet } from "./Sheet";
+import { LOCAL_HOST } from "./router";
 import { useHosts } from "./useHosts";
 import { Session, sessionLabel } from "./useSessions";
 import { useSheetHistory } from "./useSheetHistory";
@@ -481,6 +483,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           )}
         </div>
       )}
+      {!dialog && showsZipHint(session.hostId, LOCAL_HOST.id) && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
       <input
         ref={picker}
         type="file"

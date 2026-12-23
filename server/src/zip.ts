@@ -179,3 +179,179 @@ export function zipStream(items: AsyncIterable<ZipItem> | Iterable<ZipItem>, max
   };
   return out;
 }
+
+// ---- Tar-Leser -------------------------------------------------------------------------------------------------------
+
+const TAR_BLOCK = 512;
+const TAR_META_MAX = 1024 * 1024; // Namen und erweiterte Köpfe (Typen L, x) sind kurz; mehr deutet auf einen kaputten Strom
+
+export interface TarEntry {
+  /** Größe des Inhalts laut Kopf. */
+  size: number;
+  /** Nur Typ `0` und `\0` sind Dateien; Ordner, Links, FIFOs usw. nicht. */
+  isFile: boolean;
+  /** Pfad aus dem Archiv (GNU `L`, PAX `path=`, sonst Kopf), unverändert (mit „./“); der Aufrufer vergleicht ihn mit seiner Liste. */
+  name: string;
+  /** Inhalt; muss nicht gelesen werden, der Rest wird beim nächsten Eintrag übersprungen. */
+  body: Readable;
+}
+
+const tarBroken = (what: string) => new FilesError("ioError", `invalid tar stream (${what})`);
+
+function tarString(buf: Buffer, from: number, to: number): string {
+  const end = buf.indexOf(0, from);
+  return buf.toString("utf8", from, end >= 0 && end < to ? end : to);
+}
+
+/** Größenfeld: Oktalzahl oder GNU-Base-256 (Bit 7 im ersten Byte; negative Werte und mehr als 2^53 werden abgelehnt). */
+function tarSize(h: Buffer): number {
+  if (h[124]! & 0x80) {
+    if (h[124]! & 0x40) throw tarBroken("size");
+    let n = h[124]! & 0x3f;
+    for (let i = 125; i < 136; i++) {
+      n = n * 256 + h[i]!;
+      if (!Number.isSafeInteger(n)) throw tarBroken("size");
+    }
+    return n;
+  }
+  const field = h.toString("latin1", 124, 136).replace(/[\0 ]+$/, "").trim();
+  if (!/^[0-7]+$/.test(field)) throw tarBroken("size");
+  return parseInt(field, 8);
+}
+
+function tarChecksumOk(h: Buffer): boolean {
+  let sum = 0;
+  for (let i = 0; i < TAR_BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : h[i]!;
+  const field = h.toString("latin1", 148, 156).replace(/[\0 ]+$/, "").trim();
+  return /^[0-7]+$/.test(field) && parseInt(field, 8) === sum;
+}
+
+/** `PAX`-Satz „LÄNGE path=NAME\n“, mehrere hintereinander; gibt den letzten `path` zurück. */
+function paxPath(data: Buffer): string | undefined {
+  let found: string | undefined;
+  for (let pos = 0; pos < data.length; ) {
+    const space = data.indexOf(0x20, pos);
+    const len = Number(data.toString("latin1", pos, space));
+    if (space < 0 || !Number.isInteger(len) || len < space - pos + 2 || pos + len > data.length) throw tarBroken("pax");
+    const record = data.toString("utf8", space + 1, pos + len - 1);
+    if (record.startsWith("path=")) found = record.slice(5);
+    pos += len;
+  }
+  return found;
+}
+
+/**
+ * Liest einen Tar-Strom (GNU oder PAX) Eintrag für Eintrag. Metadaten-Einträge (`L`, `K`, `x`, `g`) liefern nur den Namen
+ * des folgenden Eintrags und werden nicht ausgegeben. Zwei Nullblöcke beenden ein Archiv. `counts` gibt an,
+ * wie viele Archive hintereinander stehen und wie viele Einträge jedes hat (ohne: genau ein Archiv beliebiger Länge). Ein
+ * Archiv ohne Endblöcke, zu viele oder zu wenige Einträge, ein fehlendes oder überzähliges Archiv, ein früh endender Strom
+ * und eine falsche Prüfsumme sind Fehler (auch im Inhalt des laufenden Eintrags).
+ */
+export async function* readTarEntries(input: Readable, counts?: number[]): AsyncGenerator<TarEntry> {
+  const chunks = input[Symbol.asyncIterator]();
+  let buf: Buffer = Buffer.alloc(0);
+  let ended = false;
+
+  async function more(): Promise<boolean> {
+    if (ended) return false;
+    const r = await chunks.next();
+    if (r.done) {
+      ended = true;
+      return false;
+    }
+    const chunk = Buffer.from(r.value as Uint8Array);
+    buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+    return true;
+  }
+
+  async function take(n: number): Promise<Buffer> {
+    while (buf.length < n) if (!(await more())) throw tarBroken("unexpected end");
+    const out = buf.subarray(0, n);
+    buf = buf.subarray(n);
+    return out;
+  }
+
+  /** Verwirft `n` Bytes, ohne sie zu sammeln. */
+  async function skip(n: number): Promise<void> {
+    while (n > 0) {
+      if (buf.length === 0 && !(await more())) throw tarBroken("unexpected end");
+      const k = Math.min(n, buf.length);
+      buf = buf.subarray(k);
+      n -= k;
+    }
+  }
+
+  const padding = (size: number) => (TAR_BLOCK - (size % TAR_BLOCK)) % TAR_BLOCK;
+  const expected = counts ?? [Infinity];
+  let archive = 0; // Nummer des Archivs, das gerade gelesen wird
+  let n = 0; // Einträge darin
+  let longName: string | undefined;
+  let paxName: string | undefined;
+
+  for (;;) {
+    const head = await take(TAR_BLOCK);
+    if (head.every((b) => b === 0)) {
+      if (!(await take(TAR_BLOCK)).every((b) => b === 0)) throw tarBroken("end marker");
+      // Ein Archiv endet mit seinen zwei Nullblöcken und genau der erwarteten Zahl Einträge; ohne `counts` gibt es nur
+      // ein Archiv. Danach folgen entweder das Ende (evtl. mit Nullen zum Auffüllen) oder das nächste Archiv.
+      if (expected[archive] !== Infinity && n !== expected[archive]) throw tarBroken("entry count");
+      archive++;
+      n = 0;
+      for (;;) {
+        if (buf.length === 0 && !(await more())) {
+          if (archive < expected.length) throw tarBroken("missing archive");
+          return;
+        }
+        if (buf[0] !== 0) break;
+        buf = buf.subarray(1);
+      }
+      if (archive >= expected.length) throw tarBroken("data after end");
+      continue;
+    }
+    if (!tarChecksumOk(head)) throw tarBroken("checksum");
+    const type = String.fromCharCode(head[156]!);
+    const size = tarSize(head);
+
+    if (type === "L" || type === "x" || type === "g" || type === "K") {
+      if (size > TAR_META_MAX) throw tarBroken("header too large");
+      const data = await take(size);
+      await skip(padding(size));
+      if (type === "L") longName = tarString(data, 0, data.length);
+      else if (type === "x") paxName = paxPath(data) ?? paxName;
+      continue;
+    }
+
+    if (n >= expected[archive]!) throw tarBroken("unexpected entry");
+    n++;
+    let name = paxName ?? longName;
+    if (name === undefined) {
+      name = tarString(head, 0, 100);
+      if (head.toString("latin1", 257, 262) === "ustar" && head[262] === 0) {
+        const prefix = tarString(head, 345, 500);
+        if (prefix) name = `${prefix}/${name}`;
+      }
+    }
+    longName = paxName = undefined;
+
+    let left = size;
+    const body = Readable.from(
+      (async function* () {
+        while (left > 0) {
+          if (buf.length === 0 && !(await more())) throw tarBroken("unexpected end");
+          const k = Math.min(left, buf.length);
+          const piece = buf.subarray(0, k);
+          buf = buf.subarray(k);
+          left -= k;
+          yield piece;
+        }
+      })(),
+      { objectMode: false },
+    );
+    body.on("error", () => {}); // ein Fehler hier wird beim Weiterlesen unten erneut geworfen
+    yield { size, isFile: type === "0" || type === "\0", name, body };
+    // Ungelesenen Rest und Auffüllung überspringen (auch wenn der Aufrufer den Inhalt gar nicht angefasst hat).
+    await skip(left);
+    left = 0;
+    await skip(padding(size));
+  }
+}

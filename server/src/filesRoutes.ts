@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { finished, pipeline, Transform, type Readable } from "node:stream";
 import { sendError } from "./errors.js";
-import { FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
+import { FILES_IDLE_MS, FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
 import type { SessionFiles, TargetResolver } from "./sessionTargets.js";
 
 // HTTP-Schnittstellen des Datei-Explorers. Die Wurzel kommt immer aus der Datenbank (Session → Host und Ordner), nie
@@ -116,7 +116,7 @@ const body = (properties: object) => ({ params, body: { type: "object", required
 
 export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: FilesConfig): void {
   const max = cfg.maxStreams ?? 6;
-  const idleMs = cfg.idleMs ?? 60_000;
+  const idleMs = cfg.idleMs ?? FILES_IDLE_MS;
   let open = 0;
 
   /**
@@ -309,10 +309,8 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       route(async ({ files, log }, req) => {
         // Erst alle Pfade prüfen, dann löschen; beim ersten Fehler ist Schluss.
         const rels = (req.body as { paths: string[] }).paths.map((p) => parseRel(p));
-        for (const rel of rels) {
-          await files.remove(rel);
-          log("delete", joinRel(rel));
-        }
+        // Bei einem Fehler ist beim ersten Schluss; was davor gelöscht war, steht im Log. Auf Fremdhosts ein ssh-Aufruf für alle.
+        await files.removeMany(rels, (rel) => log("delete", joinRel(rel)));
         return { ok: true };
       }),
     );

@@ -80,3 +80,6 @@ export function isPartName(name: string): boolean {
 export function joinRel(parts: string[]): string {
   return parts.join("/");
 }
+
+/** Höchstens so lange darf eine Übertragung ohne ein Byte stillstehen, am Socket des Servers wie gegenüber einem Fremdhost (ssh). */
+export const FILES_IDLE_MS = 60_000;

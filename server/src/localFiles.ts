@@ -43,11 +43,11 @@ function toEntry(name: string, st: Stats): FileEntry {
 }
 
 const collator = new Intl.Collator("en", { sensitivity: "accent" });
-const byTypeAndName = (a: FileEntry, b: FileEntry) =>
+export const byTypeAndName = (a: FileEntry, b: FileEntry) =>
   Number(b.type === "dir") - Number(a.type === "dir") || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : 1);
 
 /** Lässt sich der Name über die Schnittstelle ansprechen? */
-function isAddressable(name: string): boolean {
+export function isAddressable(name: string): boolean {
   try {
     parseName(name);
     return true;
@@ -69,7 +69,7 @@ async function exists(p: string): Promise<boolean> {
 const existsError = () => new FilesError("exists", "target already exists");
 
 /** Name der Teildatei, siehe `isPartName`; lange Namen werden gekürzt, damit 255 Bytes nicht überschritten werden. */
-function partName(name: string): string {
+export function partName(name: string): string {
   let short = "";
   for (const ch of name) {
     if (Buffer.byteLength(short + ch) > 200) break;
@@ -300,6 +300,18 @@ export function localFiles(root: string): SessionFiles {
         // fs.rm folgt keinen Symlinks: Es entfernt nur den Link, auch innerhalb eines gelöschten Ordners.
         await fs.rm((await locate(rel)).full, { recursive: true });
       }),
+
+    removeMany: async (rels, onRemoved) => {
+      for (const rel of rels) {
+        // erst die Pfade selbst prüfen (Wurzel, Namen), dann löschen
+        if (rel.length === 0) throw new FilesError("rootForbidden", "not allowed for the project folder itself");
+        rel.forEach(parseName);
+      }
+      for (const rel of rels) {
+        await files.remove(rel);
+        onRemoved?.(rel);
+      }
+    },
 
     // Der Durchlauf startet erst beim ersten Lesen. Fehler daraus (fehlt, zu groß) kommen als Fehler des Stroms, aber
     // immer vor dem ersten Byte: Der Aufrufer kann also noch normal antworten, solange er nichts gelesen hat. Danach

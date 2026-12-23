@@ -10,12 +10,14 @@ import {
   isValidAddress,
   isValidHostPath,
   isValidPort,
+  lazySshProc,
   SSH_USER_RE,
   sshArgs,
   type RunResult,
   type SshDeps,
   type SshTarget,
 } from "./ssh.js";
+import { FILES_IDLE_MS } from "./filesPath.js";
 import { remoteTarget, type RemoteSupport, type RequirementProblem, type SessionTarget } from "./sessionTargets.js";
 import { sendError } from "./errors.js";
 import type { ShellCommand } from "./shell.js";
@@ -201,6 +203,8 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     if (!row) return undefined;
     const target = remoteTarget({
       exec: async (command) => ssh.run(await connectArgs(row, { command: [command] }), { timeout: SESSION_CMD_TIMEOUT_MS }),
+      spawn: (command) =>
+        lazySshProc(async () => ssh.spawn(await connectArgs(row, { command: [command] }), { timeout: FILES_IDLE_MS })),
       attachArgs: async (command) => ({ file: "ssh", args: await connectArgs(row, { tty: true, command: [command] }) }),
       ...(row.projects_dir ? { projectsDir: row.projects_dir } : {}),
       ...(row.claude_path ? { claudePath: row.claude_path } : {}),

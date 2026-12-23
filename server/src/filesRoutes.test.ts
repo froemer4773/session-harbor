@@ -12,8 +12,8 @@ import { openDb } from "./db.js";
 import { FilesError, type FilesErrorCode } from "./filesPath.js";
 import { contentDisposition, registerFiles } from "./filesRoutes.js";
 import { localFiles } from "./localFiles.js";
-import type { SessionFiles, SessionTarget } from "./sessionTargets.js";
-import { FakeTmux, readZip, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
+import { remoteTarget, type SessionFiles, type SessionTarget } from "./sessionTargets.js";
+import { FakeSsh, FakeTmux, readZip, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
 import { upsertUser } from "./users.js";
 
 const PASSWORD = "ein-langes-passwort";
@@ -801,6 +801,32 @@ describe("maxUploadBytes", () => {
     for (const bad of ["", "0", "-1", "1.5", "200MB", "1e9", "99999999999999999999"]) {
       vi.stubEnv("MAX_UPLOAD_BYTES", bad);
       expect(maxUploadBytes(), bad).toBe(def);
+    }
+  });
+});
+
+describe("filesRoutes auf einem nicht erreichbaren Fremdhost", () => {
+  it("antwortet mit 502 files.hostUnreachable, ohne Adresse oder Pfad zu verraten", async () => {
+    const db = openDb(":memory:");
+    addSession(db, "fern", "ordner", 5);
+    const ssh = new FakeSsh();
+    ssh.result = { stdout: "", stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused", code: 255 };
+    const target = remoteTarget({
+      exec: async (c) => ssh.run(["--", "192.0.2.9", c], { timeout: 1000 }),
+      spawn: (c) => ssh.spawn(["--", "192.0.2.9", c]),
+      attachArgs: async () => ({ file: "ssh", args: [] }),
+    });
+    const app = Fastify({ logger: false });
+    registerFiles(app, db, { resolve: (host) => (host === 5 ? target : undefined), maxUploadBytes: 1000, maxStreams: 2, idleMs: 1000 });
+    await app.ready();
+    try {
+      for (const [method, url] of [["GET", "/api/sessions/1/files"], ["POST", "/api/sessions/1/files/mkdir"]] as const) {
+        const res = await app.inject({ method, url, payload: method === "POST" ? { path: "neu" } : undefined });
+        expect([res.statusCode, res.json().code], url).toEqual([502, "files.hostUnreachable"]);
+        expect(res.body).not.toMatch(/192\.0\.2|Connection|ordner/);
+      }
+    } finally {
+      await app.close();
     }
   });
 });
