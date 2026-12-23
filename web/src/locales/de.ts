@@ -427,6 +427,7 @@ export const de: Record<Key, string> = {
   "files.closeUploads": "Es sind noch Uploads offen ({count}). Abbrechen und schließen?",
   "files.path": "Ordnerpfad",
   "files.loading": "Lade …",
+  "files.working": "Wird ausgeführt …",
   "files.offline": "Keine Verbindung zum Server.",
   "files.empty": "Leer",
   "files.skipped": "{count} Einträge mit ungültigen Namen ausgeblendet",

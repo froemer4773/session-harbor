@@ -80,3 +80,34 @@ export function uploadFile(id: number, dir: string, file: File, opts: UploadOpti
   });
 }
 
+
+function clickLink(url: string): void {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+/**
+ * Startet einen Download. Der Browser zeigt bei einem normalen Download-Link keinen Grund, wenn der Server ablehnt
+ * (zu groß, zu viele Übertragungen …). Darum fragt eine Probe zuerst; sie endet, sobald die Kopfzeilen da sind.
+ */
+export async function startDownload(
+  url: string,
+  onError: (message: string) => void,
+  opts: { controller?: AbortController; fetch?: typeof fetch; begin?: (url: string) => void } = {},
+): Promise<void> {
+  const { controller = new AbortController(), begin = clickLink } = opts;
+  const { signal } = controller;
+  try {
+    const res = await (opts.fetch ?? fetch)(url, { signal, credentials: "same-origin" });
+    if (signal.aborted) return;
+    if (!res.ok) return onError(await errorText(res));
+    controller.abort();
+    begin(url);
+  } catch {
+    if (!signal.aborted) onError(t("files.offline"));
+  }
+}

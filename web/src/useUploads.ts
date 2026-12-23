@@ -1,13 +1,13 @@
 import { useEffect, useReducer, useRef } from "react";
 import { uploadFile } from "./filesApi";
-import { EMPTY_QUEUE, queueReducer, startable, uploadOutcome } from "./filesModel";
+import { EMPTY_QUEUE, mayHaveStored, queueReducer, startable, uploadOutcome } from "./filesModel";
 
 /** Führt die Warteschlange aus. Beim Schließen des Blatts werden laufende Übertragungen abgebrochen. */
-export function useUploads(sessionId: number, onUploaded: (dir: string) => void) {
+export function useUploads(sessionId: number, onSettled: (dir: string) => void) {
   const [queue, dispatch] = useReducer(queueReducer, EMPTY_QUEUE);
   const running = useRef(new Map<number, AbortController>());
-  const uploaded = useRef(onUploaded);
-  uploaded.current = onUploaded;
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
 
   useEffect(() => {
     for (const { id, dir, name, file, overwrite } of startable(queue)) {
@@ -26,8 +26,9 @@ export function useUploads(sessionId: number, onUploaded: (dir: string) => void)
       const body = name === file.name ? file : new File([file], name);
       void uploadFile(sessionId, dir, body, { overwrite, signal: abort.signal, onProgress }).then((result) => {
         running.current.delete(id);
-        dispatch({ type: "finish", id, outcome: uploadOutcome(result, abort.signal.aborted, overwrite) });
-        if (result.ok) uploaded.current(dir);
+        const outcome = uploadOutcome(result, abort.signal.aborted, overwrite);
+        dispatch({ type: "finish", id, outcome });
+        if (mayHaveStored(outcome)) settled.current(dir);
       });
     }
   }, [queue, sessionId]);
@@ -35,6 +36,7 @@ export function useUploads(sessionId: number, onUploaded: (dir: string) => void)
   useEffect(() => {
     const all = running.current;
     return () => {
+      settled.current = () => {}; // Das Blatt ist zu, die Liste braucht niemand mehr.
       for (const abort of all.values()) abort.abort();
     };
   }, []);

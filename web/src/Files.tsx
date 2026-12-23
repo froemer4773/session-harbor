@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { deleteEntries, listFiles, makeFolder, renameEntry } from "./filesApi";
+import { deleteEntries, listFiles, makeFolder, renameEntry, startDownload } from "./filesApi";
 import {
   MAX_ARCHIVE_ENTRIES,
   activeUploads,
@@ -35,13 +35,19 @@ function metaText(e: FileEntry, t: Translate): string {
   return `${what} · ${date}`;
 }
 
-/** ZIP-Download als normaler Link; ist die Auswahl zu groß, stattdessen ein Hinweis. */
-function ZipButton({ url, onTooMany }: { url: string | null; onTooMany: () => void }) {
+type Download = {
+  /** Adresse, deren Download gerade vorbereitet wird; solange sind alle Download-Knöpfe gesperrt. */
+  pending: string | null;
+  /** null: Die Auswahl ist für ein ZIP zu groß, stattdessen erscheint ein Hinweis. */
+  start: (url: string | null) => void;
+};
+
+function ZipButton({ url, download }: { url: string | null; download: Download }) {
   const t = useT();
-  return url === null ? (
-    <button className="btn" onClick={onTooMany}>{t("files.zip")}</button>
-  ) : (
-    <a className="btn" href={url} download>{t("files.zip")}</a>
+  return (
+    <button className="btn" disabled={download.pending !== null} onClick={() => download.start(url)}>
+      {t(url !== null && download.pending === url ? "files.working" : "files.zip")}
+    </button>
   );
 }
 
@@ -53,7 +59,7 @@ function FileRow({
   onSelect,
   onOpen,
   onAction,
-  onTooMany,
+  download,
 }: {
   entry: FileEntry;
   path: string;
@@ -62,7 +68,7 @@ function FileRow({
   onSelect: () => void;
   onOpen: () => void;
   onAction: (kind: "rename" | "move" | "delete") => void;
-  onTooMany: () => void;
+  download: Download;
 }) {
   const t = useT();
   const [menu, setMenu] = useState(false);
@@ -85,9 +91,15 @@ function FileRow({
           <div className="files-name">{label}</div>
         )}
         {(type === "file" || type === "link") && (
-          <a className="btn btn-ghost btn-icon" href={downloadUrl(sessionId, path)} download aria-label={t("files.download", { name })} title={t("files.download", { name })}>
+          <button
+            className="btn btn-ghost btn-icon"
+            disabled={download.pending !== null}
+            aria-label={t("files.download", { name })}
+            title={t("files.download", { name })}
+            onClick={() => download.start(downloadUrl(sessionId, path))}
+          >
             ↓
-          </a>
+          </button>
         )}
         <button className="btn btn-ghost btn-icon" aria-expanded={menu} aria-label={t("files.moreActions", { name })} onClick={() => setMenu((v) => !v)}>
           ⋯
@@ -95,7 +107,7 @@ function FileRow({
       </div>
       {menu && (
         <div className="files-menu">
-          {type === "dir" && <ZipButton url={archiveRequest(sessionId, [path])} onTooMany={onTooMany} />}
+          {type === "dir" && <ZipButton url={archiveRequest(sessionId, [path])} download={download} />}
           <button className="btn" onClick={() => onAction("rename")}>{t("files.rename")}</button>
           <button className="btn" onClick={() => onAction("move")}>{t("files.move")}</button>
           <button className="btn btn-danger" onClick={() => onAction("delete")}>{t("files.delete")}</button>
@@ -166,6 +178,9 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   const [listing, setListing] = useState<Listing | null>(null);
   const [listError, setListError] = useState("");
   const [error, setError] = useState("");
+  const [tooMany, setTooMany] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const probe = useRef<AbortController | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
@@ -177,7 +192,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
 
   // Nur die jüngste Anfrage zählt: Eine langsame Antwort darf die Liste eines anderen Ordners nicht ersetzen.
   const load = useCallback(
-    async (path: string) => {
+    async (path: string, quiet = false) => {
       const mine = ++request.current;
       const r = await listFiles(id, path);
       if (mine !== request.current) return;
@@ -185,7 +200,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         setListing(r);
         setListError("");
         setSelected((s) => pruneSelection(s, r.entries));
-      } else setListError(r.message);
+      } else if (!quiet) setListError(r.message);
     },
     [id],
   );
@@ -196,7 +211,8 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   }, [dir, load]);
 
   const { queue, dispatch, cancel } = useUploads(id, (into) => {
-    if (into === currentDir.current) void reload();
+    // Still: Ist die Verbindung weg, steht das schon beim Upload.
+    if (into === currentDir.current) void load(into, true);
   });
   const conflict = queue.items.find((i) => i.status === "conflict");
 
@@ -204,8 +220,28 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   const chosen = entries.filter((e) => selected.has(e.name));
   const pathOf = (e: FileEntry) => joinPath(dir, e.name);
 
-  function openDir(path: string) {
+  function clearMessages() {
     setError("");
+    setTooMany(false);
+  }
+
+  function select(next: ReadonlySet<string>) {
+    setTooMany(false);
+    setSelected(next);
+  }
+
+  function download(url: string | null) {
+    clearMessages();
+    if (url === null) return setTooMany(true);
+    const controller = new AbortController();
+    probe.current = controller;
+    setPending(url);
+    void startDownload(url, setError, { controller }).then(() => setPending(null));
+  }
+  useEffect(() => () => probe.current?.abort(), []);
+
+  function openDir(path: string) {
+    clearMessages();
     if (path === dir) return void reload();
     setListing(null);
     setListError("");
@@ -214,7 +250,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   }
 
   function addFiles(files: File[]) {
-    setError("");
+    clearMessages();
     if (files.length > 0) dispatch({ type: "add", dir, files, existing: entries.map((e) => e.name) });
   }
 
@@ -257,10 +293,13 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     if (count === 0 || confirm(t("files.closeUploads", { count }))) onClose();
   }
 
+  /** Schließt nur diese Rückfrage, nicht eine inzwischen geöffnete andere. */
+  const closeDialog = (mine: Open) => setOpen((now) => (now === mine ? null : now));
+
   /** Löschen und Verschieben: Schritte nacheinander bis zum ersten Fehler, danach immer die Liste neu laden. */
-  async function runAll<T>(steps: T[], run: (step: T) => Promise<string | null>) {
+  async function runAll<T>(mine: Open, steps: T[], run: (step: T) => Promise<string | null>) {
     setBusy(true);
-    setError("");
+    clearMessages();
     for (const s of steps) {
       const message = await run(s);
       if (message !== null) {
@@ -269,27 +308,29 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
       }
     }
     setBusy(false);
-    setOpen(null);
+    closeDialog(mine);
     await reload();
   }
 
-  const remove = (list: FileEntry[]) =>
-    runAll(chunked(list.map(pathOf), MAX_ARCHIVE_ENTRIES), async (paths) => {
+  const remove = (mine: Open, list: FileEntry[]) =>
+    runAll(mine, chunked(list.map(pathOf), MAX_ARCHIVE_ENTRIES), async (paths) => {
       const r = await deleteEntries(id, paths);
       return r.ok ? null : r.message;
     });
 
-  const move = (list: FileEntry[], target: string) =>
-    runAll(list, async (e) => {
+  const move = (mine: Open, list: FileEntry[], target: string) =>
+    runAll(mine, list, async (e) => {
       const r = await renameEntry(id, pathOf(e), joinPath(target, e.name));
       return r.ok ? null : `${e.name}: ${r.message}`;
     });
 
   /** Neuer Ordner und Umbenennen: Der Fehler steht im Dialog, die Liste wird in jedem Fall neu geladen. */
   async function named(run: Promise<{ ok: true } | { ok: false; message: string }>): Promise<string | null> {
-    setError("");
+    clearMessages();
+    setBusy(true);
     const r = await run;
     await reload();
+    setBusy(false);
     return r.ok ? null : r.message;
   }
 
@@ -300,18 +341,17 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     dispatch({ type: "rename", id: item.id, name: nextFreeName(item.name, taken) });
   }
 
-  const tooMany = () => setError(t("files.tooManySelected"));
+  const downloads: Download = { pending, start: download };
   function ask(next: Open) {
-    setError("");
+    clearMessages();
     setOpen(next);
   }
-  const closeDialog = () => setOpen(null);
   const folderLabel = (path: string) => (path === "" ? rootLabel : path);
 
   let dialog: ReactNode = null;
   if (open?.kind === "mkdir") {
     dialog = (
-      <NameDialog label={t("files.folderName")} action={t("files.create")} onSubmit={(name) => named(makeFolder(id, joinPath(dir, name)))} onClose={closeDialog} />
+      <NameDialog label={t("files.folderName")} action={t("files.create")} busy={busy} onSubmit={(name) => named(makeFolder(id, joinPath(dir, name)))} onClose={() => closeDialog(open)} />
     );
   } else if (open?.kind === "rename") {
     const entry = open.entries[0]!;
@@ -320,12 +360,13 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         label={t("files.newName", { name: entry.name })}
         initial={entry.name}
         action={t("files.save")}
+        busy={busy}
         onSubmit={(name) => named(renameEntry(id, pathOf(entry), joinPath(dir, name)))}
-        onClose={closeDialog}
+        onClose={() => closeDialog(open)}
       />
     );
   } else if (open?.kind === "delete") {
-    dialog = <DeleteDialog entries={open.entries} busy={busy} onConfirm={() => void remove(open.entries)} onClose={closeDialog} />;
+    dialog = <DeleteDialog entries={open.entries} busy={busy} onConfirm={() => void remove(open, open.entries)} onClose={() => closeDialog(open)} />;
   } else if (open?.kind === "move") {
     dialog = (
       <MoveDialog
@@ -334,8 +375,8 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         names={open.entries.map((e) => e.name)}
         paths={open.entries.map(pathOf)}
         busy={busy}
-        onMove={(target) => void move(open.entries, target)}
-        onClose={closeDialog}
+        onMove={(target) => void move(open, open.entries, target)}
+        onClose={() => closeDialog(open)}
       />
     );
   } else if (conflict) {
@@ -358,9 +399,9 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           <h3>{t("files.title", { name: rootLabel })}</h3>
           <p className="muted small">{hosts.find((h) => h.id === session.hostId)?.name}</p>
         </div>
-        <button className="btn btn-ghost" onClick={close}>{t("files.close")}</button>
+        <button className="btn btn-ghost" disabled={busy} onClick={close}>{t("files.close")}</button>
       </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {(error || tooMany) && <p className="form-error" role="alert">{error || t("files.tooManySelected")}</p>}
       {dialog ?? (
         <>
           <Crumbs path={dir} rootLabel={rootLabel} onOpen={openDir} />
@@ -368,7 +409,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           {listing === null && !listError && <p className="muted" role="status">{t("files.loading")}</p>}
           {entries.length > 0 && (
             <label className="check files-all">
-              <input type="checkbox" checked={chosen.length === entries.length} onChange={() => setSelected(toggleAll(selected, entries))} />
+              <input type="checkbox" checked={chosen.length === entries.length} onChange={() => select(toggleAll(selected, entries))} />
               {chosen.length > 0 ? t("files.selected", { count: chosen.length }) : t("files.selectAll")}
             </label>
           )}
@@ -381,10 +422,10 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
                 path={pathOf(e)}
                 sessionId={id}
                 selected={selected.has(e.name)}
-                onSelect={() => setSelected(toggleSelected(selected, e.name))}
+                onSelect={() => select(toggleSelected(selected, e.name))}
                 onOpen={() => openDir(pathOf(e))}
                 onAction={(kind) => ask({ kind, entries: [e] })}
-                onTooMany={tooMany}
+                download={downloads}
               />
             ))}
           </ul>
@@ -400,7 +441,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         <div className="clip-actions files-actions">
           {chosen.length > 0 ? (
             <>
-              <ZipButton url={archiveRequest(id, chosen.map(pathOf))} onTooMany={tooMany} />
+              <ZipButton url={archiveRequest(id, chosen.map(pathOf))} download={downloads} />
               <button className="btn" onClick={() => ask({ kind: "move", entries: chosen })}>{t("files.move")}</button>
               <button className="btn btn-danger" onClick={() => ask({ kind: "delete", entries: chosen })}>{t("files.delete")}</button>
             </>
@@ -408,7 +449,15 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
             <>
               <button className="btn btn-primary" disabled={listing === null} onClick={() => picker.current?.click()}>{t("files.upload")}</button>
               <button className="btn" disabled={listing === null} onClick={() => ask({ kind: "mkdir" })}>{t("files.newFolder")}</button>
-              <button className="btn" onClick={() => void reload()}>{t("files.refresh")}</button>
+              <button
+                className="btn"
+                onClick={() => {
+                  clearMessages();
+                  void reload();
+                }}
+              >
+                {t("files.refresh")}
+              </button>
               <span className="muted small only-desktop">{t("files.dropHint")}</span>
             </>
           )}

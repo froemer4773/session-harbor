@@ -237,6 +237,11 @@ export function takenNames(queue: UploadQueue, dir: string, entries: FileEntry[]
   return new Set([...entries.map((e) => e.name), ...queued.map((i) => i.name)]);
 }
 
+/** Kann die Datei trotz dieses Endes gespeichert sein? Kurz vor 100 % kommt ein Abbruch beim Server zu spät an. */
+export function mayHaveStored(outcome: UploadOutcome): boolean {
+  return outcome.status === "done" || outcome.status === "aborted" || (outcome.status === "failed" && outcome.message === null);
+}
+
 /** Deutet das Ergebnis von `uploadFile`: Abbruch durch die Person ist kein Fehler, ohne Status war das Netz weg. */
 export function uploadOutcome(
   result: { ok: true } | { ok: false; message: string; code?: string; status?: number },

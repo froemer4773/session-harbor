@@ -24,6 +24,7 @@ import {
   chunked,
   filesAvailable,
   isPlainName,
+  mayHaveStored,
   nameSummary,
   pruneSelection,
   queueReducer,
@@ -35,7 +36,8 @@ import {
   type QueueAction,
   type UploadQueue,
 } from "./filesModel";
-import { UPLOAD_CONTENT_TYPE, applyUploadHeaders, uploadFile } from "./filesApi";
+import { t } from "./i18n";
+import { UPLOAD_CONTENT_TYPE, applyUploadHeaders, startDownload, uploadFile } from "./filesApi";
 
 const entry = (name: string): FileEntry => ({ name, type: "file", size: 1, mtime: 0 });
 
@@ -390,5 +392,47 @@ describe("uploadOutcome", () => {
     expect(uploadOutcome(exists, false, false)).toEqual({ status: "conflict" });
     expect(uploadOutcome(exists, false, true)).toEqual({ status: "failed", message: "gibt es" });
     expect(uploadOutcome({ ok: false, message: "zu groß", code: "files.tooLarge", status: 413 }, false, false)).toEqual({ status: "failed", message: "zu groß" });
+  });
+});
+
+describe("mayHaveStored", () => {
+  it("nach Erfolg, Abbruch und Netzwerkfehler kann die Datei auf dem Server liegen", () => {
+    expect(mayHaveStored({ status: "done" })).toBe(true);
+    expect(mayHaveStored({ status: "aborted" })).toBe(true);
+    expect(mayHaveStored({ status: "failed", message: null })).toBe(true);
+  });
+  it("nach einer Ablehnung des Servers nicht", () => {
+    expect(mayHaveStored({ status: "conflict" })).toBe(false);
+    expect(mayHaveStored({ status: "failed", message: "zu groß" })).toBe(false);
+  });
+});
+
+describe("startDownload", () => {
+  const spiele = async (antwort: () => Promise<Response>, vorher?: (c: AbortController) => void) => {
+    const controller = new AbortController();
+    const fehler: string[] = [];
+    const begonnen: { url: string; probeBeendet: boolean }[] = [];
+    vorher?.(controller);
+    await startDownload("/x", (m) => fehler.push(m), {
+      controller,
+      fetch: antwort,
+      begin: (url) => begonnen.push({ url, probeBeendet: controller.signal.aborted }),
+    });
+    return { fehler, begonnen };
+  };
+
+  it("beendet die Probe und startet dann den Download", async () => {
+    expect(await spiele(async () => new Response("inhalt"))).toEqual({ fehler: [], begonnen: [{ url: "/x", probeBeendet: true }] });
+  });
+  it("zeigt den Grund des Servers und lädt nichts herunter", async () => {
+    const zuGross = async () => new Response(JSON.stringify({ error: "x", code: "files.tooLarge" }), { status: 413 });
+    expect(await spiele(zuGross)).toEqual({ fehler: [t("err.files.tooLarge")], begonnen: [] });
+  });
+  it("meldet eine fehlende Verbindung", async () => {
+    expect(await spiele(() => Promise.reject(new TypeError("Failed to fetch")))).toEqual({ fehler: [t("files.offline")], begonnen: [] });
+  });
+  it("bleibt still, wenn das Blatt während der Probe geschlossen wurde", async () => {
+    expect(await spiele(() => Promise.reject(new Error("aborted")), (c) => c.abort())).toEqual({ fehler: [], begonnen: [] });
+    expect(await spiele(async () => new Response("inhalt"), (c) => c.abort())).toEqual({ fehler: [], begonnen: [] });
   });
 });

@@ -426,6 +426,7 @@ export const en = {
   "files.closeUploads": "Uploads are still open ({count}). Cancel them and close?",
   "files.path": "Folder path",
   "files.loading": "Loading …",
+  "files.working": "Working …",
   "files.offline": "No connection to the server.",
   "files.empty": "Empty",
   "files.skipped": "{count} entries with invalid names are hidden",

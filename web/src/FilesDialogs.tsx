@@ -14,6 +14,12 @@ function Dialog({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Eine begonnene Aktion lässt sich nicht abbrechen; das steht da, solange sie läuft. */
+function Working({ busy }: { busy: boolean }) {
+  const t = useT();
+  return busy ? <p className="muted" role="status">{t("files.working")}</p> : null;
+}
+
 /** Pfadleiste; die Wurzel trägt den Namen der Session. */
 export function Crumbs({ path, rootLabel, onOpen }: { path: string; rootLabel: string; onOpen: (path: string) => void }) {
   const t = useT();
@@ -36,19 +42,20 @@ export function NameDialog({
   label,
   initial = "",
   action,
+  busy,
   onSubmit,
   onClose,
 }: {
   label: string;
   initial?: string;
   action: string;
+  busy: boolean;
   /** Fehlertext oder null bei Erfolg. */
   onSubmit: (name: string) => Promise<string | null>;
   onClose: () => void;
 }) {
   const t = useT();
   const [value, setValue] = useState(initial);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function submit(e: FormEvent) {
@@ -56,9 +63,8 @@ export function NameDialog({
     const name = value.trim();
     if (initial !== "" && (name === initial || value === initial)) return onClose();
     if (!isPlainName(name)) return setError(t("err.files.invalidName"));
-    setBusy(true);
+    setError("");
     const message = await onSubmit(name);
-    setBusy(false);
     if (message === null) onClose();
     else setError(message);
   }
@@ -70,9 +76,10 @@ export function NameDialog({
         <input value={value} onChange={(e) => setValue(e.target.value)} autoFocus autoCapitalize="off" autoCorrect="off" spellCheck={false} />
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
+      <Working busy={busy} />
       <div className="clip-actions">
         <button className="btn btn-primary" type="submit" disabled={busy || value.trim() === ""}>{action}</button>
-        <button className="btn" type="button" onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn" type="button" disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
       </div>
     </form>
   );
@@ -92,9 +99,10 @@ export function DeleteDialog({ entries, busy, onConfirm, onClose }: { entries: F
         {more > 0 && <li>{t(hiddenFolders ? "files.moreWithFolders" : "files.andMore", { count: more })}</li>}
       </ul>
       <p>{t("files.deleteFinal")}</p>
+      <Working busy={busy} />
       <div className="clip-actions">
         <button className="btn btn-danger" disabled={busy} onClick={onConfirm}>{t("files.delete")}</button>
-        <button className="btn" autoFocus onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn" autoFocus disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
       </div>
     </Dialog>
   );
@@ -161,11 +169,12 @@ export function MoveDialog({
           );
         })}
       </ul>
+      <Working busy={busy} />
       <div className="clip-actions">
         <button className="btn btn-primary" disabled={busy || folders === null || !canMoveAllInto(paths, dir)} onClick={() => onMove(dir)}>
           {t("files.moveHere")}
         </button>
-        <button className="btn" onClick={onClose}>{t("files.cancel")}</button>
+        <button className="btn" disabled={busy} onClick={onClose}>{t("files.cancel")}</button>
       </div>
     </Dialog>
   );
