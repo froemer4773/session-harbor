@@ -54,7 +54,9 @@ export interface SessionFiles {
   remove(rel: string[]): Promise<void>;
   /**
    * ZIP der Auswahl (Ordner mit Inhalt, ohne Symlinks). Fehlendes (`notFound`) und überschrittene Grenzen (`tooLarge`)
-   * meldet der Strom als Fehler vor dem ersten Byte. Der Aufrufer muss ihn zu Ende lesen oder zerstören.
+   * meldet der Strom als Fehler vor dem ersten Byte. Danach dürfen sich Dateien ändern: Gepackt wird der Stand beim
+   * Öffnen, Gelöschtes entfällt; `tooLarge` kommt nur noch, wenn die Summe durch Wachstum über die Grenze steigt.
+   * Der Aufrufer muss den Strom zu Ende lesen oder zerstören.
    */
   archive(rels: string[][], limits?: ArchiveLimits): Readable;
 }

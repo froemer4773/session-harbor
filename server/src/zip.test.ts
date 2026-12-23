@@ -12,7 +12,7 @@ import { zipStream, type ZipItem } from "./zip.js";
 
 const file = (name: string, content: string | Buffer): ZipItem => {
   const buf = Buffer.from(content);
-  return { name, size: buf.length, open: () => Readable.from(buf.length ? [buf] : []) };
+  return { name, open: () => ({ size: buf.length, stream: Readable.from(buf.length ? [buf] : []) }) };
 };
 
 const hasUnzip = (() => {
@@ -48,7 +48,7 @@ describe("zipStream", () => {
   it("rechnet die Prüfsumme über viele Teile richtig (3 MB Zufallsdaten)", async () => {
     const big = randomBytes(3 * 1024 * 1024);
     const chunks = Array.from({ length: 48 }, (_, i) => big.subarray(i * 65536, (i + 1) * 65536));
-    const [entry] = readZip(await collect(zipStream([{ name: "gross", size: big.length, open: async () => Readable.from(chunks) }])));
+    const [entry] = readZip(await collect(zipStream([{ name: "gross", open: async () => ({ size: big.length, stream: Readable.from(chunks) }) }])));
     expect(entry!.data.equals(big)).toBe(true); // die CRC prüft readZip
   });
 
@@ -79,23 +79,42 @@ describe("zipStream", () => {
     ]);
   });
 
-  const failure = (list: Iterable<ZipItem> | AsyncIterable<ZipItem>) =>
-    collect(zipStream(list)).then(
+  const failure = (list: Iterable<ZipItem> | AsyncIterable<ZipItem>, maxBytes?: number) =>
+    collect(zipStream(list, maxBytes)).then(
       () => "kein Fehler",
       (e) => (e instanceof FilesError ? e.code : String(e)),
     );
 
-  it("bricht ab, wenn die Größe nicht zum Inhalt passt", async () => {
-    for (const size of [4, 6]) {
-      expect(await failure([{ name: "a", size, open: () => Readable.from([Buffer.from("hallo")]) }])).toBe("ioError");
+  const sized = (name: string, size: number, content: string): ZipItem => ({
+    name,
+    open: () => ({ size, stream: Readable.from([Buffer.from(content)]) }),
+  });
+
+  it("packt die wirklich gelesenen Bytes, wenn eine Datei beim Lesen kürzer wird", async () => {
+    const entries = readZip(await collect(zipStream([sized("a", 100, "kurz"), file("b", "danach")])));
+    expect(entries.map((e) => [e.name, e.data.toString()])).toEqual([["a", "kurz"], ["b", "danach"]]);
+  });
+
+  it("überspringt Dateien, die es beim Öffnen nicht mehr gibt", async () => {
+    const gone: ZipItem = { name: "weg", open: async () => undefined };
+    const entries = readZip(await collect(zipStream([gone, file("a", "x"), gone, file("b", "y"), gone])));
+    expect(entries.map((e) => e.name)).toEqual(["a", "b"]);
+    expect(readZip(await collect(zipStream([gone])))).toEqual([]);
+  });
+
+  it("lehnt zu große Dateien und Summen ab, ohne sie zu lesen, und schließt die Quelle", async () => {
+    for (const before of [[], [file("a", "x")]]) {
+      const stream = new PassThrough();
+      const size = ARCHIVE_LIMITS.maxBytes + 1 - before.length;
+      expect(await failure([...before, { name: "b", open: () => ({ size, stream }) }])).toBe("tooLarge");
+      expect(stream.destroyed).toBe(true);
     }
   });
 
-  it("lehnt zu große Dateien und Summen ab, ohne sie zu öffnen", async () => {
-    const open = vi.fn(() => Readable.from([]));
-    expect(await failure([{ name: "a", size: ARCHIVE_LIMITS.maxBytes + 1, open }])).toBe("tooLarge");
-    expect(await failure([file("a", "x"), { name: "b", size: ARCHIVE_LIMITS.maxBytes, open }])).toBe("tooLarge");
-    expect(open).not.toHaveBeenCalled();
+  it("zählt für die Obergrenze die wirklich gelesenen Bytes", async () => {
+    expect(await failure([sized("a", 4, "1"), file("b", "1234")], 5)).toBe("kein Fehler");
+    expect(await failure([sized("a", 4, "12"), file("b", "1234")], 5)).toBe("tooLarge");
+    expect(await failure([sized("a", 1, "123456")], 5)).toBe("tooLarge");
   });
 
   it("gibt Fehler der Liste und der Quelle weiter", async () => {
@@ -103,12 +122,14 @@ describe("zipStream", () => {
       throw new FilesError("notFound", "x");
     };
     expect(await failure(broken())).toBe("notFound");
-    expect(await failure([{ name: "a", size: 1, open: () => new Readable({ read() { this.destroy(new FilesError("hostUnreachable", "x")); } }) }])).toBe("hostUnreachable");
+    expect(await failure([{ name: "a", open: () => Promise.reject(new FilesError("outsideRoot", "x")) }])).toBe("outsideRoot");
+    const stream = new Readable({ read() { this.destroy(new FilesError("hostUnreachable", "x")); } });
+    expect(await failure([{ name: "a", open: () => ({ size: 1, stream }) }])).toBe("hostUnreachable");
   });
 
   it("zerstört beim Abbruch die gerade gelesene Quelle, auch wenn diese hängt", async () => {
     const source = new PassThrough();
-    const zip = zipStream([{ name: "a", size: 10, open: () => source }]);
+    const zip = zipStream([{ name: "a", open: () => ({ size: 10, stream: source }) }]);
     zip.resume();
     await vi.waitFor(() => expect(source.listenerCount("readable")).toBeGreaterThan(0));
     const closed = new Promise((resolve) => zip.once("close", resolve));

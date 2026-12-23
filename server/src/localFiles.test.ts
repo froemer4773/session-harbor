@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -488,13 +489,65 @@ describe("localFiles", () => {
       expect(data).not.toHaveBeenCalled();
     });
 
-    it("bricht ab, wenn sich eine Datei während des Packens ändert", async () => {
-      put("a", "a".repeat(1024 * 1024)); // mehr als der Puffer, sonst wäre b schon gelesen
-      put("b", "kurz");
-      const read = async () => {
-        for await (const _ of files.archive([["a"], ["b"]])) put("b", "jetzt länger"); // nach dem Durchlauf, vor dem Öffnen von b
-      };
-      expect(await code(read())).toBe("ioError");
+    describe("Änderungen während des Packens", () => {
+      const big = "a".repeat(1024 * 1024); // mehr als der Puffer: Beim ersten Stück ist weder a fertig gelesen noch b offen
+
+      /** Packt und führt `change` nach dem ersten Stück aus, also nach dem Durchlauf; das Ergebnis prüft auch unzip. */
+      async function zippedWhile(change: () => void, ...rels: string[][]): Promise<Record<string, string>> {
+        const chunks: Buffer[] = [];
+        for await (const chunk of files.archive(rels)) {
+          if (chunks.length === 0) change();
+          chunks.push(chunk as Buffer);
+        }
+        const zip = Buffer.concat(chunks);
+        const target = path.join(outside, "t.zip");
+        writeFileSync(target, zip);
+        const { error, stdout } = spawnSync("unzip", ["-t", target], { encoding: "utf8" });
+        if (!error) expect(stdout).toContain("No errors detected"); // ohne unzip bleibt die eigene Prüfung
+        return Object.fromEntries(readZip(zip).map((e) => [e.name, e.data.toString()]));
+      }
+
+      it("eine wachsende Datei kommt mit der Größe beim Öffnen ins ZIP", async () => {
+        put("a", big);
+        put("b", "kurz");
+        const got = await zippedWhile(() => {
+          appendFileSync(inRoot("a"), "mehr!");
+          put("b", "jetzt länger"); // b ist noch nicht offen: der neue Inhalt zählt
+        }, ["a"], ["b"]);
+        expect(got.a === big).toBe(true);
+        expect(got.b).toBe("jetzt länger");
+      });
+
+      it("eine vor dem Öffnen gelöschte Datei fehlt im ZIP, auch samt Ordner", async () => {
+        mkdirSync(inRoot("d"));
+        put("a", big);
+        put("b");
+        put("c", "bleibt");
+        put("d/x");
+        const got = await zippedWhile(() => {
+          rmSync(inRoot("b"));
+          rmSync(inRoot("d"), { recursive: true });
+        }, ["a"], ["b"], ["c"], ["d"]);
+        expect(Object.keys(got)).toEqual(["a", "c"]);
+        expect(got.c).toBe("bleibt");
+      });
+
+      it("eine beim Lesen gekürzte Datei kommt mit den gelesenen Bytes ins ZIP", async () => {
+        put("a", big);
+        put("b", "danach");
+        const got = await zippedWhile(() => truncateSync(inRoot("a"), 700_000), ["a"], ["b"]);
+        expect(got.a!.length).toBe(700_000);
+        expect(got.b).toBe("danach");
+      });
+
+      it("hält die Obergrenze auch mit den Größen beim Öffnen ein", async () => {
+        put("a", big);
+        put("b", "kurz");
+        const read = async () => {
+          for await (const _ of files.archive([["a"], ["b"]], { maxFiles: 2, maxBytes: big.length + 4 })) put("b", "länger");
+        };
+        expect(await code(read())).toBe("tooLarge");
+      });
     });
   });
 

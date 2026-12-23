@@ -128,9 +128,17 @@ export function localFiles(root: string): SessionFiles {
     return locate(rel);
   }
 
+  /** Wie `read`; `undefined`, wenn es die Datei nicht mehr gibt. */
+  const openIfPresent = (rel: string[]) =>
+    files.read(rel).catch((err) => {
+      if (err instanceof FilesError && err.code === "notFound") return undefined;
+      throw err;
+    });
+
   /**
    * Durchläuft die Auswahl vollständig und prüft die Grenzen, bevor der erste Eintrag geliefert wird. Übersprungen wird,
-   * was die Liste ausblendet, und alles außer Dateien und Ordnern; Symlinks werden nie verfolgt.
+   * was die Liste ausblendet, und alles außer Dateien und Ordnern; Symlinks werden nie verfolgt. Die Größen gelten nur
+   * für diese Prüfung: Beim Packen zählt, was dann in den Dateien steht, und inzwischen Gelöschtes entfällt.
    */
   async function archiveItems(rels: string[][], limits: ArchiveLimits): Promise<ZipItem[]> {
     const items: ZipItem[] = [];
@@ -143,7 +151,7 @@ export function localFiles(root: string): SessionFiles {
         bytes += st.size;
         // Rechte schon hier prüfen, sonst bräche das ZIP erst mitten im Strom ab.
         await fs.access(full, constants.R_OK);
-        items.push({ name, mtime: st.mtimeMs, size: st.size, open: async () => (await files.read(rel)).stream });
+        items.push({ name, mtime: st.mtimeMs, open: () => openIfPresent(rel) });
       } else if (st.isDirectory()) {
         const before = items.length;
         for (const child of await fs.readdir(full)) {
@@ -294,12 +302,14 @@ export function localFiles(root: string): SessionFiles {
       }),
 
     // Der Durchlauf startet erst beim ersten Lesen. Fehler daraus (fehlt, zu groß) kommen als Fehler des Stroms, aber
-    // immer vor dem ersten Byte: Der Aufrufer kann also noch normal antworten, solange er nichts gelesen hat.
+    // immer vor dem ersten Byte: Der Aufrufer kann also noch normal antworten, solange er nichts gelesen hat. Danach
+    // bricht das ZIP nur noch ab, wenn Dateien so wachsen, dass die Obergrenze überschritten ist, oder Lesen scheitert.
     archive: (rels, limits = ARCHIVE_LIMITS) =>
       zipStream(
         (async function* () {
           yield* await translated(() => archiveItems(rels, limits));
         })(),
+        limits.maxBytes,
       ),
   };
   return files;

@@ -6,8 +6,20 @@ import { ARCHIVE_LIMITS } from "./sessionTargets.js";
 // ZIP-Schreiber für den Datei-Explorer: unkomprimiert („store“), als Strom, nur 32-Bit-Felder. ZIP64 fehlt mit
 // Absicht, die Obergrenze je ZIP (2 GiB) macht es unerreichbar; was nicht in die Felder passt, wird abgelehnt.
 
-/** Ein Eintrag; `name` ist der Pfad im ZIP mit „/“, bei Ordnern ohne „/“ am Ende. `mtime` in ms seit 1970. */
-export type ZipItem = { name: string; mtime?: number } & ({ size: number; open(): Promise<Readable> | Readable } | { dir: true });
+/** Geöffnete Datei: `size` ist die Größe beim Öffnen, mehr darf der Strom nicht liefern (weniger schon). */
+export interface ZipSource {
+  size: number;
+  stream: Readable;
+}
+
+/**
+ * Ein Eintrag; `name` ist der Pfad im ZIP mit „/“, bei Ordnern ohne „/“ am Ende. `mtime` in ms seit 1970.
+ * `open` liefert `undefined`, wenn es die Datei nicht mehr gibt; der Eintrag entfällt dann.
+ */
+export type ZipItem = { name: string; mtime?: number } & (
+  | { open(): Promise<ZipSource | undefined> | ZipSource | undefined }
+  | { dir: true }
+);
 
 /** Höchstzahl der Einträge (Dateien und Ordner) ohne ZIP64. */
 export const ZIP_MAX_ENTRIES = 0xffff;
@@ -21,7 +33,6 @@ const DOS_MIN = { time: 0, date: (1 << 5) | 1 }; // 1.1.1980, der kleinste gült
 const DOS_MAX = { time: (23 << 11) | (59 << 5) | 29, date: (127 << 9) | (12 << 5) | 31 }; // 31.12.2107, 23:59:58
 
 const tooLarge = () => new FilesError("tooLarge", "archive is too large");
-const changed = () => new FilesError("ioError", "file changed while packing");
 
 /** Zeit und Datum im DOS-Format: Ortszeit (die Felder kennen keine Zone), auf 2 Sekunden genau. */
 function dosTime(mtime: number | undefined): { time: number; date: number } {
@@ -44,6 +55,12 @@ interface Written {
   crc: number;
   size: number;
   offset: number;
+}
+
+/** Neuer Eintrag an der Stelle `offset`; Größe und CRC wachsen beim Lesen mit. */
+function newEntry(item: ZipItem, dir: boolean, offset: number): Written {
+  const name = Buffer.from(dir ? `${item.name}/` : item.name);
+  return { name, dir, ...dosTime(item.mtime), flags: dir ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DESCRIPTOR, crc: 0, size: 0, offset };
 }
 
 function localHeader(e: Written): Buffer {
@@ -95,10 +112,11 @@ function endRecord(count: number, size: number, offset: number): Buffer {
 }
 
 /**
- * Schreibt die Einträge der Reihe nach als ZIP; `items` wird erst beim ersten Lesen angefasst. Passt der Inhalt einer
- * Datei nicht zu ihrer `size`, bricht der Strom mit `ioError` ab. Wird er zerstört, wird es auch die offene Quelle.
+ * Schreibt die Einträge der Reihe nach als ZIP; `items` wird erst beim ersten Lesen angefasst. Jede Datei wird vor ihrem
+ * lokalen Kopf geöffnet. Größe und CRC ergeben sich aus den gelesenen Bytes, eine Datei darf sich also währenddessen
+ * ändern. Über `maxBytes` Inhalt bricht der Strom mit `tooLarge` ab. Wird er zerstört, wird es auch die offene Quelle.
  */
-export function zipStream(items: AsyncIterable<ZipItem> | Iterable<ZipItem>): Readable {
+export function zipStream(items: AsyncIterable<ZipItem> | Iterable<ZipItem>, maxBytes = ARCHIVE_LIMITS.maxBytes): Readable {
   let source: Readable | undefined;
   let destroyed = false;
 
@@ -113,34 +131,37 @@ export function zipStream(items: AsyncIterable<ZipItem> | Iterable<ZipItem>): Re
     };
 
     for await (const item of items) {
-      const dir = "dir" in item;
-      const size = dir ? 0 : item.size;
-      total += size;
-      if (total > ARCHIVE_LIMITS.maxBytes || written.length >= ZIP_MAX_ENTRIES) throw tooLarge();
-      const flags = dir ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DESCRIPTOR;
-      const name = Buffer.from(dir ? `${item.name}/` : item.name);
-      const entry: Written = { name, dir, ...dosTime(item.mtime), flags, crc: 0, size, offset };
-      written.push(entry);
-      yield emit(localHeader(entry));
-      if (dir) continue;
+      if (written.length >= ZIP_MAX_ENTRIES) throw tooLarge();
+      if ("dir" in item) {
+        const entry = newEntry(item, true, offset);
+        written.push(entry);
+        yield emit(localHeader(entry));
+        continue;
+      }
 
-      source = await item.open();
+      const opened = await item.open();
+      if (!opened) continue;
+      source = opened.stream;
+      source.on("error", () => {}); // ein Fehler vor Beginn des Lesens wäre sonst unbehandelt; das Lesen meldet ihn trotzdem
       try {
         if (destroyed) return; // währenddessen abgebrochen
-        let bytes = 0;
+        if (total + opened.size > maxBytes) throw tooLarge();
+        const entry = newEntry(item, false, offset);
+        written.push(entry);
+        yield emit(localHeader(entry));
         for await (const chunk of source) {
           const buf = Buffer.from(chunk);
-          bytes += buf.length;
-          if (bytes > size) throw changed();
+          entry.size += buf.length;
+          total += buf.length;
+          if (total > maxBytes) throw tooLarge();
           entry.crc = crc32(buf, entry.crc);
           yield emit(buf);
         }
-        if (bytes !== size) throw changed();
+        yield emit(descriptor(entry));
       } finally {
         source.destroy();
         source = undefined;
       }
-      yield emit(descriptor(entry));
     }
 
     const start = offset;
