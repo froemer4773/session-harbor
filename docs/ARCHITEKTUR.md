@@ -49,7 +49,11 @@ Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“
 - `server/src/localFiles.ts`: `SessionFiles` für den lokalen Projektordner (list, read, stat, write, mkdir, rename, remove, archive).
 - `server/src/zip.ts`: ZIP-Schreiber als Strom.
 - `server/src/filesRoutes.ts`: HTTP-Schnittstellen, Platzvergabe für Datenströme, Leerlaufüberwachung, Log. Konfiguration `maxUploadBytes` (`config.ts`, Variable `MAX_UPLOAD_BYTES`).
-- `web/src/Files.tsx` (Blatt mit Brotkrumen, Liste, Auswahl, Upload-Warteschlange) und `web/src/filesModel.ts` (Hilfsfunktionen und Aufrufe).
+- `web/src/Files.tsx`: das Blatt mit Liste, Auswahl und Upload-Anzeige.
+- `web/src/FilesDialogs.tsx`: Brotkrumen und Dialoge (Name, Löschen, Verschieben, Konflikt beim Hochladen).
+- `web/src/useUploads.ts`: Hook, der die Upload-Warteschlange abarbeitet.
+- `web/src/filesModel.ts`: reine Hilfsfunktionen (Pfade, Auswahl, Adressen, Zustand der Warteschlange).
+- `web/src/filesApi.ts`: Aufrufe der Schnittstellen, Upload mit Fortschritt, Start eines Downloads mit Vorprüfung.
 
 | Route | Zweck |
 | --- | --- |
@@ -75,7 +79,9 @@ Alle Routen verlangen die Anmeldung; die ändernden prüfen zusätzlich den Orig
 **Obergrenzen**
 
 - Upload: `MAX_UPLOAD_BYTES` je Datei, Standard 200 MB. Geprüft an `Content-Length` und beim Schreiben (413 `files.tooLarge`).
-- ZIP: höchstens 5000 Dateien und 2 GiB (`ARCHIVE_LIMITS`), unkomprimiert („store“) und ohne ZIP64. Das ist Absicht: Mit höchstens 2 GiB je ZIP reichen 32-Bit-Felder.
+- ZIP: höchstens 5000 Dateien und 2 GiB (`ARCHIVE_LIMITS`), unkomprimiert („store“) und ohne ZIP64. Das ist Absicht: Mit höchstens 2 GiB je ZIP reichen 32-Bit-Felder. Geprüft wird vor dem ersten Byte und beim Packen noch einmal mit den wirklichen Größen.
+- ZIP, während jemand im Projekt arbeitet: Jede Datei wird erst geöffnet, wenn sie an der Reihe ist, und höchstens bis zu ihrer Größe in diesem Moment gelesen. Wächst sie, fehlt der Zuwachs; wird sie kürzer, zählt das Gelesene; ist sie inzwischen gelöscht, entfällt der Eintrag. Das ZIP bleibt gültig, ist aber keine Momentaufnahme des Ordners.
+- Downloads und ZIPs tragen `X-Accel-Buffering: no`: Sonst puffert nginx bis 1 GB und liest dann nicht weiter, und die Leerlauf-Grenze beendet große Übertragungen.
 - Höchstens 6 gleichzeitige Datenströme (Downloads und Uploads zusammen), darüber 429 `files.busy`.
 - 60 s ohne ein Byte beenden die Übertragung (Leerlauf-Zeitgrenze am Socket); der Platz wird frei, die Teildatei gelöscht.
 
@@ -136,5 +142,5 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 - Dateien: Fremdhosts (SSH) und der ZIP-Download dort sind noch nicht gebaut; der Button ist für sie gesperrt.
 - Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.
 - Dateien: Nach einem Absturz des Servers mitten im Upload bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
-- Dateien: Die Vorprüfung eines Downloads (`stat` vor dem ersten Byte) hält schon einen Platz unter den 6 Datenströmen.
+- Dateien: Die Vorprüfung eines Downloads ist ein vollständiges `GET`, das das Frontend nach den Kopfzeilen abbricht; danach startet der eigentliche Download. Eine ZIP-Auswahl wird also zweimal durchlaufen, und Vorprüfung und Download belegen je einen der 6 Plätze für Datenströme.
 - Dateien: Am echten Handy ist der Explorer noch nicht geprüft (nur im Desktop-Browser).

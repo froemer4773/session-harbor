@@ -252,7 +252,7 @@ Proxy Host mit diesen Werten, jeweils in den getrennten Feldern (Scheme, Host un
 - **Websockets Support** einschalten, das Terminal braucht es.
 - SSL-Zertifikat für die Domain, „Force SSL“.
 
-- **Uploads im Datei-Explorer:** Nginx begrenzt Anfragen standardmäßig auf 1 MB. Für Uploads bis 200 MB im Feld „Advanced“ (Custom Nginx Configuration) des Proxy-Eintrags `client_max_body_size 200m;` eintragen (bei geändertem `MAX_UPLOAD_BYTES` entsprechend anpassen). Für lange Übertragungen die Zeitgrenzen erhöhen, z. B. `proxy_read_timeout 300s;` und `proxy_send_timeout 300s;`.
+- **Uploads im Datei-Explorer:** Ein Proxy mit kleinem Standardlimit lehnt größere Uploads ab (reines nginx z. B. ab 1 MB; beim Nginx Proxy Manager kann der Standard höher liegen, bitte prüfen). Für Uploads bis 200 MB im Feld „Advanced“ (Custom Nginx Configuration) des Proxy-Eintrags `client_max_body_size 200m;` eintragen (bei geändertem `MAX_UPLOAD_BYTES` entsprechend anpassen). Für lange Übertragungen die Zeitgrenzen erhöhen, z. B. `proxy_read_timeout 300s;` und `proxy_send_timeout 300s;`. Für Downloads ist keine Einstellung zur Pufferung nötig: Die App schaltet sie selbst ab (`X-Accel-Buffering: no`).
 
 Der Pi sollte im Router eine feste Adresse bekommen, sonst zeigt der Proxy-Eintrag nach einem Wechsel ins Leere. Der Port der App ist im Heimnetz offen und nur durch die Anmeldung geschützt, aus dem Internet ist nur der Proxy erreichbar.
 
