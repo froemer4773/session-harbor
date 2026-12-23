@@ -1,8 +1,9 @@
 import { PassThrough, type Readable } from "node:stream";
 import { FilesError, isPartName, parseName, type FilesErrorCode } from "./filesPath.js";
 import { byTypeAndName, isAddressable, partName } from "./localFiles.js";
-import type { FileEntry, SessionFiles } from "./sessionTargets.js";
+import { ARCHIVE_LIMITS, type ArchiveLimits, type FileEntry, type SessionFiles } from "./sessionTargets.js";
 import { shq, type RunResult, type SshProc } from "./ssh.js";
+import { readTarEntries, zipStream, ZIP_MAX_ENTRIES, type TarEntry, type ZipItem } from "./zip.js";
 
 // Dateischicht des Datei-Explorers für den Projektordner einer Session auf einem Fremdhost (Linux mit POSIX-sh und
 // GNU-Werkzeugen: realpath, find -printf/-ignore_readdir_race, stat -c/-L, ln -T, mv -T, chmod, head -c, kill und sleep
@@ -243,6 +244,31 @@ if [ ! -e "$T" ] && [ ! -L "$T" ]; then exit 42; fi
 rm -rfv -- "$T"
 `;
 
+// Listet für das ZIP die Auswahl. Die Pfade der Auswahl kommen zeilenweise über stdin (Teile enthalten nie einen
+// Zeilenumbruch, parseRel). Je Eintrag der Auswahl: eine Markierung `=` und dann je Fund 5 Felder: r|u (lesbar oder nicht),
+// Typ, Größe, mtime, Pfad unter dem Eintrag (leer = der Eintrag selbst). find folgt keinem Symlink; die Eltern des
+// Eintrags liegen nach `resolve` unter der Wurzel. Ein nicht lesbarer Ordner lässt find mit Exit 1 enden (ioError).
+const ARCHIVE_LIST = `${PRELUDE}while IFS= read -r REL; do
+  case "$REL" in
+    */*) P=\${REL%/*}; N=\${REL##*/};;
+    *) P=; N=$REL;;
+  esac
+  resolve "$P"
+  searchable
+  T="$D/$N"
+  if [ ! -e "$T" ] && [ ! -L "$T" ]; then exit 42; fi
+  printf '=\\0\\0\\0\\0\\0'
+  find "$T" -ignore_readdir_race \\( -readable -printf 'r\\0' -o -printf 'u\\0' \\) -printf '${FIND_FIELDS}%P\\0' </dev/null
+done
+`;
+
+// Packt die Dateien aus der Liste (stdin, NUL-getrennt, relativ zur Wurzel, mit „./“ davor: so wird kein Name zur Option).
+// --no-recursion: nur genau diese Namen; --hard-dereference: Hardlinks mit vollem Inhalt statt als Verweis;
+// --ignore-failed-read: eine inzwischen gelöschte Datei fehlt nur im Strom (Exit 0), der Aufrufer überspringt sie;
+// --no-unquote: Namen werden nicht umgedeutet. Ändert sich eine Datei beim Lesen, endet tar mit Exit 1.
+const ARCHIVE_TAR = `${PRELUDE}exec tar --null --no-recursion --hard-dereference --ignore-failed-read --no-unquote --format=gnu -C "$ROOT" -T - -cf -
+`;
+
 export interface RemoteFilesDeps {
   /** Führt einen Befehl auf dem Host aus (`ssh … 'BEFEHL'`). */
   exec(command: string): Promise<RunResult>;
@@ -476,6 +502,167 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     return size;
   }
 
+  interface PlanFile {
+    rel: string; // relativ zur Wurzel, mit „/“
+    size: number;
+  }
+  interface Plan {
+    /** In ZIP-Reihenfolge; Dateien tragen ihren Pfad, damit tar sie in derselben Reihenfolge bekommt. */
+    items: ({ name: string; mtime: number } & ({ dir: true } | { file: PlanFile }))[];
+  }
+
+  /**
+   * Listet die Auswahl mit einem ssh-Aufruf und prüft die Grenzen, bevor etwas geliefert wird. Übersprungen wird, was die
+   * Liste ausblendet (Teildateien, nicht ansprechbare Namen), und alles außer Dateien und Ordnern; Symlinks werden nie
+   * verfolgt. Wie lokal zählen die Größen nur für diese Prüfung.
+   */
+  async function archivePlan(rels: string[][], limits: ArchiveLimits): Promise<Plan> {
+    const unique = [...new Map(rels.map((r) => [joinRel(r), r])).values()];
+    for (const rel of unique) {
+      if (rel.length === 0) throw new FilesError("rootForbidden", "not allowed for the project folder itself");
+      rel.forEach(parseName);
+    }
+    const proc = await start(ARCHIVE_LIST);
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(unique.map((r) => `${joinRel(r)}\n`).join(""));
+    const out = await collect(proc);
+
+    const f: Buffer[] = [];
+    for (let from = 0; from < out.length; ) {
+      const end = out.indexOf(0, from);
+      if (end < 0) throw new FilesError("ioError", "unexpected answer");
+      f.push(out.subarray(from, end));
+      from = end + 1;
+    }
+    if (f.length % 5 !== 0) throw new FilesError("ioError", "unexpected answer");
+
+    const items: Plan["items"] = [];
+    const topNames = new Set<string>();
+    let top = -1;
+    let topName = "";
+    let skipTop = false;
+    const withChild = new Set<string>(); // Ordner mit mindestens einem übernommenen Eintrag darunter
+    const dirs: { name: string; mtime: number }[] = [];
+    let count = 0;
+    let bytes = 0;
+
+    for (let i = 0; i < f.length; i += 5) {
+      const [flag, y, size, mtime, pathRaw] = f.slice(i, i + 5).map((b) => b.toString("latin1"));
+      if (flag === "=") {
+        top++;
+        const rel = unique[top];
+        if (!rel) throw new FilesError("ioError", "unexpected answer");
+        topName = rel[rel.length - 1];
+        skipTop = isPartName(topName);
+        if (!skipTop) {
+          // Im ZIP steht nur der letzte Teil: Gleiche Namen aus verschiedenen Ordnern lägen dort übereinander.
+          if (topNames.has(topName)) throw new FilesError("exists", "target already exists");
+          topNames.add(topName);
+        }
+        continue;
+      }
+      if (top < 0 || skipTop) continue;
+      let sub: string;
+      try {
+        sub = utf8.decode(f[i + 4]);
+      } catch {
+        continue; // kein gültiges UTF-8: nicht ansprechbar
+      }
+      const parts = sub === "" ? [] : sub.split("/");
+      if (parts.some((p) => isPartName(p) || !isAddressable(p))) continue;
+      const rel = [...unique[top]!, ...parts];
+      const name = [topName, ...parts].join("/");
+      const mtimeMs = Math.round(parseFloat(mtime) * 1000);
+      if (y === "f") {
+        // Rechte schon hier prüfen, sonst bräche das ZIP erst mitten im Strom ab.
+        if (flag !== "r") throw new FilesError("ioError", "file is not readable");
+        count++;
+        bytes += Number(size);
+        items.push({ name, mtime: mtimeMs, file: { rel: joinRel(rel), size: Number(size) } });
+        if (parts.length > 0) withChild.add([topName, ...parts.slice(0, -1)].join("/"));
+      } else if (y === "d") {
+        dirs.push({ name, mtime: mtimeMs });
+        if (parts.length > 0) withChild.add([topName, ...parts.slice(0, -1)].join("/"));
+      }
+      if (count > limits.maxFiles || bytes > limits.maxBytes || items.length + dirs.length > ZIP_MAX_ENTRIES) {
+        throw new FilesError("tooLarge", "selection is too large");
+      }
+    }
+    if (top + 1 !== unique.length) throw new FilesError("ioError", "unexpected answer");
+
+    // Ein Ordner erscheint nur, wenn nichts darunter übernommen wurde (dann als leerer Ordner).
+    for (const d of dirs) if (!withChild.has(d.name)) items.push({ name: d.name, mtime: d.mtime, dir: true });
+    if (items.length > ZIP_MAX_ENTRIES) throw new FilesError("tooLarge", "selection is too large");
+    return { items: items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+  }
+
+  /**
+   * Liefert die Einträge des Plans. Für die Dateien startet beim ersten Öffnen ein tar, dem die Namen in ZIP-Reihenfolge
+   * übergeben werden; jede Datei nimmt den nächsten Eintrag aus dem Strom. Fehlt er im Strom (inzwischen gelöscht),
+   * entfällt die Datei wie lokal. Stimmt die Größe nicht mehr mit der Liste überein, oder ist es keine Datei mehr
+   * (durch Link, Ordner, FIFO ersetzt), bricht das ZIP ab: ein Teilstand wäre kein Abbild des Ordners.
+   */
+  async function* archiveItems(plan: Plan): AsyncGenerator<ZipItem> {
+    const wanted = plan.items.filter((i): i is typeof i & { file: PlanFile } => "file" in i);
+    let proc: SshProc | undefined;
+    let entries: AsyncGenerator<TarEntry> | undefined;
+    let pending: TarEntry | undefined; // nächster Eintrag des Stroms, noch keiner Datei zugeordnet
+    let atEnd = false;
+    const changed = () => new FilesError("ioError", "a file changed while packing");
+
+    async function nextEntry(): Promise<TarEntry | undefined> {
+      if (pending) return pending;
+      if (atEnd) return undefined;
+      if (!proc) {
+        proc = await start(ARCHIVE_TAR);
+        proc.stdin.on("error", () => {});
+        proc.stdin.end(Buffer.from(wanted.map((w) => `./${w.file.rel}\0`).join("")));
+        entries = readTarEntries(proc.stdout);
+      }
+      const r = await guard(entries!.next());
+      if (r.done) {
+        atEnd = true;
+        return undefined;
+      }
+      return (pending = r.value);
+    }
+
+    try {
+      for (const item of plan.items) {
+        if ("dir" in item) {
+          yield { name: item.name, mtime: item.mtime, dir: true };
+          continue;
+        }
+        const { rel, size } = item.file;
+        yield {
+          name: item.name,
+          mtime: item.mtime,
+          open: async () => {
+            const entry = await translated(nextEntry);
+            if (!entry || entry.name.replace(/^\.\//, "") !== rel) return undefined; // gelöscht: tar hat sie ausgelassen
+            pending = undefined;
+            if (!entry.isFile || entry.size !== size) throw changed();
+            return { size, stream: entry.body };
+          },
+        };
+      }
+      if (proc) {
+        // Rest des Stroms lesen (Endblöcke), dann zählt der Exit-Code von tar.
+        await translated(async () => {
+          if (pending) throw changed();
+          if (!atEnd) {
+            const r = await guard(entries!.next());
+            if (!r.done) throw changed();
+          }
+          const code = await guard(proc!.exit);
+          if (code !== 0) throw exitError(code);
+        });
+      }
+    } finally {
+      proc?.kill();
+    }
+  }
+
   const files: SessionFiles = {
     list: (rel) =>
       translated(async () => {
@@ -595,10 +782,16 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         await finishByActivity(await start(REMOVE, parent, name));
       }),
 
-    archive() {
-      // Task 6
-      throw new FilesError("ioError", "not implemented");
-    },
+    // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
+    // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
+    archive: (rels, limits = ARCHIVE_LIMITS) =>
+      zipStream(
+        (async function* () {
+          const plan = await translated(() => archivePlan(rels, limits));
+          yield* archiveItems(plan);
+        })(),
+        limits.maxBytes,
+      ),
   };
   return files;
 }

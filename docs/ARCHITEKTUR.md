@@ -43,12 +43,12 @@ Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen.
 
 ## Dateien je Claude Code Session
 
-Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“ in der Zeile). Stand: lokal (dieser Pi) umgesetzt. Die Dateischicht für Fremdhosts per SSH und der ZIP-Download dort fehlen noch; im Frontend ist der Button für Sessions auf Fremdhosts gesperrt.
+Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“ in der Zeile). Stand: lokal (dieser Pi) umgesetzt. Die Dateischicht für Fremdhosts per SSH samt ZIP-Download ist im Server gebaut; im Frontend ist der Button für Sessions auf Fremdhosts gesperrt.
 
 - `server/src/filesPath.ts`: Pfad- und Namensregeln (`parseRel`, `parseName`, `joinRel`, `isPartName`), Fehlertyp `FilesError` mit Codes. Reine Funktionen ohne Dateizugriff.
 - `server/src/localFiles.ts`: `SessionFiles` für den lokalen Projektordner (list, read, stat, write, mkdir, rename, remove, archive).
-- `server/src/remoteFiles.ts`: dieselbe Schnittstelle für Fremdhosts per SSH (feste Skripte, Eingaben nur als gequotete Argumente; ZIP dort noch offen). Der Host braucht Linux mit POSIX-sh und GNU-Werkzeugen (`realpath`, `find -printf`/`-ignore_readdir_race`, `stat -c`, `ln -T`, `mv -T`, `head -c`) und `/proc`; auf BusyBox-Hosts oder ohne `/proc` scheitern die Aktionen mit `ioError`.
-- `server/src/zip.ts`: ZIP-Schreiber als Strom.
+- `server/src/remoteFiles.ts`: dieselbe Schnittstelle für Fremdhosts per SSH (feste Skripte, Eingaben nur als gequotete Argumente). Der Host braucht Linux mit POSIX-sh und GNU-Werkzeugen (`realpath`, `find -printf`/`-ignore_readdir_race`, `stat -c`, `ln -T`, `mv -T`, `head -c`, für das ZIP GNU `tar`) und `/proc`; auf BusyBox-Hosts oder ohne `/proc` scheitern die Aktionen mit `ioError`.
+- `server/src/zip.ts`: ZIP-Schreiber als Strom und Tar-Leser (`readTarEntries`). Das ZIP eines Fremdhosts entsteht so: ein ssh-Aufruf listet die Auswahl (Namen, Größen, Zeiten, Lesbarkeit), die Grenzen werden vor dem ersten Byte geprüft, dann packt ein zweiter Aufruf die Dateien mit GNU `tar` (Namen nur über stdin, `--no-recursion`, `--hard-dereference`), und der Server packt den Tar-Strom Datei für Datei als ZIP um. Ändert sich eine Datei nach der Liste (andere Größe, durch Link oder FIFO ersetzt, Exit-Code von tar ≠ 0), bricht das ZIP ab; eine inzwischen gelöschte Datei entfällt.
 - `server/src/filesRoutes.ts`: HTTP-Schnittstellen, Platzvergabe für Datenströme, Leerlaufüberwachung, Log. Konfiguration `maxUploadBytes` (`config.ts`, Variable `MAX_UPLOAD_BYTES`).
 - `web/src/Files.tsx`: das Blatt mit Liste, Auswahl und Upload-Anzeige.
 - `web/src/FilesDialogs.tsx`: Brotkrumen und Dialoge (Name, Löschen, Verschieben, Konflikt beim Hochladen).
@@ -140,7 +140,7 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 - Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
 - Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`), Server-Logs und Doku bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
-- Dateien: Fremdhosts (SSH) und der ZIP-Download dort sind noch nicht gebaut; der Button ist für sie gesperrt.
+- Dateien: Fremdhosts (SSH) und der ZIP-Download dort sind im Server gebaut, aber im Frontend ist der Button für sie noch gesperrt.
 - Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.
 - Dateien: Nach einem Absturz des Servers mitten im Upload bleibt eine `.NAME.part-…`-Datei liegen. Sie ist in der Liste unsichtbar und muss von Hand gelöscht werden.
 - Dateien: Die Vorprüfung eines Downloads ist ein vollständiges `GET`, das das Frontend nach den Kopfzeilen abbricht; danach startet der eigentliche Download. Eine ZIP-Auswahl wird also zweimal durchlaufen, und Vorprüfung und Download belegen je einen der 6 Plätze für Datenströme.

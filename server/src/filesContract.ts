@@ -1,10 +1,12 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilesError } from "./filesPath.js";
-import type { SessionFiles } from "./sessionTargets.js";
-import { tempProjectsDir } from "./testSupport.js";
+import { ARCHIVE_LIMITS, type SessionFiles } from "./sessionTargets.js";
+import { collect, readZip, tempProjectsDir } from "./testSupport.js";
 
 // Vertragstests für jede Umsetzung von `SessionFiles` (lokal und per ssh): Beide müssen sich in Fehlern und
 // Randfällen gleich verhalten. Läuft gegen ein echtes Dateisystem in einem Wegwerf-Ordner.
@@ -510,6 +512,126 @@ export function describeSessionFiles(
     it("Fehlermeldungen verraten keine absoluten Pfade", async () => {
       await expect(files.read(["fehlt"])).rejects.toSatisfy((e: Error) => !e.message.includes(base));
     });
+    // Übergreifende Fälle für `archive` (ZIP aus Dateien und Ordnern); nur lokal gibt es die Fälle „Änderungen während des Packens“.
+    describe("archive", () => {
+      const zipped = async (...a: Parameters<SessionFiles["archive"]>) =>
+        Object.fromEntries(readZip(await collect(files.archive(...a))).map((e) => [e.name, e.data.toString()]));
+
+      it("packt Ordner rekursiv und sortiert, leere Ordner als eigener Eintrag", async () => {
+        mkdirSync(inRoot("x", "reports", "tief"), { recursive: true });
+        mkdirSync(inRoot("x", "reports", "leer"));
+        put("x/reports/z.txt", "z");
+        put("x/reports/Übung ä.txt", "ü");
+        put("x/reports/tief/a", "a");
+        put("einzeln.txt", "e");
+        const names = readZip(await collect(files.archive([["x", "reports"], ["einzeln.txt"]]))).map((e) => e.name);
+        expect(names).toEqual(["einzeln.txt", "reports/leer/", "reports/tief/a", "reports/z.txt", "reports/Übung ä.txt"]);
+        expect(await zipped([["x", "reports"]])).toEqual({ "reports/leer/": "", "reports/tief/a": "a", "reports/z.txt": "z", "reports/Übung ä.txt": "ü" });
+        expect(await zipped([["x", "reports", "leer"]])).toEqual({ "leer/": "" });
+      });
+
+      it("überspringt Symlinks, Teildateien und nicht ansprechbare Namen", async () => {
+        mkdirSync(inRoot("d"));
+        put("d/a", "a");
+        put("d/.b.part-abcdef");
+        put("d/zeile\numbruch");
+        put(".c.part-abcdef");
+        symlinkSync(outside, inRoot("d", "raus"));
+        symlinkSync(inRoot("d", "a"), inRoot("d", "link"));
+        symlinkSync(inRoot("d"), inRoot("ordnerlink"));
+        expect(await zipped([["d"], ["ordnerlink"], [".c.part-abcdef"]])).toEqual({ "d/a": "a" });
+        expect(await zipped([["ordnerlink"]])).toEqual({});
+      });
+
+      it("packt Inhalte unverändert, auch 0, 512 und 513 Byte, Binärdaten, Namen mit „-“ am Anfang und Hardlinks", async () => {
+        mkdirSync(inRoot("d"));
+        const data: Record<string, Buffer> = {
+          "d/leer": Buffer.alloc(0),
+          "d/512": randomBytes(512),
+          "d/513": randomBytes(513),
+          "d/-minus": randomBytes(3000),
+          "d/--help": Buffer.from("h"),
+          ["d/lang-" + "n".repeat(120)]: randomBytes(1500),
+          "d/Übung ä 日本": Buffer.from("ü"),
+        };
+        for (const [n, b] of Object.entries(data)) writeFileSync(inRoot(n), b);
+        linkSync(inRoot("d/512"), inRoot("d/zweiter-name")); // Hardlink: kein Verweis, sondern der volle Inhalt
+        const entries = readZip(await collect(files.archive([["d"]])));
+        const got = Object.fromEntries(entries.map((e) => [e.name, e.data]));
+        expect(Object.keys(got).sort()).toEqual([...Object.keys(data), "d/zweiter-name"].sort());
+        for (const [n, b] of Object.entries(data)) expect(got[n]!.equals(b), n).toBe(true);
+        expect(got["d/zweiter-name"]!.equals(data["d/512"]!)).toBe(true);
+      });
+
+      it.skipIf(process.platform === "win32")("überspringt FIFOs und andere besondere Dateien", async () => {
+        mkdirSync(inRoot("d"));
+        put("d/a", "a");
+        execFileSync("mkfifo", [inRoot("d", "fifo")]);
+        expect(await zipped([["d"]])).toEqual({ "d/a": "a" });
+        expect(await zipped([["d", "fifo"]])).toEqual({});
+      });
+
+      it("meldet Fehlendes, die Wurzel und Pfade nach draußen", async () => {
+        put("a");
+        symlinkSync(outside, inRoot("raus"));
+        expect(await code(zipped([["a"], ["fehlt"]]))).toBe("notFound");
+        expect(await code(zipped([[]]))).toBe("rootForbidden");
+        expect(await code(zipped([["raus", "geheim.txt"]]))).toBe("outsideRoot");
+      });
+
+      it("nimmt doppelt genannte Pfade einmal, gleiche Namen aus verschiedenen Ordnern lehnt es ab", async () => {
+        mkdirSync(inRoot("d"));
+        put("a", "1");
+        put("d/a", "2");
+        expect(await zipped([["a"], ["a"]])).toEqual({ a: "1" });
+        expect(await code(zipped([["a"], ["d", "a"]]))).toBe("exists");
+      });
+
+      it("hält die Obergrenzen vor dem ersten Byte ein", async () => {
+        mkdirSync(inRoot("d"));
+        for (const n of ["a", "b", "c"]) put(`d/${n}`, "12");
+        const first = (limits: { maxFiles: number; maxBytes: number }) =>
+          new Promise((resolve) => {
+            const zip = files.archive([["d"]], limits);
+            zip.once("data", () => {
+              resolve("Daten");
+              zip.destroy();
+            });
+            zip.once("error", (e) => resolve((e as FilesError).code));
+          });
+        expect(await first({ maxFiles: 3, maxBytes: 6 })).toBe("Daten");
+        expect(await first({ maxFiles: 2, maxBytes: 6 })).toBe("tooLarge");
+        expect(await first({ maxFiles: 3, maxBytes: 5 })).toBe("tooLarge");
+        expect(ARCHIVE_LIMITS).toEqual({ maxFiles: 5000, maxBytes: 2 * 1024 ** 3 });
+      });
+
+      it("übernimmt die Änderungszeit von Dateien und leeren Ordnern", async () => {
+        mkdirSync(inRoot("d", "leer"), { recursive: true });
+        put("d/a");
+        const when = new Date(2024, 1, 29, 13, 45, 30);
+        utimesSync(inRoot("d", "a"), when, when);
+        utimesSync(inRoot("d", "leer"), when, when);
+        const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+        const date = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+        const entries = readZip(await collect(files.archive([["d"]])));
+        expect(entries.map((e) => [e.name, e.time, e.date])).toEqual([["d/a", time, date], ["d/leer/", time, date]]);
+      });
+
+      it.skipIf(process.getuid?.() === 0)("meldet eine nicht lesbare Datei vor dem ersten Byte", async () => {
+        mkdirSync(inRoot("d"));
+        put("d/a");
+        put("d/b");
+        chmodSync(inRoot("d", "b"), 0);
+        const zip = files.archive([["d"]]);
+        const data = vi.fn();
+        zip.on("data", data);
+        const err = await new Promise((resolve) => zip.once("error", resolve).once("end", () => resolve("Ende")));
+        expect(err).toBeInstanceOf(FilesError);
+        expect((err as FilesError).code).toBe("ioError");
+        expect(data).not.toHaveBeenCalled();
+      });
+    });
+
     extra?.(env);
   });
 }

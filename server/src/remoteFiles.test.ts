@@ -9,7 +9,7 @@ import { FilesError } from "./filesPath.js";
 import { remoteFiles } from "./remoteFiles.js";
 import type { SessionFiles } from "./sessionTargets.js";
 import { lazySshProc, sshArgs, type RunResult, type SshProc } from "./ssh.js";
-import { ShSsh } from "./testSupport.js";
+import { collect, readZip, ShSsh } from "./testSupport.js";
 
 // Die echten Skripte laufen lokal mit `sh -c` (ShSsh) gegen einen Wegwerf-Ordner, nie gegen ssh oder einen Host.
 // Die Skripte brauchen Linux mit GNU-Werkzeugen.
@@ -506,8 +506,131 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(err.message).not.toMatch(/geheim|home|srv/);
     });
 
-    it("archive ist noch nicht umgesetzt", () => {
-      expect(() => unreachable.archive([["a"]])).toThrow(FilesError);
+    it("archive meldet einen nicht erreichbaren Host als Fehler des Stroms, vor dem ersten Byte", async () => {
+      const err = await collect(unreachable.archive([["a"]])).catch((e) => e);
+      expect(err).toMatchObject({ name: "FilesError", code: "hostUnreachable" });
+      expect(err.message).not.toMatch(/192\.0\.2|srv|projekt|Connection/);
+    });
+  });
+
+  describe.skipIf(!linux)("archive über tar (nur Fremdhost)", () => {
+    let base: string;
+    let root: string;
+    let bin: string;
+    beforeEach(() => {
+      base = realpathSync(mkdtempSync(path.join(tmpdir(), "archive-remote-")));
+      root = path.join(base, "projekt");
+      bin = path.join(base, "bin");
+      mkdirSync(root);
+      mkdirSync(bin);
+    });
+    afterEach(() => rmSync(base, { recursive: true, force: true }));
+    const inRoot = (...p: string[]) => path.join(root, ...p);
+    const put = (rel: string, content = "x") => writeFileSync(inRoot(rel), content);
+    const tarPath = spawnSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).stdout.trim();
+
+    /** Ein vorgeschaltetes `tar`, das zuerst `hook` ausführt (Änderungen zwischen Liste und Packen), dann das echte. */
+    function withTarHook(hook: string): { files: SessionFiles; ssh: ShSsh } {
+      writeFileSync(path.join(bin, "tar"), `#!/bin/sh\n${hook}\nexec ${tarPath} "$@"\n`);
+      chmodSync(path.join(bin, "tar"), 0o755);
+      const ssh = new ShSsh({ PATH: `${bin}:${process.env.PATH}` });
+      return { files: viaSh(root, ssh), ssh };
+    }
+    /** Ein `tar`, das gar nichts packt und nur mit `code` endet. */
+    function withBrokenTar(script: string) {
+      writeFileSync(path.join(bin, "tar"), `#!/bin/sh\n${script}\n`);
+      chmodSync(path.join(bin, "tar"), 0o755);
+      return viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
+    }
+    const zipped = async (files: SessionFiles, ...a: Parameters<SessionFiles["archive"]>) =>
+      Object.fromEntries(readZip(await collect(files.archive(...a))).map((e) => [e.name, e.data.toString()]));
+
+    it("listet mit einem ssh-Aufruf und packt mit einem zweiten; Namen gelangen nur über stdin", async () => {
+      mkdirSync(inRoot("d"));
+      put("d/a", "a");
+      put("d/ein'zel $(id)", "e");
+      const ssh = new ShSsh();
+      expect(await zipped(viaSh(root, ssh), [["d"]])).toEqual({ "d/a": "a", "d/ein'zel $(id)": "e" });
+      expect(ssh.runs).toHaveLength(2);
+      for (const run of ssh.runs) expect(run).not.toMatch(/zel \$\(id\)|'d'|d\/a'/);
+    });
+
+    it("startet kein tar, wenn es nur leere Ordner gibt", async () => {
+      mkdirSync(inRoot("leer"));
+      const ssh = new ShSsh();
+      expect(await zipped(viaSh(root, ssh), [["leer"]])).toEqual({ "leer/": "" });
+      expect(ssh.runs).toHaveLength(1);
+    });
+
+    it("bricht ab, wenn tar mit Exit ungleich 0 endet, und das ZIP wirkt nicht vollständig", async () => {
+      put("a", "abc");
+      const files = withBrokenTar(`${tarPath} "$@"; exit 2`);
+      const chunks: Buffer[] = [];
+      const err = await (async () => {
+        try {
+          for await (const c of files.archive([["a"]])) chunks.push(c as Buffer);
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(() => readZip(Buffer.concat(chunks))).toThrow(); // kein Verzeichnis am Ende
+    });
+
+    it("bricht ab, wenn tar früh endet oder Unsinn liefert", async () => {
+      put("a", "abc");
+      expect(await code(zipped(withBrokenTar("head -c 100 /dev/zero"), [["a"]]))).toBe("ioError"); // Strom endet im Kopf
+      expect(await code(zipped(withBrokenTar("head -c 2048 /dev/urandom"), [["a"]]))).toBe("ioError"); // keine Prüfsumme
+      expect(await code(zipped(withBrokenTar(`${tarPath} "$@" | head -c 700`), [["a"]]))).toBe("ioError"); // mitten in den Daten
+    });
+
+    it("eine nach der Liste gelöschte Datei fehlt im ZIP, tar endet mit Exit 0", async () => {
+      put("a", "a");
+      put("b", "b");
+      put("c", "c");
+      const { files } = withTarHook(`rm -f '${inRoot("b")}'`);
+      expect(await zipped(files, [["a"], ["b"], ["c"]])).toEqual({ a: "a", c: "c" });
+    });
+
+    it("eine nach der Liste geänderte Größe bricht den Strom ab", async () => {
+      put("a", "kurz");
+      put("b", "b");
+      const { files } = withTarHook(`printf 'viel länger' > '${inRoot("a")}'`);
+      expect(await code(zipped(files, [["a"], ["b"]]))).toBe("ioError");
+      put("a", "kurz");
+      const shrink = withTarHook(`: > '${inRoot("a")}'`).files;
+      expect(await code(zipped(shrink, [["a"]]))).toBe("ioError");
+    });
+
+    it("eine nach der Liste durch einen Symlink nach draußen ersetzte Datei wird nicht gelesen", async () => {
+      writeFileSync(path.join(base, "geheim"), "geheim-geheim");
+      put("a", "abcdefghijklm"); // gleiche Länge wie das Ziel
+      const { files } = withTarHook(`rm '${inRoot("a")}'; ln -s '${path.join(base, "geheim")}' '${inRoot("a")}'`);
+      const chunks: Buffer[] = [];
+      const err = await (async () => {
+        try {
+          for await (const c of files.archive([["a"]])) chunks.push(c as Buffer);
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(Buffer.concat(chunks).includes("geheim-geheim")).toBe(false);
+    });
+
+    it("eine nach der Liste durch eine FIFO ersetzte Datei blockiert nicht und bricht ab", async () => {
+      put("a", "a");
+      const { files } = withTarHook(`rm '${inRoot("a")}'; mkfifo '${inRoot("a")}'`);
+      expect(await code(zipped(files, [["a"]]))).toBe("ioError");
+    });
+
+    it("die Abfragen enthalten keine Ordner- oder Dateinamen aus der Auswahl und Fehler keine Pfade", async () => {
+      mkdirSync(inRoot("d"));
+      put("d/a");
+      const ssh = new ShSsh();
+      const err = await collect(viaSh(root, ssh).archive([["d"], ["fehlt"]])).catch((e) => e);
+      expect(err).toMatchObject({ code: "notFound" });
+      expect(err.message).not.toContain(base);
     });
   });
 });

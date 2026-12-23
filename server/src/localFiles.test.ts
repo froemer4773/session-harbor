@@ -58,91 +58,6 @@ describeSessionFiles("localFiles", localFiles, (env) => {
     const zipped = async (...a: Parameters<SessionFiles["archive"]>) =>
       Object.fromEntries(readZip(await collect(files.archive(...a))).map((e) => [e.name, e.data.toString()]));
 
-    it("packt Ordner rekursiv und sortiert, leere Ordner als eigener Eintrag", async () => {
-      mkdirSync(inRoot("x", "reports", "tief"), { recursive: true });
-      mkdirSync(inRoot("x", "reports", "leer"));
-      put("x/reports/z.txt", "z");
-      put("x/reports/Übung ä.txt", "ü");
-      put("x/reports/tief/a", "a");
-      put("einzeln.txt", "e");
-      const names = readZip(await collect(files.archive([["x", "reports"], ["einzeln.txt"]]))).map((e) => e.name);
-      expect(names).toEqual(["einzeln.txt", "reports/leer/", "reports/tief/a", "reports/z.txt", "reports/Übung ä.txt"]);
-      expect(await zipped([["x", "reports"]])).toEqual({ "reports/leer/": "", "reports/tief/a": "a", "reports/z.txt": "z", "reports/Übung ä.txt": "ü" });
-      expect(await zipped([["x", "reports", "leer"]])).toEqual({ "leer/": "" });
-    });
-
-    it("überspringt Symlinks, Teildateien und nicht ansprechbare Namen", async () => {
-      mkdirSync(inRoot("d"));
-      put("d/a", "a");
-      put("d/.b.part-abcdef");
-      put("d/zeile\numbruch");
-      put(".c.part-abcdef");
-      symlinkSync(outside, inRoot("d", "raus"));
-      symlinkSync(inRoot("d", "a"), inRoot("d", "link"));
-      symlinkSync(inRoot("d"), inRoot("ordnerlink"));
-      expect(await zipped([["d"], ["ordnerlink"], [".c.part-abcdef"]])).toEqual({ "d/a": "a" });
-      expect(await zipped([["ordnerlink"]])).toEqual({});
-    });
-
-    it("meldet Fehlendes, die Wurzel und Pfade nach draußen", async () => {
-      put("a");
-      symlinkSync(outside, inRoot("raus"));
-      expect(await code(zipped([["a"], ["fehlt"]]))).toBe("notFound");
-      expect(await code(zipped([[]]))).toBe("rootForbidden");
-      expect(await code(zipped([["raus", "geheim.txt"]]))).toBe("outsideRoot");
-    });
-
-    it("nimmt doppelt genannte Pfade einmal, gleiche Namen aus verschiedenen Ordnern lehnt es ab", async () => {
-      mkdirSync(inRoot("d"));
-      put("a", "1");
-      put("d/a", "2");
-      expect(await zipped([["a"], ["a"]])).toEqual({ a: "1" });
-      expect(await code(zipped([["a"], ["d", "a"]]))).toBe("exists");
-    });
-
-    it("hält die Obergrenzen vor dem ersten Byte ein", async () => {
-      mkdirSync(inRoot("d"));
-      for (const n of ["a", "b", "c"]) put(`d/${n}`, "12");
-      const first = (limits: { maxFiles: number; maxBytes: number }) =>
-        new Promise((resolve) => {
-          const zip = files.archive([["d"]], limits);
-          zip.once("data", () => {
-            resolve("Daten");
-            zip.destroy();
-          });
-          zip.once("error", (e) => resolve((e as FilesError).code));
-        });
-      expect(await first({ maxFiles: 3, maxBytes: 6 })).toBe("Daten");
-      expect(await first({ maxFiles: 2, maxBytes: 6 })).toBe("tooLarge");
-      expect(await first({ maxFiles: 3, maxBytes: 5 })).toBe("tooLarge");
-      expect(ARCHIVE_LIMITS).toEqual({ maxFiles: 5000, maxBytes: 2 * 1024 ** 3 });
-    });
-
-    it("übernimmt die Änderungszeit von Dateien und leeren Ordnern", async () => {
-      mkdirSync(inRoot("d", "leer"), { recursive: true });
-      put("d/a");
-      const when = new Date(2024, 1, 29, 13, 45, 30);
-      utimesSync(inRoot("d", "a"), when, when);
-      utimesSync(inRoot("d", "leer"), when, when);
-      const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
-      const date = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
-      const entries = readZip(await collect(files.archive([["d"]])));
-      expect(entries.map((e) => [e.name, e.time, e.date])).toEqual([["d/a", time, date], ["d/leer/", time, date]]);
-    });
-
-    it.skipIf(process.getuid?.() === 0)("meldet eine nicht lesbare Datei vor dem ersten Byte", async () => {
-      mkdirSync(inRoot("d"));
-      put("d/a");
-      put("d/b");
-      chmodSync(inRoot("d", "b"), 0);
-      const zip = files.archive([["d"]]);
-      const data = vi.fn();
-      zip.on("data", data);
-      const err = await new Promise((resolve) => zip.once("error", resolve).once("end", () => resolve("Ende")));
-      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
-      expect(data).not.toHaveBeenCalled();
-    });
-
     describe("Änderungen während des Packens", () => {
       const big = "a".repeat(1024 * 1024); // mehr als der Puffer: Beim ersten Stück ist weder a fertig gelesen noch b offen
 
@@ -204,6 +119,7 @@ describeSessionFiles("localFiles", localFiles, (env) => {
       });
     });
   });
+
 
   it("localTarget.files liest den Projektordner bei jedem Aufruf frisch", async () => {
     put("a");
