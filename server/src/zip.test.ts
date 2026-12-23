@@ -171,10 +171,10 @@ describe.skipIf(process.platform === "win32")("readTarEntries", () => {
     ["Übung ä", Buffer.from("ü")],
   ];
 
-  async function read(tar: Buffer, chunk = 1000) {
+  async function read(tar: Buffer, chunk = 1000, counts?: number[]) {
     const input = Readable.from((function* () { for (let i = 0; i < tar.length; i += chunk) yield tar.subarray(i, i + chunk); })());
     const out: { size: number; isFile: boolean; name: string; data: Buffer }[] = [];
-    for await (const e of readTarEntries(input)) out.push({ size: e.size, isFile: e.isFile, name: e.name, data: await collect(e.body) });
+    for await (const e of readTarEntries(input, counts)) out.push({ size: e.size, isFile: e.isFile, name: e.name, data: await collect(e.body) });
     return out;
   }
 
@@ -198,9 +198,25 @@ describe.skipIf(process.platform === "win32")("readTarEntries", () => {
   it("liest hintereinander stehende Archive (mehrere tar-Läufe) und Nullen zum Auffüllen am Ende", async () => {
     const one = pack("gnu", [["a", bin(600)]]);
     const two = pack("gnu", [["b", Buffer.alloc(0)], ["c", bin(512)]]);
-    const got = await read(Buffer.concat([one, two, Buffer.alloc(3 * 512)]));
+    const got = await read(Buffer.concat([one, two, Buffer.alloc(3 * 512)]), 1000, [1, 2]);
     expect(got.map((e) => [e.name, e.size])).toEqual([["./a", 600], ["./b", 0], ["./c", 512]]);
-    await expect(read(Buffer.concat([one, two.subarray(0, 600)]))).rejects.toMatchObject({ code: "ioError" });
+    await expect(read(Buffer.concat([one, two.subarray(0, 600)]), 1000, [1, 2])).rejects.toMatchObject({ code: "ioError" });
+  });
+
+  it("ist streng: Einträge und Archive müssen genau den erwarteten Zahlen entsprechen", async () => {
+    const one = pack("gnu", [["a", bin(600)]]);
+    const two = pack("gnu", [["b", Buffer.alloc(0)], ["c", bin(512)]]);
+    const both = Buffer.concat([one, two]);
+    const ioError = { code: "ioError" };
+    await expect(read(two, 1000, [1])).rejects.toMatchObject(ioError); // überzähliger Eintrag
+    await expect(read(two, 1000, [3])).rejects.toMatchObject(ioError); // fehlender Eintrag
+    await expect(read(both, 1000, [1])).rejects.toMatchObject(ioError); // überzähliges Archiv
+    await expect(read(both)).rejects.toMatchObject(ioError); // ohne counts nur ein Archiv
+    await expect(read(one, 1000, [1, 2])).rejects.toMatchObject(ioError); // fehlendes Archiv
+    // Das erste Archiv ohne Endblöcke (nur Kopf und Daten), danach ein vollständiges: Die Einträge verschmelzen nicht still.
+    const noEnd = one.subarray(0, 512 + 1024);
+    await expect(read(Buffer.concat([noEnd, two]), 1000, [1, 2])).rejects.toMatchObject(ioError);
+    expect((await read(both, 1000, [1, 2])).length).toBe(3);
   });
 
   it("überspringt einen Eintrag, dessen Inhalt der Aufrufer nicht liest", async () => {

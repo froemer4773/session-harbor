@@ -51,6 +51,7 @@ async function translated<T>(fn: () => Promise<T>): Promise<T> {
 // `x`, womöglich ein Symlink nach draußen); darum hängt ein Wächterzeichen an und es fällt genau ein Zeilenumbruch weg.
 const PRELUDE = `set -eu
 set -f
+unset TAR_OPTIONS TAPE
 NL=$(printf '\\nx')
 NL=\${NL%x}
 rp() {
@@ -262,43 +263,57 @@ const ARCHIVE_LIST = `${PRELUDE}while IFS= read -r REL; do
 done
 `;
 
-// Packt die Dateien, ordnerweise. stdin (Zeilen, Namen enthalten nie einen Zeilenumbruch): `D ORDNER` (relativ zur Wurzel,
-// leer = Wurzel) beginnt eine Gruppe, `F NAME` fügt ihr eine Datei hinzu. Je Gruppe wird der Ordner Teil für Teil mit
-// realpath aufgelöst (unter der Wurzel, sonst 41), dann EINMAL geöffnet (Kennung 4) und über /proc/self/fd/4 gegen die Wurzel
-// geprüft: Gepackt wird aus genau diesem geprüften Ordner (`tar -C /proc/self/fd/4`), nicht aus einem Pfad, den jemand
-// inzwischen durch einen Symlink ersetzt haben kann. Das letzte Teil folgt tar nie (kein -h, O_NOFOLLOW; ein Symlink,
-// Ordner oder eine FIFO an dieser Stelle wird als solcher archiviert und vom Leser als Änderung abgelehnt).
+// Packt die Dateien, in Läufen von tar. stdin (Zeilen, Namen enthalten nie einen Zeilenumbruch): `T` beendet einen Lauf,
+// `D ORDNER` (relativ zur Wurzel, leer = Wurzel) öffnet einen Ordner dieses Laufs, `F NAME` fügt dem zuletzt geöffneten Ordner
+// eine Datei hinzu. Jeder Ordner wird EINMAL geöffnet (eigene Kennung ab 4) und gegen die Wurzel geprüft: `cd -P` über
+// /proc/self/fd/N setzt $PWD auf den wirklichen Pfad des geöffneten Ordners (ohne neuen Prozess), und der muss unter der Wurzel
+// liegen (sonst 41; ein Nicht-Ordner 45). Das Öffnen folgt Symlinks, geprüft wird aber das Ergebnis, also der geöffnete Ordner
+// selbst, nicht der Pfad davor. Gepackt wird aus genau diesem Ordner (`-C /proc/self/fd/N`); ein Elternordner, der später
+// gegen einen Symlink getauscht wird, ändert daran nichts. Das letzte Teil folgt tar nie (kein -h, O_NOFOLLOW; ein Symlink,
+// Ordner oder eine FIFO an dieser Stelle wird als solcher archiviert, der Leser lehnt ihn ab). Mehrere Ordner teilen sich
+// einen tar-Lauf (höchstens 6 offene Kennungen 4 bis 9, denn dash kennt nur einstellige, und 500 Namen; der Server gibt das vor), das spart den Start von tar je Ordner.
 // --no-recursion: nur genau diese Namen, mit „./“ davor (kein Name wird zur Option); --hard-dereference: Hardlinks mit
-// vollem Inhalt; --no-unquote: Namen werden nicht umgedeutet; -b 1: kein Auffüllen, jede Gruppe endet nach zwei Nullblöcken
-// (der Leser setzt die Gruppen hintereinander). Kein --ignore-failed-read: Gelöschtes, nicht Lesbares, Gekürztes oder
-// Gewachsenes lässt tar mit Exit ≠ 0 enden (set -e), und das Skript bricht ab. Höchstens 500 Namen je tar (Argumentgrenze).
-const ARCHIVE_TAR = `${PRELUDE}NAMES=
-CNT=0
+// vollem Inhalt; --no-unquote: Namen werden nicht umgedeutet; -b 1: kein Auffüllen, jeder Lauf endet nach zwei Nullblöcken;
+// -f -: immer nach stdout (eine gesetzte TAPE-Variable des Hosts darf nichts umlenken, TAR_OPTIONS ebenso, beide sind
+// im Vorspann gelöscht). Kein --ignore-failed-read: Gelöschtes, nicht Lesbares, Gekürztes oder Gewachsenes lässt tar mit
+// Exit ≠ 0 enden (set -e), und das Skript bricht ab.
+const ARCHIVE_TAR = `${PRELUDE}ARGS=
+NF=0
+NFD=0
 flush() {
-  if [ "$CNT" -eq 0 ]; then return 0; fi
-  _ifs=$IFS
-  IFS=$NL
-  set -- $NAMES
-  IFS=$_ifs
-  NAMES=
-  CNT=0
-  tar -c --no-recursion --hard-dereference --no-unquote --format=gnu -b 1 -C /proc/self/fd/4 -- "$@" </dev/null
+  if [ "$NF" -gt 0 ]; then
+    _ifs=$IFS
+    IFS=$NL
+    set -- $ARGS
+    IFS=$_ifs
+    ARGS=
+    NF=0
+    tar -c --no-recursion --hard-dereference --no-unquote --format=gnu -b 1 -f - "$@" </dev/null
+  fi
+  while [ "$NFD" -gt 0 ]; do
+    eval "exec $((NFD + 3))<&-"
+    NFD=$((NFD - 1))
+  done
+  ARGS=
+  NF=0
+  cd /
 }
 while IFS= read -r LINE; do
   case "$LINE" in
+    T) flush;;
     "D "*)
-      flush
-      exec 4<&-
-      resolve "\${LINE#D }"
-      searchable
-      exec 4<"$D" || exit 1
-      rp /proc/self/fd/4 || exit 1
-      inside "$RP" || exit 41
-      if [ ! -d /proc/self/fd/4 ]; then exit 45; fi;;
+      FD=$((NFD + 4))
+      NFD=$((NFD + 1))
+      REL=\${LINE#D }
+      DIR=$ROOT
+      if [ -n "$REL" ]; then DIR=$R/$REL; fi
+      eval "exec $FD<\"\$DIR\""
+      cd -P /proc/self/fd/$FD || exit 45
+      inside "$PWD" || exit 41
+      ARGS="$ARGS\${ARGS:+$NL}-C$NL/proc/self/fd/$FD";;
     "F "*)
-      NAMES="$NAMES\${NAMES:+$NL}./\${LINE#F }"
-      CNT=$((CNT+1))
-      if [ "$CNT" -ge 500 ]; then flush; fi;;
+      ARGS="$ARGS$NL./\${LINE#F }"
+      NF=$((NF + 1));;
     *) exit 1;;
   esac
 done
@@ -316,11 +331,19 @@ export interface RemoteFilesDeps {
   idleMs?: number;
   /** Frist in Sekunden für das Öffnen einer Datei beim Lesen (Standard 5), gegen eine FIFO, die den Platz der Datei einnimmt. */
   openTimeoutSec?: number;
+  /** Gesamtfrist für das Auflisten einer Auswahl (Standard 10 Minuten), letzte Absicherung neben dem Leerlauf. */
+  listMaxMs?: number;
 }
 
 // ignoreBOM: Ein BOM am Anfang gehört zum Namen.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const MAX_LIST_BYTES = 64 * 1024 * 1024;
+// Obergrenzen für die Liste einer Auswahl (archivePlan); ein Host darf nicht unbegrenzt Speicher binden. Ein Feld ist ein
+// Pfad (höchstens ~4 KiB, 8 KiB mit Reserve). Aufträge: 5000 Dateien, höchstens 65535 Einträge; gezählt wird jeder Fund,
+// auch übersprungene, bis 4 × 65535. Insgesamt höchstens 64 MiB (MAX_LIST_BYTES), das deckt 65535 Funde mit 1 KiB Pfad.
+// Wer darüber liegt, bekommt `tooLarge`.
+const MAX_LIST_FIELD = 8 * 1024;
+const MAX_LIST_RECORDS = 4 * ZIP_MAX_ENTRIES;
 /** Wie `Promise.race` mit einer Frist, aber der Zeitgeber bleibt nicht zurück, wenn `p` früher fertig ist. */
 function withTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
   let timer: NodeJS.Timeout;
@@ -553,13 +576,14 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
    * Liste ausblendet (Teildateien, nicht ansprechbare Namen), und alles außer Dateien und Ordnern; Symlinks werden nie
    * verfolgt. Wie lokal zählen die Größen nur für diese Prüfung.
    */
-  async function archivePlan(rels: string[][], limits: ArchiveLimits): Promise<Plan> {
+  async function archivePlan(rels: string[][], limits: ArchiveLimits, onProc: (proc: SshProc) => void): Promise<Plan> {
     const unique = [...new Map(rels.map((r) => [joinRel(r), r])).values()];
     for (const rel of unique) {
       if (rel.length === 0) throw new FilesError("rootForbidden", "not allowed for the project folder itself");
       rel.forEach(parseName);
     }
     const proc = await start(ARCHIVE_LIST);
+    onProc(proc);
     proc.stdin.on("error", () => {});
     proc.stdin.end(unique.map((r) => `${joinRel(r)}\n`).join(""));
     const items: Plan["items"] = [];
@@ -616,30 +640,49 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       }
     }
 
-    // Wartet je Stück höchstens `idleMs` (Leerlauf, nicht Gesamtdauer) und bricht beim Überschreiten einer Grenze ab.
+    // Wartet je Stück höchstens `idleMs` (Leerlauf, nicht Gesamtdauer), insgesamt höchstens `listMaxMs`, und bricht beim
+    // Überschreiten einer Grenze sofort ab (der Prozess wird dann beendet). Gezählt wird alles, was ankommt.
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, deps.listMaxMs ?? 10 * 60_000);
     try {
       const chunks = proc.stdout[Symbol.asyncIterator]();
       let buf: Buffer = Buffer.alloc(0);
       let fields: Buffer[] = [];
+      let received = 0;
+      let records = 0;
+      const tooBig = () => new FilesError("tooLarge", "selection is too large");
       for (;;) {
         const r = await guard(chunks.next());
         if (r.done) break;
-        buf = buf.length === 0 ? (r.value as Buffer) : Buffer.concat([buf, r.value as Buffer]);
-        for (let end = buf.indexOf(0); end >= 0; end = buf.indexOf(0)) {
-          fields.push(buf.subarray(0, end));
-          buf = buf.subarray(end + 1);
+        const chunk = r.value as Buffer;
+        received += chunk.length;
+        if (received > MAX_LIST_BYTES) throw tooBig();
+        buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+        let from = 0;
+        for (let end = buf.indexOf(0, from); end >= 0; end = buf.indexOf(0, from)) {
+          if (end - from > MAX_LIST_FIELD) throw tooBig();
+          fields.push(buf.subarray(from, end));
+          from = end + 1;
           if (fields.length === 5) {
+            if (++records > MAX_LIST_RECORDS) throw tooBig();
             consume(fields);
             fields = [];
           }
         }
+        buf = buf.subarray(from);
+        if (buf.length > MAX_LIST_FIELD) throw tooBig(); // ein Feld ohne Ende: nie weiter sammeln
       }
       if (buf.length > 0 || fields.length > 0) throw new FilesError("ioError", "unexpected answer");
       const code = await guard(proc.exit);
-      if (code !== 0) throw exitError(code);
+      if (code !== 0) throw exitError(timedOut ? null : code);
     } catch (err) {
       proc.kill();
       throw err instanceof FilesError ? err : new FilesError("ioError", "file operation failed");
+    } finally {
+      clearTimeout(deadline);
     }
     if (top + 1 !== unique.length) throw new FilesError("ioError", "unexpected answer");
 
@@ -669,15 +712,9 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         proc = await start(ARCHIVE_TAR);
         onProc(proc);
         proc.stdin.on("error", () => {});
-        let last: string | undefined;
-        let text = "";
-        for (const { file } of wanted) {
-          if (file.dir !== last) text += `D ${file.dir}\n`;
-          last = file.dir;
-          text += `F ${file.base}\n`;
-        }
+        const { text, counts } = tarRuns(wanted.map((w) => w.file));
         proc.stdin.end(text);
-        entries = readTarEntries(proc.stdout);
+        entries = readTarEntries(proc.stdout, counts);
       }
       let r: IteratorResult<TarEntry>;
       try {
@@ -700,13 +737,13 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
           yield { name: item.name, mtime: item.mtime, dir: true };
           continue;
         }
-        const { size } = item.file;
+        const { size, base } = item.file;
         yield {
           name: item.name,
           mtime: item.mtime,
           open: async () => {
             const entry = await translated(nextEntry);
-            if (!entry.isFile || entry.size !== size) throw changed();
+            if (!entry.isFile || entry.size !== size || entry.name !== `./${base}`) throw changed();
             return { size, stream: entry.body };
           },
         };
@@ -723,6 +760,39 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     } finally {
       proc?.kill();
     }
+  }
+
+  /**
+   * Teilt die Dateien (in ZIP-Reihenfolge) in tar-Läufe: ein neuer Ordner (auch ein schon gesehener, wenn dazwischen ein
+   * anderer kam) öffnet eine neue Kennung; ein Lauf hat höchstens 6 Ordner (Kennungen 4 bis 9, mehr kennt dash nicht) und 500 Namen. Liefert die Zeilen für stdin und
+   * die Zahl der Einträge je Lauf, damit der Leser jedes Archiv genau an seinem Ende erwartet.
+   */
+  function tarRuns(list: PlanFile[]): { text: string; counts: number[] } {
+    let text = "";
+    const counts: number[] = [];
+    let dirs = 0;
+    let names = 0;
+    let last: string | undefined;
+    for (const file of list) {
+      const newDir = file.dir !== last;
+      if (counts.length > 0 && (names >= 500 || (newDir && dirs >= 6))) {
+        text += "T\n";
+        counts.push(0);
+        dirs = 0;
+        names = 0;
+        last = undefined;
+      }
+      if (counts.length === 0) counts.push(0);
+      if (file.dir !== last) {
+        text += `D ${file.dir}\n`;
+        dirs++;
+        last = file.dir;
+      }
+      text += `F ${file.base}\n`;
+      names++;
+      counts[counts.length - 1]!++;
+    }
+    return { text, counts };
   }
 
   const files: SessionFiles = {
@@ -847,19 +917,28 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
     // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
     archive(rels, limits = ARCHIVE_LIMITS) {
-      let tar: SshProc | undefined;
+      // Der gerade laufende ssh-Prozess (erst die Liste, dann tar). Wird der Strom zerstört, wird er sofort beendet, und ein
+      // Prozess, der erst danach startet, ebenfalls (kein verwaister ssh-Prozess, der einen der Plätze für Datenströme hält).
+      let current: SshProc | undefined;
+      let destroyed = false;
+      const track = (proc: SshProc) => {
+        current = proc;
+        if (destroyed) proc.kill();
+      };
       const zip = zipStream(
         (async function* () {
-          const plan = await translated(() => archivePlan(rels, limits));
-          yield* archiveItems(plan, (p) => (tar = p));
+          const plan = await translated(() => archivePlan(rels, limits, track));
+          if (destroyed) return;
+          yield* archiveItems(plan, track);
         })(),
         limits.maxBytes,
       );
-      // Readable.from wartet beim Zerstören auf den Generator, und der auf tar: Hängt tar, würde es bis zum Leerlauf von
-      // ssh dauern. Darum den Prozess sofort beenden, dann endet auch das Warten, und der Platz für den Datenstrom wird frei.
+      // Readable.from wartet beim Zerstören auf den Generator, und der auf den Prozess: Hängt er, würde es bis zum Leerlauf
+      // von ssh dauern. Darum den Prozess sofort beenden, dann endet auch das Warten.
       const destroy = zip._destroy.bind(zip);
       zip._destroy = (err, done) => {
-        tar?.kill();
+        destroyed = true;
+        current?.kill();
         destroy(err, done);
       };
       return zip;

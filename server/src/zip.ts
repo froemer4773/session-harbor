@@ -190,7 +190,7 @@ export interface TarEntry {
   size: number;
   /** Nur Typ `0` und `\0` sind Dateien; Ordner, Links, FIFOs usw. nicht. */
   isFile: boolean;
-  /** Pfad aus dem Archiv (GNU `L`, PAX `path=`, sonst Kopf); der Aufrufer vergleicht ihn mit seiner eigenen Liste. */
+  /** Pfad aus dem Archiv (GNU `L`, PAX `path=`, sonst Kopf), unverändert (mit „./“); der Aufrufer vergleicht ihn mit seiner Liste. */
   name: string;
   /** Inhalt; muss nicht gelesen werden, der Rest wird beim nächsten Eintrag übersprungen. */
   body: Readable;
@@ -242,10 +242,12 @@ function paxPath(data: Buffer): string | undefined {
 
 /**
  * Liest einen Tar-Strom (GNU oder PAX) Eintrag für Eintrag. Metadaten-Einträge (`L`, `K`, `x`, `g`) liefern nur den Namen
- * des folgenden Eintrags und werden nicht ausgegeben. Zwei Nullblöcke beenden ein Archiv; folgt danach noch ein Archiv, wird es weitergelesen; fehlen sie, endet der Strom
- * früh oder stimmt eine Prüfsumme nicht, wirft der Leser einen Fehler (auch der Inhalt des laufenden Eintrags).
+ * des folgenden Eintrags und werden nicht ausgegeben. Zwei Nullblöcke beenden ein Archiv. `counts` gibt an,
+ * wie viele Archive hintereinander stehen und wie viele Einträge jedes hat (ohne: genau ein Archiv beliebiger Länge). Ein
+ * Archiv ohne Endblöcke, zu viele oder zu wenige Einträge, ein fehlendes oder überzähliges Archiv, ein früh endender Strom
+ * und eine falsche Prüfsumme sind Fehler (auch im Inhalt des laufenden Eintrags).
  */
-export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry> {
+export async function* readTarEntries(input: Readable, counts?: number[]): AsyncGenerator<TarEntry> {
   const chunks = input[Symbol.asyncIterator]();
   let buf: Buffer = Buffer.alloc(0);
   let ended = false;
@@ -280,6 +282,9 @@ export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry>
   }
 
   const padding = (size: number) => (TAR_BLOCK - (size % TAR_BLOCK)) % TAR_BLOCK;
+  const expected = counts ?? [Infinity];
+  let archive = 0; // Nummer des Archivs, das gerade gelesen wird
+  let n = 0; // Einträge darin
   let longName: string | undefined;
   let paxName: string | undefined;
 
@@ -287,13 +292,20 @@ export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry>
     const head = await take(TAR_BLOCK);
     if (head.every((b) => b === 0)) {
       if (!(await take(TAR_BLOCK)).every((b) => b === 0)) throw tarBroken("end marker");
-      // Nach den zwei Nullblöcken kommt entweder das Ende (evtl. mit Nullen zum Auffüllen der Blockgröße) oder das nächste
-      // Archiv, wenn mehrere tar-Läufe hintereinander stehen (wie `tar --ignore-zeros`). Das Ende ohne Endblöcke bleibt ein Fehler.
+      // Ein Archiv endet mit seinen zwei Nullblöcken und genau der erwarteten Zahl Einträge; ohne `counts` gibt es nur
+      // ein Archiv. Danach folgen entweder das Ende (evtl. mit Nullen zum Auffüllen) oder das nächste Archiv.
+      if (expected[archive] !== Infinity && n !== expected[archive]) throw tarBroken("entry count");
+      archive++;
+      n = 0;
       for (;;) {
-        if (buf.length === 0 && !(await more())) return;
+        if (buf.length === 0 && !(await more())) {
+          if (archive < expected.length) throw tarBroken("missing archive");
+          return;
+        }
         if (buf[0] !== 0) break;
         buf = buf.subarray(1);
       }
+      if (archive >= expected.length) throw tarBroken("data after end");
       continue;
     }
     if (!tarChecksumOk(head)) throw tarBroken("checksum");
@@ -309,6 +321,8 @@ export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry>
       continue;
     }
 
+    if (n >= expected[archive]!) throw tarBroken("unexpected entry");
+    n++;
     let name = paxName ?? longName;
     if (name === undefined) {
       name = tarString(head, 0, 100);

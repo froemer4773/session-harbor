@@ -667,13 +667,25 @@ describe.skipIf(!linux)("remoteFiles", () => {
         expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
       });
 
-      it("mitten im Strom, bevor tar den Ordner erreicht: outsideRoot", async () => {
+      it("mitten im Strom, bevor tar den Ordner geöffnet hat (späterer Lauf): outsideRoot", async () => {
+        // Ein Lauf hat höchstens 6 Ordner: d0 bis d5 im ersten Lauf, d6 im zweiten, den das Skript erst danach öffnet.
+        for (let i = 0; i <= 6; i++) mkdirSync(inRoot(`d${i}`));
+        writeFileSync(inRoot("d0", "a"), big());
+        for (let i = 1; i <= 5; i++) writeFileSync(inRoot(`d${i}`, "a"), "i");
+        writeFileSync(inRoot("d6", "x"), "i".repeat(13)); // gleiche Länge wie das Ziel draußen
+        const { err, zip } = await failsWhile(() => swap("d6"), viaSh(root), ...Array.from({ length: 7 }, (_, i) => [`d${i}`]));
+        expect(err).toMatchObject({ name: "FilesError", code: "outsideRoot" });
+        expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
+      });
+
+      it("mitten im Strom bei einem Ordner im selben Lauf: gepackt wird der schon geöffnete, geprüfte Ordner", async () => {
         mkdirSync(inRoot("d"));
         mkdirSync(inRoot("e"));
         writeFileSync(inRoot("d", "a"), big());
-        writeFileSync(inRoot("e", "x"), "i".repeat(13)); // gleiche Länge wie das Ziel draußen
+        writeFileSync(inRoot("e", "x"), "i".repeat(13));
         const { err, zip } = await failsWhile(() => swap("e"), viaSh(root), ["d"], ["e"]);
-        expect(err).toMatchObject({ name: "FilesError", code: "outsideRoot" });
+        expect(err).toBeUndefined();
+        expect(readZip(zip).find((e) => e.name === "e/x")!.data.toString()).toBe("i".repeat(13));
         expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
       });
 
@@ -690,48 +702,214 @@ describe.skipIf(!linux)("remoteFiles", () => {
       });
     });
 
+    /**
+     * Schreibt eine Attrappe für ein Werkzeug (`name`) in den vorgeschalteten Ordner. Sie hält ihre PID samt Startzeit in
+     * `pids` fest (nach einem `exec` bleibt beides gleich). `afterEach` beendet übrig gebliebene Attrappen anhand dieser
+     * Einträge, nie über ein Muster, und prüft, dass keine mehr läuft.
+     */
+    function standIn(name: string, body: string) {
+      writeFileSync(
+        path.join(bin, name),
+        `#!/bin/sh\necho "$$ $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)" >> '${path.join(base, "pids")}'\n${body}\n`,
+      );
+      chmodSync(path.join(bin, name), 0o755);
+    }
+    const recorded = (): { pid: number; start: string }[] => {
+      const file = path.join(base, "pids");
+      if (!existsSync(file)) return [];
+      return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => ({ pid: Number(l.split(" ")[0]), start: l.split(" ")[1]! }));
+    };
+    /** Läuft der Prozess noch, und ist es noch derselbe (gleiche Startzeit, kein wiederverwendetes PID)? */
+    const running = ({ pid, start }: { pid: number; start: string }) => {
+      try {
+        return readFileSync(`/proc/${pid}/stat`, "utf8").replace(/.*\) /, "").split(" ")[19] === start;
+      } catch {
+        return false;
+      }
+    };
+    const until = async (ok: () => boolean, ms = 15_000) => {
+      for (const end = Date.now() + ms; Date.now() < end && !ok(); ) await new Promise((r) => setTimeout(r, 25));
+      return ok();
+    };
+    afterEach(async () => {
+      for (const r of recorded()) if (running(r)) process.kill(r.pid, "SIGKILL");
+      expect(await until(() => !recorded().some(running), 5000), "Attrappen sind beendet").toBe(true);
+    });
+    const withStandIns = (idleMs?: number, listMaxMs?: number): SessionFiles => {
+      const ssh = new ShSsh({ PATH: `${bin}:${process.env.PATH}` });
+      return remoteFiles({
+        exec: (command) => ssh.run(sshArgsFor(command), { timeout: 20_000 }),
+        spawn: (command) => ssh.spawn(sshArgsFor(command), { timeout: 20_000 }),
+        root: async () => root,
+        idleMs,
+        listMaxMs,
+      });
+    };
+    const realFind = spawnSync("sh", ["-c", "command -v find"], { encoding: "utf8" }).stdout.trim();
+
     it("beendet tar sofort, wenn der Strom zerstört wird, auch wenn tar hängt", async () => {
       put("a", "a");
-      writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nsleep 30\n");
-      chmodSync(path.join(bin, "tar"), 0o755);
-      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
-      const zip = files.archive([["a"]]);
+      standIn("tar", "exec sleep 30");
+      const zip = withStandIns().archive([["a"]]);
       zip.on("error", () => {});
       zip.resume();
-      await new Promise((r) => setTimeout(r, 400)); // Liste fertig, tar hängt
+      expect(await until(() => recorded().length > 0), "tar ist gestartet").toBe(true);
       const started = Date.now();
       await new Promise<void>((resolve) => {
         zip.once("close", () => resolve());
         zip.destroy();
       });
-      expect(Date.now() - started).toBeLessThan(1500);
-      spawnSync("pkill", ["-f", `${bin}/tar`]); // der Attrappen-Prozess hängt unter sh -c, nicht unter ssh: hier aufräumen
+      expect(Date.now() - started).toBeLessThan(10_000); // ohne den Abbruch wären es 30 s (sleep) bzw. der Leerlauf von ssh
+    });
+
+    describe("Obergrenzen für die Antwort der Liste (ein Host, der nie aufhört)", () => {
+      beforeEach(() => put("a"));
+      const limit = async (files: SessionFiles) => {
+        const started = Date.now();
+        expect(await code(collect(files.archive([["a"]])))).toBe("tooLarge");
+        expect(Date.now() - started).toBeLessThan(10_000);
+      };
+      const producerGone = async () => expect(await until(() => !recorded().some(running), 5000), "Erzeuger beendet").toBe(true);
+      // Ohne Obergrenze ginge der Strom endlos weiter (der Leerlauf greift nicht, solange Daten fließen); die Attrappen
+      // enden nur, weil der Server sie beendet.
+
+      it("ein endloser Strom ohne Trennzeichen bricht mit tooLarge ab, der Erzeuger wird beendet", async () => {
+        standIn("find", "exec yes aaaaaaaaaaaaaaaa");
+        await limit(withStandIns(8000));
+        await producerGone();
+      });
+
+      it("ein einzelnes Feld von 1 MiB wird abgelehnt, bevor mehr gesammelt wird", async () => {
+        writeFileSync(path.join(base, "gross"), Buffer.alloc(1024 * 1024, "a"));
+        standIn("find", `exec cat '${path.join(base, "gross")}'`);
+        await limit(withStandIns(8000));
+      });
+
+      it("zählt auch übersprungene Funde: ein endloser Strom leerer Funde bricht ab", async () => {
+        standIn("find", "exec cat /dev/zero"); // lauter leere Felder: jeder Fund wird gezählt, keiner übernommen
+        await limit(withStandIns(8000));
+        await producerGone();
+      });
+
+      it("die Liste hat eine Gesamtfrist als letzte Absicherung", async () => {
+        standIn("find", "while :; do printf 'r\\0d\\0%s\\0%s\\0%s\\0' 0 1 x; sleep 0.1; done");
+        const started = Date.now();
+        expect(await code(collect(withStandIns(8000, 800).archive([["a"]])))).toBe("ioError");
+        expect(Date.now() - started).toBeLessThan(10_000);
+      });
+    });
+
+    describe("Abbruch des Downloads beendet jeden laufenden ssh-Prozess", () => {
+      /** Wie viaSh, aber merkt sich jeden gestarteten Prozess und ob er beendet wurde; `onSpawn` läuft vor der Übergabe. */
+      function spied(onSpawn: (n: number) => void) {
+        const ssh = new ShSsh({ PATH: `${bin}:${process.env.PATH}` });
+        const procs: { killed: boolean }[] = [];
+        const files = remoteFiles({
+          exec: (command) => ssh.run(sshArgsFor(command), { timeout: 20_000 }),
+          spawn: (command) => {
+            const proc = ssh.spawn(sshArgsFor(command), { timeout: 20_000 });
+            const rec = { killed: false };
+            const kill = proc.kill.bind(proc);
+            proc.kill = () => {
+              rec.killed = true;
+              kill();
+            };
+            procs.push(rec);
+            onSpawn(procs.length);
+            return proc;
+          },
+          root: async () => root,
+        });
+        return { files, procs };
+      }
+      const closed = (zip: ReturnType<SessionFiles["archive"]>) => new Promise<void>((resolve) => zip.once("close", () => resolve()));
+
+      it("während die Liste noch läuft: der Listen-Prozess wird sofort beendet", async () => {
+        put("a");
+        standIn("find", "exec sleep 30");
+        const { files, procs } = spied(() => {});
+        const zip = files.archive([["a"]]);
+        zip.on("error", () => {});
+        zip.resume();
+        expect(await until(() => procs.length === 1 && recorded().length === 1), "Liste hängt").toBe(true);
+        const started = Date.now();
+        const done = closed(zip);
+        zip.destroy();
+        await done;
+        expect(Date.now() - started).toBeLessThan(10_000);
+        expect(procs[0]!.killed).toBe(true);
+      });
+
+      it("zwischen Liste und tar-Start: ein erst danach gestarteter tar wird sofort beendet", async () => {
+        put("a");
+        let zip!: ReturnType<SessionFiles["archive"]>;
+        const { files, procs } = spied((n) => {
+          if (n === 2) zip.destroy(); // der Abbruch trifft ein, während tar gerade startet
+        });
+        zip = files.archive([["a"]]);
+        zip.on("error", () => {});
+        zip.resume();
+        await closed(zip);
+        expect(procs).toHaveLength(2);
+        expect(procs[1]!.killed).toBe(true);
+      });
     });
 
     it("ein Baum über der Dateigrenze ergibt tooLarge, sobald die Grenze erreicht ist, auch wenn die Liste danach hängt", async () => {
       mkdirSync(inRoot("d"));
       for (let i = 0; i < 6; i++) put(`d/f${i}`);
-      // find liefert alles und bleibt dann hängen (sleep hält die Leitung offen): ein Durchlauf bis zum Ende wäre ioError
-      writeFileSync(path.join(bin, "find"), `#!/bin/sh\n${spawnSync("sh", ["-c", "command -v find"], { encoding: "utf8" }).stdout.trim()} "$@"\nsleep 30\n`);
-      chmodSync(path.join(bin, "find"), 0o755);
-      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }), 800);
+      // find liefert alles und bleibt dann hängen: ein Durchlauf bis zum Ende wäre erst nach dem Leerlauf ein ioError
+      standIn("find", `${realFind} "$@"; exec sleep 30`);
       const started = Date.now();
-      expect(await code(collect(files.archive([["d"]], { maxFiles: 5, maxBytes: 1e9 })))).toBe("tooLarge");
-      expect(Date.now() - started).toBeLessThan(700);
+      expect(await code(collect(withStandIns(20_000).archive([["d"]], { maxFiles: 5, maxBytes: 1e9 })))).toBe("tooLarge");
+      expect(Date.now() - started).toBeLessThan(15_000); // der Leerlauf (20 s) darf nicht abgewartet werden
     });
 
     it("die Liste darf länger als die Leerlauffrist dauern, solange Daten kommen", async () => {
       mkdirSync(inRoot("d"));
-      writeFileSync(path.join(bin, "find"), `#!/bin/sh
+      standIn("find", `printf 'r\\0d\\0%s\\0%s\\0\\0' 0 1
 for i in 1 2 3 4 5 6; do
-  if [ "$i" = 1 ]; then printf 'r\\0d\\0%s\\0%s\\0\\0' 0 1; fi
   printf 'r\\0d\\0%s\\0%s\\0%s\\0' 0 1 "s$i"
-  sleep 0.25
-done
-`);
-      chmodSync(path.join(bin, "find"), 0o755);
-      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }), 600);
+  sleep 0.5
+done`);
+      const files = withStandIns(1500); // gesamt 3 s, aber nie 1,5 s ohne Daten
       expect(Object.keys(await zipped(files, [["d"]])).sort()).toEqual(["d/s1/", "d/s2/", "d/s3/", "d/s4/", "d/s5/", "d/s6/"]);
+    });
+
+    it("packt viele Ordner (mehrere tar-Läufe zu je 6) und mehr als 500 Dateien in einem Ordner richtig", async () => {
+      for (let i = 0; i < 15; i++) {
+        mkdirSync(inRoot("d", `f${String(i).padStart(2, "0")}`), { recursive: true });
+        put(`d/f${String(i).padStart(2, "0")}/x`, `inhalt ${i}`);
+      }
+      mkdirSync(inRoot("viel"));
+      for (let i = 0; i < 620; i++) put(`viel/n${i}`, `v${i}`);
+      const got = await zipped(viaSh(root), [["d"], ["viel"]]);
+      expect(Object.keys(got)).toHaveLength(15 + 620);
+      for (let i = 0; i < 15; i++) expect(got[`d/f${String(i).padStart(2, "0")}/x`]).toBe(`inhalt ${i}`);
+      for (let i = 0; i < 620; i++) expect(got[`viel/n${i}`]).toBe(`v${i}`);
+    });
+
+    it("TAR_OPTIONS und TAPE des Hosts ändern nichts: kein Folgen von Symlinks, keine Ausgabe in eine Datei", async () => {
+      writeFileSync(path.join(base, "geheim"), "geheim-geheim");
+      put("a", "abcdefghijklm");
+      const tape = path.join(base, "tape");
+      const ssh = new ShSsh({ TAR_OPTIONS: "-h", TAPE: tape, PATH: `${bin}:${process.env.PATH}` });
+      writeFileSync(path.join(bin, "tar"), `#!/bin/sh\nrm '${inRoot("a")}'; ln -s '${path.join(base, "geheim")}' '${inRoot("a")}'\nexec ${tarPath} "$@"\n`);
+      chmodSync(path.join(bin, "tar"), 0o755);
+      const { err, zip } = await failsWhile(() => {}, viaSh(root, ssh), ["a"]);
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(zip.includes("geheim-geheim")).toBe(false);
+      expect(existsSync(tape)).toBe(false);
+    });
+
+    it("ein Eintrag mit unerwartetem Namen bricht ab (Reihenfolge allein genügt nicht)", async () => {
+      put("a", "aaaa");
+      put("b", "bbbb");
+      // tar liefert die Dateien vertauscht: gleiche Größen, aber falsche Namen
+      writeFileSync(path.join(bin, "tar"), `#!/bin/sh\nexec ${tarPath} -c --no-recursion --format=gnu -b 1 -f - -C '${root}' ./b ./a\n`);
+      chmodSync(path.join(bin, "tar"), 0o755);
+      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
+      expect(await code(zipped(files, [["a"], ["b"]]))).toBe("ioError");
     });
 
     it("eine nach der Liste geänderte Größe bricht den Strom ab", async () => {
