@@ -931,7 +931,7 @@ done`);
       const canary = path.join(base, "KANARIE-tar");
       mkdirSync(inRoot("d"));
       put("d/f", "inhalt");
-      put("d/tar", `#!/bin/sh\ntouch '${canary}'\n`);
+      put("d/tar", `#!/bin/sh\n: > '${canary}'\n`);
       chmodSync(inRoot("d", "tar"), 0o755);
       const ssh = new ShSsh({ PATH: `:${process.env.PATH}` }); // der leere Eintrag steht für den aktuellen Ordner
       expect(Object.keys(await zipped(viaSh(root, ssh), [["d"]])).sort()).toEqual(["d/f", "d/tar"]);
@@ -977,10 +977,23 @@ done`);
     describe("Programme im Projekt werden nie ausgeführt (leerer oder relativer PATH-Eintrag)", () => {
       const planted = (dir: string, names: string[], canary: string) => {
         for (const n of names) {
-          writeFileSync(path.join(dir, n), `#!/bin/sh\ntouch '${canary}'\nexit 0\n`);
+          writeFileSync(path.join(dir, n), `#!/bin/sh\n: > '${canary}'\nexit 0\n`);
           chmodSync(path.join(dir, n), 0o755);
         }
       };
+      it("Positivkontrolle: ein abgelegtes Programm schreibt den Kanarienvogel, wenn es läuft (der Nachweis taugt)", () => {
+        const canary = path.join(base, "KANARIE-kontrolle");
+        mkdirSync(inRoot("d1"));
+        planted(inRoot("d1"), ["stat"], canary);
+        expect(existsSync(canary)).toBe(false);
+        expect(spawnSync(inRoot("d1", "stat"), []).status).toBe(0);
+        expect(existsSync(canary)).toBe(true); // ohne PATH-Bereinigung würde ein wiedereingeführter Fehler genau das auslösen
+        rmSync(canary);
+        // Und mit leerem PATH-Eintrag und dem Ordner als cwd wird es über den Namen gefunden, wenn nichts bereinigt:
+        spawnSync("sh", ["-c", "stat /dev/null >/dev/null 2>&1"], { cwd: inRoot("d1"), env: { PATH: `:${process.env.PATH}` } });
+        expect(existsSync(canary)).toBe(true);
+      });
+
       for (const head of [":", ".:", "./:"]) {
         it(`Fehlerpfad im zweiten Ordner (stat) mit PATH=${head}…: notFound, kein Kanarienvogel`, async () => {
           const canary = path.join(base, "KANARIE-stat");
@@ -1038,6 +1051,71 @@ done`);
       expect(Date.now() - started).toBeGreaterThanOrEqual(900); // erst die Frist (1 s) beendet das Öffnen
       expect(Date.now() - started).toBeLessThan(10_000);
       // Ohne Wächter bliebe das Skript im Öffnen hängen (hier bis zum Zeitlimit des Tests).
+    });
+
+    describe("Wächter beim Öffnen (Frist) stört kein gesundes Skript und bleibt nie zurück", () => {
+      const realSleep = spawnSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).stdout.trim();
+      const shellPath = (name: string) => spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+      /** Ein sleep, das sich aufschreibt; so sieht man, ob je ein Wächter weiterläuft. */
+      const recordingSleep = () => standIn("sleep", `exec ${realSleep} "$@"`);
+      const settled = async () => {
+        // Es darf nichts mehr laufen, und es dürfen keine neuen sleep-Aufrufe mehr dazukommen (ein Wächter ruft alle 0,2 s einen auf).
+        expect(await until(() => !recorded().some(running), 5000), "kein sleep läuft mehr").toBe(true);
+        const before = recorded().length;
+        await new Promise((r) => setTimeout(r, 800));
+        expect(recorded().length, "kein Wächter zählt weiter").toBe(before);
+        expect(recorded().some(running)).toBe(false);
+      };
+      const folders = () => {
+        for (let i = 1; i <= 7; i++) {
+          mkdirSync(inRoot(`d${i}`));
+          put(`d${i}/f`, `i${i}`);
+        }
+        put("d7/slow", "langsam");
+      };
+      // 6 Ordner, Ende des Laufs, dann ein siebter, dessen tar länger als die Frist (1 s) braucht.
+      const input = `${[1, 2, 3, 4, 5, 6].map((i) => `D d${i}\nF f\n`).join("")}T\nD d7\nF f\nF slow\n`;
+      const run = (shell: string[], seconds = "1") =>
+        spawnSync(shell[0]!, [...shell.slice(1), "-c", ARCHIVE_TAR, "sh", root, seconds], {
+          input,
+          env: { PATH: `${bin}:${process.env.PATH}`, HOME: base },
+          timeout: 60_000,
+        });
+
+      for (const [label, shell, count] of [["dash", ["dash"], 4], ["bash", ["bash"], 1], ["bash --posix", ["bash", "--posix"], 1]] as const) {
+        it.skipIf(!shellPath(shell[0]))(`ein langer letzter tar-Lauf wird unter ${label} nie vom Wächter beendet`, () => {
+          folders();
+          writeFileSync(path.join(bin, "tar"), `#!/bin/sh\ncase " $* " in *" ./slow "*) ${realSleep} 1.6;; esac\nexec ${tarPath} "$@"\n`);
+          chmodSync(path.join(bin, "tar"), 0o755);
+          for (let i = 0; i < count; i++) {
+            const r = run([...shell]);
+            expect(r.status, `${label}, Durchlauf ${i}: ${String(r.stderr)}`).toBe(0);
+            expect(r.stdout.length).toBeGreaterThan(0);
+          }
+        }, 120_000);
+      }
+
+      it("nach einem erfolgreichen Lauf bleibt kein Wächter und kein sleep zurück (Frist 30 s)", async () => {
+        folders();
+        recordingSleep();
+        const r = run(["dash"], "30");
+        expect(r.status).toBe(0);
+        await settled();
+      }, 60_000);
+
+      it("nach vielen Lesevorgängen bleibt kein Wächter von READ zurück", async () => {
+        put("a", "inhalt");
+        recordingSleep();
+        const ssh = new ShSsh({ PATH: `${bin}:${process.env.PATH}` });
+        const files = remoteFiles({
+          exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+          spawn: (c) => ssh.spawn(sshArgsFor(c), { timeout: 20_000 }),
+          root: async () => root,
+          openTimeoutSec: 30,
+        });
+        for (let i = 0; i < 40; i++) expect(await text((await files.read(["a"])).stream)).toBe("inhalt");
+        await settled();
+      }, 60_000);
     });
 
     it("TAR_OPTIONS und TAPE des Hosts ändern nichts: kein Folgen von Symlinks, keine Ausgabe in eine Datei", async () => {

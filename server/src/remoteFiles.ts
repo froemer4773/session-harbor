@@ -125,7 +125,7 @@ find "$T" -maxdepth 0 -printf '${FIND_FIELDS}'
 // Gibt zuerst die Größe und eine Zeile aus, danach den Inhalt. Die Datei wird einmal geöffnet (Kennung 3); geprüft wird
 // danach die geöffnete Datei selbst (Pfad, Art und Größe über /proc/self/fd/3), nicht noch einmal der Pfad. Ohne /proc
 // scheitert das Lesen mit ioError (fail closed).
-const READ = `${PRELUDE}resolve "$2"
+export const READ = `${PRELUDE}resolve "$2"
 searchable
 T="$D/$3"
 rp "$T" || rpfail "$T"
@@ -136,12 +136,15 @@ if [ -d "$REAL" ]; then exit 44; fi
 # Wurde die Datei inzwischen durch eine FIFO ersetzt, blockiert das Öffnen. Ein Wächter beendet das Skript dann nach
 # $4 Sekunden: Das TERM-Signal unterbricht das Öffnen, die Falle beendet das Skript mit eigenem Code (49 bzw. in dash 2,
 # beides ioError; ohne Falle käme über ssh womöglich 255 = „Host nicht erreichbar“). Der Wächter zählt in kurzen Schritten,
-# damit nach dem Öffnen kein langer sleep zurückbleibt (er endet auch selbst, sobald Kennung 3 offen ist).
-trap 'exit 49' TERM
+# damit nach dem Öffnen kein langer sleep zurückbleibt (er endet auch selbst, sobald Kennung 3 offen ist). Reihenfolge wichtig:
+# Die Falle kommt erst NACH dem Start des Wächters (sonst erbt er sie, und dash verliert ein früh eintreffendes kill), und nach
+# dem Öffnen wird der Wächter beendet UND abgewartet (wait): Danach kann er nie mehr ein Signal an diese PID schicken.
 ( i=0; max=$(( $4 * 5 )); while [ "$i" -lt "$max" ]; do sleep 0.2; if [ -e /proc/$$/fd/3 ]; then exit 0; fi; i=$((i+1)); done; kill -TERM $$ ) >/dev/null 2>&1 </dev/null &
 WD=$!
+trap 'exit 49' TERM
 exec 3<"$REAL" || exit 1
 kill "$WD" 2>/dev/null || true
+wait "$WD" 2>/dev/null || true
 trap - TERM
 rp /proc/self/fd/3 2>/dev/null || exit 1
 inside "$RP" || exit 41
@@ -292,14 +295,17 @@ export const ARCHIVE_TAR = `${PRELUDE}# Kein eval: feste Umleitungen je Kennung,
 # Öffnen mit Frist (wie READ): Ersetzt jemand einen Ordner nach der Prüfung durch eine FIFO, blockiert das Öffnen. Der Wächter
 # beendet das Skript dann nach $2 Sekunden mit Code 49 (ioError, nie 255 = „Host nicht erreichbar“); ohne ihn bliebe die
 # entfernte Shell nach dem Ende der ssh-Verbindung hängen. Der Wächter zählt in kurzen Schritten und endet selbst, sobald
-# die Kennung offen ist.
+# die Kennung offen ist. Die Falle wird erst nach dem Start des Wächters gesetzt (sonst erbt er sie, und dash verliert ein früh
+# eintreffendes kill), und nach dem Öffnen wird der Wächter beendet und abgewartet (wait): Er kann danach nie mehr ein
+# Signal schicken, auch nicht an eine wiederverwendete PID, wenn die Kennung längst wieder geschlossen ist.
 OPEN_SEC=$2
 guardedopen() {
-  trap 'exit 49' TERM
   ( i=0; max=$(( OPEN_SEC * 5 )); while [ "$i" -lt "$max" ]; do sleep 0.2; if [ -e /proc/$$/fd/$1 ]; then exit 0; fi; i=$((i+1)); done; kill -TERM $$ ) >/dev/null 2>&1 </dev/null &
   WD=$!
+  trap 'exit 49' TERM
   openfd "$1"
   kill "$WD" 2>/dev/null || true
+  wait "$WD" 2>/dev/null || true
   trap - TERM
 }
 openfd() {
