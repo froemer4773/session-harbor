@@ -2,11 +2,13 @@
 
 # SessionHarbor
 
+**Deutsch** · [English](README.en.md)
+
 **Deine Claude-Code-Sessions im Browser: vom Handy oder von jedem Rechner, unabhängig vom eigenen Arbeitsgerät.**
 
 SessionHarbor ist eine kleine Web-App, die auf einem Linux-Rechner läuft (z. B. einem Raspberry Pi oder einem Server). Sie startet und verwaltet dort **Claude Code Sessions** (`claude --remote-control NAME`, laufen in tmux, also auch weiter, wenn der Browser zu ist) und bietet ein Web-Terminal dafür, am Desktop und am Handy. Dazu kommen eine Shell auf dem Host und weitere Linux-Hosts per SSH.
 
-*English in short: a self-hosted web app that creates, supervises and opens Claude Code sessions (running in tmux) from any browser, desktop or phone, on your own Linux machine. The interface and documentation are currently German only.*
+*English in short: a self-hosted web app that creates, supervises and opens Claude Code sessions (running in tmux) from any browser, desktop or phone, on your own Linux machine. The interface is available in English and German, and all documentation exists in both languages: see [README.en.md](README.en.md).*
 
 > **Kein Produkt von Anthropic.** SessionHarbor ist ein unabhängiges Projekt und steht in keiner Verbindung zu Anthropic. „Claude“ und „Claude Code“ sind Marken von Anthropic. Du brauchst eine eigene, gültige Claude-Code-Nutzung.
 
@@ -40,37 +42,43 @@ Optionen: `--yes` (alle Rückfragen mit Ja, außer der Installation von Claude C
 
 ## So sieht es aus
 
-Alle Bilder zeigen eine Demo mit erfundenen Daten (Hosts, Sessions und Adressen sind ausgedacht).
+Alle Bilder zeigen eine Demo mit erfundenen Daten (Hosts, Sessions und Adressen sind ausgedacht). Die Oberfläche im Glas-Look gibt es auf Deutsch und Englisch; die englischen Bilder liegen in [docs/images/en/](docs/images/en/).
 
 ### Dashboard und Navigation
 
-![Dashboard mit ausgeklappter Seitenleiste: links Dashboard, die Gruppen Hosts und Claude Code, unten Einstellungen und Profil](docs/images/dashboard.png)
+![Dashboard mit ausgeklappter Seitenleiste: links Dashboard, die Kategorien Hosts und Claude Code, unten Einstellungen und Profil](docs/images/dashboard.png)
 
-Links die **Seitenleiste**, auf dem Desktop immer sichtbar:
+Links die **Seitenleiste**, auf dem Desktop immer sichtbar. Jeder Bereich hat ein eigenes Symbol:
 
 - **Dashboard** ist die Startseite mit allen Hosts. Dort legst du auch einen neuen Host an.
-- **Hosts:** alle Rechner, die SessionHarbor verwaltet (der Rechner, auf dem die App läuft, und weitere per SSH). Ein Klick öffnet die Host-Seite.
-- **Claude Code:** alle Sessions auf einen Blick, mit Status als Punkt und als Text (läuft oder beendet). Ein Klick öffnet das Terminal der Session.
-- Das **+** neben einer Gruppe legt einen neuen Host bzw. eine neue Session an.
+- **Hosts** (Server-Symbol): alle Rechner, die SessionHarbor verwaltet (der Rechner, auf dem die App läuft, und weitere per SSH). Der Pfeil klappt die Kategorie auf und zu, ein Klick auf einen Eintrag öffnet die Host-Seite.
+- **Claude Code** (Terminal-Symbol): alle Sessions auf einen Blick, mit Status als Punkt und als Text (läuft oder beendet). Ein Klick öffnet das Terminal der Session.
+- Das **+** neben „Hosts“ legt einen neuen Host an.
 - **Einstellungen** und **Profil** (Passwort, Passkeys, Anmeldename) stehen fest unten.
 
 ### Seitenleiste einklappen
 
-![Eingeklappte Seitenleiste mit Symbolen, beim Überfahren erscheint der Name der Session](docs/images/seitenleiste-eingeklappt.png)
+![Eingeklappte Seitenleiste: nur Symbole, beim Überfahren erscheint der Name der Kategorie über dem Inhalt](docs/images/seitenleiste-eingeklappt.png)
 
-Wenn du Platz brauchst, klappst du die Leiste mit dem runden Griff am Rand oder mit `Strg` + `B` zu einer schmalen Symbolleiste zusammen. Alle Hosts und Sessions bleiben erreichbar; beim Überfahren erscheinen Name und Status. Bei schmalen Fenstern (unter 1100 px) klappt sie von selbst zu, deine Wahl bleibt im Browser gespeichert.
+Wenn du Platz brauchst, klappst du die Leiste mit dem runden Griff am Rand oder mit `Strg` + `B` zu einer schmalen Symbolleiste zusammen. Dann bleibt **ein Symbol je Bereich** (Dashboard, Hosts, Claude Code, Einstellungen, Profil), keine Namen von Hosts oder Sessions. Beim Überfahren erscheint der Name als Hinweis, immer über dem Inhalt. Ein Klick auf **Hosts** oder **Claude Code** klappt die Leiste wieder auf und öffnet die Kategorie. Bei schmalen Fenstern (unter 1100 px) klappt sie von selbst zu, deine Wahl bleibt im Browser gespeichert.
 
 ### Host-Seite
 
 ![Host-Seite mit den Reitern Claude Code Sessions, Shell, Details und Sicherung, der Sessionliste und dem Formular für eine neue Session](docs/images/host-sessions.png)
 
-Jeder Host hat vier Reiter: **Claude Code Sessions** (Liste mit Status, Öffnen, Starten und Stoppen, daneben das Formular für eine neue Session), **Shell** (ein Terminal auf dem Host für Updates und Installationen), **Details** (was auf dem Host installiert ist) und **Sicherung** (Export und Import der Sessions). Fehlt auf einem Fremdhost tmux oder Claude Code, ist der Reiter Sessions gesperrt, und die Shell hilft beim Nachinstallieren.
+Jeder Host hat vier Reiter: **Claude Code Sessions** (Liste mit Status, Öffnen, Starten, Dateien und „⋯“, daneben das Formular für eine neue Session), **Shell** (ein Terminal auf dem Host für Updates und Installationen), **Details** (was auf dem Host installiert ist) und **Sicherung** (Export und Import der Sessions). Fehlt auf einem Fremdhost tmux oder Claude Code, ist der Reiter Sessions gesperrt, und die Shell hilft beim Nachinstallieren. Alle Schaltflächen haben ein Symbol und reagieren beim Überfahren mit leichtem Anheben und Leuchten.
 
 ### Das Terminal einer Session
 
-![Terminal einer laufenden Claude Code Session im Browser](docs/images/terminal.png)
+![Terminal einer laufenden Claude Code Session im Browser mit den Schaltflächen Palette, Dateien, Trennen, Neustart und Stopp](docs/images/terminal.png)
 
-Ein Klick auf **Öffnen** zeigt die laufende Session in einem Terminal im Browser. Du schließt die Seite, die Session läuft in tmux weiter. **Neustart** und **Stopp** liegen oben rechts.
+Ein Klick auf **Öffnen** zeigt die laufende Session in einem Terminal im Browser. Oben rechts liegen **Palette** (gespeicherte Texte mit einem Tipp einfügen, z. B. Installationsbefehle; verwaltet in den Einstellungen), **Dateien**, **Trennen** (schließt nur die Verbindung, die Session läuft in tmux weiter), **Neustart** und **Stopp**. Du schließt die Seite, die Session läuft weiter.
+
+### Dateien einer Session
+
+![Datei-Explorer im Projektordner einer Session: Ordner, Dateien, Download, Hochladen, Neuer Ordner](docs/images/dateien.png)
+
+Der Button **Dateien** öffnet einen Datei-Explorer für den Projektordner der Session, auch bei Sessions auf Fremdhosts: durchblättern, hoch- und herunterladen (auch per Ziehen auf das Fenster), Ordner anlegen, umbenennen, verschieben, löschen und Auswahlen als ZIP laden. Nichts wird stillschweigend überschrieben.
 
 ### Details eines Hosts
 
@@ -81,12 +89,14 @@ Die Prüfung zeigt, ob tmux und Claude Code installiert sind, ob ein Claude-Logi
 ### Am Handy
 
 <p>
-  <img src="docs/images/handy-dashboard.png" alt="Dashboard am Handy mit Tab-Leiste unten" width="260">
+  <img src="docs/images/handy-dashboard.png" alt="Dashboard am Handy mit Tab-Leiste unten" width="220">
   &nbsp;
-  <img src="docs/images/handy-terminal.png" alt="Terminal am Handy mit Tastenleiste für Strg, Esc, Tab, Pfeile und Enter" width="260">
+  <img src="docs/images/handy-sessions.png" alt="Claude Code Sessions eines Hosts am Handy, der Tab Claude Code ist aktiv" width="220">
+  &nbsp;
+  <img src="docs/images/handy-terminal.png" alt="Terminal am Handy mit Tastenleiste für Strg, Esc, Tab, Pfeile und Enter" width="220">
 </p>
 
-Am Handy ersetzt eine **Tab-Leiste** unten die Seitenleiste (Dashboard, Claude Code, Einstellungen, Profil). Im Terminal gehört der ganze Bildschirm der Session, und eine **Tastenleiste** liefert, was die Handytastatur nicht hat: `Strg`, `Esc`, `Tab`, Pfeile und Enter.
+Am Handy ersetzt eine **Tab-Leiste** unten die Seitenleiste (Dashboard, Claude Code, Einstellungen, Profil). Der Tab „Claude Code“ leuchtet auch auf den Session-Reitern eines Hosts. Im Terminal gehört der ganze Bildschirm der Session, die Kopfzeile zeigt nur Symbole, und eine **Tastenleiste** liefert, was die Handytastatur nicht hat: `Strg`, `Esc`, `Tab`, Pfeile und Enter, dazu **Einfügen** und **Text kopieren**. Die App lässt sich über HTTPS als App installieren (Symbol auf dem Startbildschirm, eigenes Fenster).
 
 ## Wofür das gut ist
 
@@ -153,32 +163,32 @@ Aufbau und Entscheidungen stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 Erprobt auf Raspberry Pi OS (Debian 12, aarch64) mit Node 22, tmux 3.x und Claude Code. Andere Linux-Systeme mit systemd sollten funktionieren, sind aber nicht getestet. Die Installationsanleitung unten ist noch nicht auf vielen frischen Systemen durchgespielt, Rückmeldungen sind willkommen.
 
-Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldename änderbar), Claude Code Sessions anlegen, starten, stoppen, neustarten und löschen, Autostart, Web-Terminal mit Tastenleiste fürs Handy, Datei-Explorer je Session (nur dieser Pi), Host-Shell, weitere Hosts per SSH (mit Claude Code Sessions und Shell), Einstellungen je Host, Sicherung je Host (Export/Import), responsive Oberfläche.
+Fertig: Anmeldung (Passwort und Passkey, abschaltbar auf nur Passkey, Anmeldename änderbar), Claude Code Sessions anlegen, starten, stoppen, neustarten und löschen, Autostart, Web-Terminal mit Tastenleiste fürs Handy, Datei-Explorer je Session (auch auf Fremdhosts, mit ZIP-Download), Palette gespeicherter Texte und Zwischenablage im Terminal, installierbar als App (PWA), Oberfläche auf Englisch und Deutsch, Host-Shell, weitere Hosts per SSH (mit Claude Code Sessions und Shell), Einstellungen je Host, Sicherung je Host (Export/Import), responsive Oberfläche.
 
 ## Bedienung
 
 **Begriffe:** Was die App startet, heißt **Claude Code Session**. „Shell“ ist das normale Terminal auf einem Host. tmux erscheint nur in den Host-Details und als Hinweis „tmux fehlt“.
 
-**Sprache:** Die Oberfläche gibt es auf Englisch (Voreinstellung) und Deutsch. Solange nichts von Hand gewählt ist („Automatisch“), folgt die App bei jedem Besuch der Browsersprache und speichert nichts. Umschalten lässt sich auf der Anmeldeseite und im Profil, nur eine Auswahl von Hand wird im Browser gespeichert (`localStorage`).
+**Sprache:** README und Doku gibt es auf Deutsch und Englisch (`README.md`, `README.en.md` und so weiter). Die Oberfläche gibt es auf Englisch (Voreinstellung) und Deutsch. Solange nichts von Hand gewählt ist („Automatisch“), folgt die App bei jedem Besuch der Browsersprache und speichert nichts. Umschalten lässt sich auf der Anmeldeseite und im Profil, nur eine Auswahl von Hand wird im Browser gespeichert (`localStorage`).
 
 **Desktop (ab 900 px Breite):** links die feste Seitenleiste, rechts der Inhalt. Die Seitenleiste hat immer dieselben Bereiche:
 
 - **Dashboard** (auch Klick auf Icon und Titel): die Hostliste mit „+ Host hinzufügen“.
 - **Hosts:** alle Hosts zum Anspringen (der Raspberry Pi, auf dem die App läuft, und weitere).
 - **Claude Code:** alle Sessions mit Status, nach Host gruppiert, mit Direktsprung ins Terminal.
-- **Einstellungen:** Einstellungen der App (noch leer).
+- **Einstellungen:** die **Palette** (gespeicherte Texte, die du im Terminal mit einem Tipp einfügst), „Als App installieren“ und „Über SessionHarbor“ (Version, Commit, Build-Datum).
 - Ganz unten das **Profil** mit dem Anmeldenamen (Passwort, Passkeys, Anmeldename, Abmelden).
 
 **Host-Seite:** Oben Name und Status des Hosts, darunter die Reiter. Es gibt **Shell**, **Details** und **Sicherung**. **Claude Code Sessions** steht vorn und erscheint nur dort, wo es nutzbar ist: auf dem Raspberry Pi immer, auf Fremdhosts erst, wenn tmux und Claude Code dort installiert sind.
 
-- **Claude Code Sessions:** Liste mit Suche und Status (läuft, beendet). Pro Session führt „Öffnen“ (laufend) oder „Starten“ (beendet) weiter, hinter „⋯“ liegen Umbenennen, Neustarten, Stoppen und Löschen. „Umbenennen“ ändert nur den Anzeigenamen in der App (Navigation, Liste, Terminal-Kopf); der tmux-Name und der Remote-Name in Claude Code bleiben, und leer gelassen gilt wieder der tmux-Name. Am Desktop steht das Formular „Neue Claude Code Session“ daneben, am Handy hinter „+ Neu“. Im Terminal einer Session stehen oben „Umbenennen“, „Neustart“ und „Stopp“. „Trennen“ (auch am Handy) schließt nur die Verbindung, die Session läuft in tmux weiter, und „Neu verbinden“ holt sie zurück. In der Shell eines Hosts beendet „Trennen“ die Shell, denn dort liegt kein tmux dazwischen; die Verbindung wird danach nicht von selbst neu aufgebaut.
+- **Claude Code Sessions:** Liste mit Suche und Status (läuft, beendet). Pro Session führt „Öffnen“ (laufend) oder „Starten“ (beendet) weiter, hinter „⋯“ liegen Umbenennen, Neustarten, Stoppen und Löschen. „Umbenennen“ ändert nur den Anzeigenamen in der App (Navigation, Liste, Terminal-Kopf); der tmux-Name und der Remote-Name in Claude Code bleiben, und leer gelassen gilt wieder der tmux-Name. Am Desktop steht das Formular „Neue Claude Code Session“ daneben, am Handy hinter „+ Neu“. Im Terminal einer Session stehen oben „Palette“, „Dateien“, „Trennen“, „Neustart“ und „Stopp“. „Trennen“ (auch am Handy) schließt nur die Verbindung, die Session läuft in tmux weiter, und „Neu verbinden“ holt sie zurück. In der Shell eines Hosts beendet „Trennen“ die Shell, denn dort liegt kein tmux dazwischen; die Verbindung wird danach nicht von selbst neu aufgebaut.
 - **Shell:** normales Terminal auf dem Host, siehe unten.
 - **Details:** bei jedem Host gleich aufgebaut: „Details“ (Prüfung: tmux, Claude Code, Claude-Login, Benutzer, Projektordner, „Neu prüfen“), „Einstellungen“ (Name, Verbindung, Projektordner, Claude-Pfad, „Bearbeiten“) und bei Fremdhosts „Host entfernen“.
 - **Sicherung:** Export und Import der Sessions dieses Hosts.
 
 **Dateien einer Session:** In der Zeile jeder Claude Code Session öffnet der Button „Dateien“ einen Datei-Explorer für den Projektordner (nie darüber hinaus). Du kannst Ordner durchblättern, Dateien herunterladen und hochladen (mehrere auf einmal, auch per Ziehen auf das Fenster; Ordner lassen sich nicht hochladen), neue Ordner anlegen, umbenennen, verschieben und löschen. Mehrfachauswahl ist möglich. Ordner und Auswahlen lädt die App als ZIP herunter (unkomprimiert, höchstens 5000 Dateien und 2 GiB). Eine vorhandene Datei wird nie stillschweigend überschrieben: Die App fragt nach (überschreiben, mit neuem Namen hochladen, überspringen). Eine hochgeladene Datei darf höchstens `MAX_UPLOAD_BYTES` groß sein (Standard 200 MB), es laufen höchstens 6 Übertragungen gleichzeitig, und eine Übertragung ohne Fortschritt bricht nach 60 Sekunden ab. Das gilt auch für Sessions auf Fremdhosts (solange der Host erreichbar ist). Fremdhosts brauchen dafür Linux mit GNU-Werkzeugen (`realpath`, `find`, `stat`, `tar`, `head`, `ln`, `mv`) und `/proc`; ein ZIP-Download bricht dort mit einem Fehler ab, wenn sich eine Datei während des Packens ändert (dann einfach erneut herunterladen).
 
-**Handy (unter 900 px):** getrennte Bildschirme mit Tab-Leiste unten: **Dashboard**, **Claude Code** (zuletzt geöffnete Session), **Einstellungen** und **Profil**. Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal: oben Zurück-Pfeil, Session-Auswahl und Status, unten die Tastenleiste mit Strg (gilt für das nächste Zeichen), Esc, Tab, Pfeilen und Enter.
+**Handy (unter 900 px):** getrennte Bildschirme mit Tab-Leiste unten: **Dashboard**, **Claude Code** (zuletzt geöffnete Session), **Einstellungen** und **Profil**. Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal: oben Zurück-Pfeil, Session-Auswahl und Status, unten die Tastenleiste mit Strg (gilt für das nächste Zeichen), Esc, Tab, Pfeilen, Enter, Einfügen und Text kopieren (zeigt den Bildschirmtext zum Markieren). In der Kopfzeile zeigen die Schaltflächen nur Symbole, der Name bleibt als Beschriftung für Screenreader. Ein senkrechter Wisch blättert im Verlauf, sobald tmux die Maus anfordert (`mouse on`).
 
 Jeder Bildschirm hat eine eigene Adresse nach dem `#` (`#/hosts`, `#/hosts/ID/sessions|shell|details|sicherung`, `#/terminal/ID`, `#/profil`, `#/einstellungen`; der Raspberry Pi hat die ID `pi`). Die Zurück-Taste von Android und das Neuladen bleiben dadurch im selben Bildschirm.
 

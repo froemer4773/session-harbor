@@ -167,6 +167,16 @@ const pi = (name: string, autostart = true) => post("/api/sessions", { name, fol
 for (const r of [await pi("webshop"), await pi("blog"), await pi("api-tests", false)]) {
   if (r.statusCode !== 201) throw new Error("Session konnte nicht angelegt werden: " + r.body);
 }
+// Ein paar erfundene Dateien im Projekt „webshop“, damit der Datei-Explorer etwas zeigt.
+const shop = path.join(projectsDir, "webshop");
+mkdirSync(path.join(shop, "src"), { recursive: true });
+mkdirSync(path.join(shop, "public"), { recursive: true });
+mkdirSync(path.join(shop, "docs"), { recursive: true });
+writeFileSync(path.join(shop, "package.json"), '{ "name": "webshop", "private": true }\n');
+writeFileSync(path.join(shop, "README.md"), "# Webshop\n\nDemo-Projekt.\n".repeat(40));
+writeFileSync(path.join(shop, "notes.txt"), "Gutschein-Codes testen\n");
+writeFileSync(path.join(shop, "screenshot.png"), Buffer.alloc(48_000, 1));
+writeFileSync(path.join(shop, "export.csv"), "id,preis\n1,9.90\n".repeat(900));
 // „api-tests“ ist beendet, damit die Liste beide Zustände zeigt.
 await post("/api/sessions/3/stop", {});
 const r2 = await post("/api/sessions", { name: "nightly-build", folder: "nightly-build", autostart: true, resume: true, hostId: "1" });

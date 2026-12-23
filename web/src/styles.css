@@ -219,6 +219,16 @@ a {
     min-width: 44px;
   }
 }
+/* Handy: „Dateien“ in der Session-Zeile nur als Symbol (Name bleibt als aria-label), damit Starten, Dateien und ⋯ in eine Zeile passen */
+@media (max-width: 899px) {
+  .session-main .btn-label {
+    display: none;
+  }
+  .session-main .btn:has(.btn-label) {
+    min-width: 44px;
+    padding: 8px 10px;
+  }
+}
 /* Handy: in der Kopfzeile von Terminal und Shell nur Symbole, der Name bleibt als aria-label/Hinweis */
 @media (max-width: 899px) {
   .term-head .btn-label {

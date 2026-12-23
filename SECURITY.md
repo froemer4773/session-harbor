@@ -1,5 +1,7 @@
 # Sicherheit
 
+**Deutsch** · [English](SECURITY.en.md)
+
 ## Was die App ist
 
 SessionHarbor gibt über den Browser Zugriff auf eine **Shell** und auf **Claude Code** auf deinen Rechnern, bei weiteren Hosts über SSH. Wer die Anmeldung überwindet, hat damit praktisch die Rechte des App-Benutzers auf allen eingerichteten Hosts. Betreibe die App entsprechend vorsichtig.
@@ -28,6 +30,8 @@ Solange es noch keinen Benutzer gibt, verlangt die Einrichtung im Browser einen 
 - **Passkeys verwalten:** Im Modus „Passwort“ ist dafür keine frische Bestätigung nötig, im Modus „nur Passkey“ schon. Wer ohnehin nur Passkeys nutzt, ist damit besser geschützt.
 - **Hosts anlegen und ändern** (Adresse, Benutzer, Claude-Pfad) verlangt eine frische Bestätigung per Passkey, weil sich darüber Befehle auf den Hosts steuern lassen.
 - **Sperre:** 5 Fehlversuche je Adresse und Benutzer sowie 20 je Benutzername insgesamt, jeweils 15 Minuten. Das schützt gegen Durchprobieren, kann aber auch den Passwort-Login eines Benutzers vorübergehend blockieren. Der Passkey-Login bleibt davon unberührt.
+- **Datei-Explorer:** Er arbeitet nur im Projektordner einer Session. Der Browser schickt nur Pfade relativ dazu, die Wurzel kommt immer aus der Datenbank, jedes Pfadteil wird geprüft und aufgelöst (kein `..`, keine Symlinks aus dem Ordner heraus), nichts wird stillschweigend überschrieben. Wer angemeldet ist, kann dort aber Dateien des Projekts lesen, ersetzen und löschen, ähnlich wie im Terminal. Auf Fremdhosts läuft das über SSH mit festen Skripten.
+- **Palette:** Die Texte der Palette liegen unverschlüsselt in der Datenbank. Keine Schlüssel oder Passwörter dort speichern.
 - **Client-Adresse:** Hinter einem Reverse Proxy vertraut die App `X-Forwarded-For` nur von Adressen im lokalen Netz (`TRUSTED_PROXIES`). Den App-Port nicht ins Internet öffnen.
 
 ## Eine Sicherheitslücke melden

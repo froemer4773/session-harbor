@@ -1,0 +1,143 @@
+# Changelog
+
+[Deutsch](CHANGELOG.md) · **English**
+
+All notable changes to SessionHarbor, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
+
+## [1.1.100] – 2026-12-23
+
+### Added
+- All buttons in a glass look: soft surface with inner light, larger rounding, and on hover they lift, brighten and cast a shadow (the primary button glows lime green, delete and stop are tinted red). Every button now has an icon (Open, Start, Stop, Restart, Files, Disconnect, Upload, Save, Sign out and so on). On the phone, the header of the terminal and the shell, and "Files" in the session row, show only the icon.
+- Sidebar: the categories "Hosts" and "Claude Code" have an icon and an arrow to expand and collapse them; their entries are indented with a small dot (green for sessions that are running). Collapsed, only one icon per area remains, without the names of hosts and sessions. A click on "Hosts" or "Claude Code" expands the sidebar and opens the category.
+- The README, the architecture document, CONTRIBUTING, SECURITY and this changelog now also exist in English (`*.en.md`, `docs/ARCHITECTURE.en.md`), with new images (German and English) and a new image for the file explorer.
+
+### Changed
+- The app icons (favicon, 192 and 512 icon, home screen) have a transparent background instead of white. The maskable icon has a dark background, because Android otherwise puts white behind transparent icons. The addresses carry `?v=N` so that browsers and installed apps load the new icons.
+- "+ Add host" and "+ New" are now "Add host" and "New" (the plus icon stands in front).
+
+### Fixed
+- The hints of the collapsed sidebar disappeared behind the content (terminal, cards). They now always sit on top.
+- On the phone, "Dashboard" stayed active in the tab bar when you opened the Claude Code sessions of a host. Now "Claude Code" lights up.
+
+## [1.1.92] – 2026-12-23
+
+### Added
+- The file explorer also works for Claude Code sessions on other hosts (list, download, upload, folders, rename, move, delete and ZIP download over SSH and `tar`). The other host needs Linux with GNU tools and `/proc`. (#17)
+
+## [1.1.77] – 2026-12-23
+
+### Changed
+- In the terminal of a Claude Code session, "Files" is at the top instead of "Rename". Rename is in the session list behind "⋯". (#16)
+
+## [1.1.75] – 2026-12-23
+
+### Added
+- File explorer per Claude Code session: the "Files" button in the session row opens a window for the project folder (never beyond it). Browse folders, download and upload files (several at once, also by dragging), create folders, rename, move, delete, and download selections and folders as ZIP. Nothing is overwritten silently. Limits: `MAX_UPLOAD_BYTES` (200 MB), ZIP 5000 files and 2 GiB, 6 transfers at the same time, 60 s idle. The reverse proxy needs `client_max_body_size 200m;`. (#15)
+
+## [1.1.56] – 2026-12-23
+
+### Changed
+- Windows (palette, clipboard, files) now sit above the whole page, also above the sidebar. (#14)
+
+## [1.1.54] – 2026-12-23
+
+### Added
+- The palette is maintained in the settings (add, edit, sort, remove). In the terminal of a session you only pick. (#13)
+
+## [1.1.52] – 2026-12-22
+
+### Added
+- Palette with your own texts for the Claude Code session: one tap inserts the text (optionally with Enter), for example for install commands of skills. The texts are stored unencrypted in the database, so do not store keys or passwords. (#12)
+- On the phone: a vertical swipe scrolls through the history (as soon as tmux requests the mouse), "Paste" and "Copy text" in the key bar.
+
+## [1.1.47] – 2026-12-22
+
+### Added
+- SessionHarbor can be installed as a web app (PWA): manifest and icons (192, 512 and maskable), so that Chrome on the desktop and on the phone offers "Install app" and opens the app in its own window or from the home screen. The settings have an "Install as an app" card with a button as soon as the browser offers the installation. Installing works only over HTTPS. There is deliberately no service worker and no offline mode, so that old files are never served after a deploy. (#9)
+
+## [1.1.43] – 2026-12-22
+
+### Added
+- `CHANGELOG.md` with retroactively calculated versions and GitHub releases. (#6)
+- Version number `MAJOR.MINOR.PATCH` (PATCH = number of commits). It is shown at the bottom of the sidebar and in the settings in the "About SessionHarbor" card (with commit and build date). If the version on the server is newer than that of the loaded page after a deploy, the hint "Reload" appears. `GET /api/version` returns it behind the sign-in. (#7)
+
+### Changed
+- `setup.sh` clones with the full history (before: `--depth 1`), and `deploy.sh` fetches the history of an older shallow clone, because otherwise the number of commits is not known. (#7)
+
+## [1.1.39] – 2026-12-22
+
+### Changed
+- The plus sign next to "Claude Code" in the left navigation is removed. You create new sessions in the "Claude Code sessions" tab of a host, on the phone with "+ New". (#5)
+
+## [1.1.37] – 2026-12-22
+
+### Added
+- Sessions can be renamed in the app. This changes only the display name (navigation, list, terminal header, search); the tmux name and the remote name in Claude Code stay. The display name is also part of the backup. (#4)
+- "Disconnect" in the terminal of a Claude Code session and in the host shell. The connection is closed and not rebuilt automatically. For a session tmux keeps running, for the host shell the shell is ended. (#4)
+
+## [1.1.35] – 2026-12-22
+
+### Fixed
+- Error messages for a failed remote host contained German word fragments in the middle of English texts. (#3)
+
+## [1.1.33] – 2026-12-22
+
+### Changed
+- The service and the configuration file are called `session-harbor` (`session-harbor.service`, `~/.config/session-harbor.env`). `scripts/install.sh` converts an older `tmux-manager` service and the old configuration file itself at the next deploy. The database file and the backup format keep the name `tmux-manager` for historical reasons. (#2)
+
+## [1.1.31] – 2026-12-22
+
+### Added
+- The interface is bilingual: English (default) and German. The browser language is taken over, you switch on the sign-in page and in the profile, and the choice stays in the browser. (#1)
+
+### Changed
+- Server errors come as `{error, code, params?}` and are translated in the browser. New texts belong in both dictionaries under `web/src/locales/`; tests check that nothing is missing. (#1)
+
+## [1.0.16] – 2026-12-22
+
+### Changed
+- README: comparison with Remote Control, Claude Desktop, Happy, CloudCLI and tmux/SSH, screenshots of the interface, development section as a short version (details in `CONTRIBUTING.md`).
+
+### Fixed
+- `setup.sh`: options are no longer lost when restarting from the clone, the one-liner asks properly again.
+
+## [1.0.9] – 2026-12-22
+
+### Added
+- Running without HTTPS in a home network can be chosen (`INSECURE_HTTP=1`), `setup.sh` asks about it.
+
+### Fixed
+- The tab bar of the host page disappeared on "Details".
+
+## [1.0.7] – 2026-12-21
+
+### Added
+- Sidebar with icons, collapsible to a narrow bar.
+- `setup.sh` can install Claude Code after asking (`--install-claude`); installation test in a Docker container.
+
+## [1.0.4] – 2026-12-21
+
+### Added
+- Simpler installation: `setup.sh`, `doctor.sh`, first-time setup in the browser with a setup code, README quick start.
+
+## [1.0.3] – 2026-12-21
+
+### Added
+- Logo: README image, app icon in the navigation, favicon and home screen icon.
+
+## [1.0.2] – 2026-12-21
+
+### Changed
+- Security: lock-out per user and queued, proxy trust configurable, fresh confirmation for changes to hosts.
+
+## [1.0.1] – 2026-12-21
+
+First public state. Scope:
+
+- Create, start, stop, restart and delete Claude Code sessions (`claude --remote-control`, running in tmux); autostart when the app starts, resuming after a reboot, adopting existing projects.
+- Terminal in the browser (xterm.js, WebSocket) on the desktop and on the phone, with a key bar.
+- Sign-in with password and passkey; the sign-in mode can be switched on the host.
+- Further Linux hosts over SSH: shell and Claude Code sessions; the app is not tied to one host.
+- Host display (tmux, Claude Code, sign-in status), backup as a file (export/import).

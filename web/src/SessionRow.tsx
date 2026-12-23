@@ -58,7 +58,7 @@ export function SessionRow({ s }: { s: Session }) {
           onClick={() => setShowFiles(true)}
         >
           <Ico name="files" />
-          {t("files.open")}
+          <span className="btn-label">{t("files.open")}</span>
         </button>
         <button
           className="btn btn-ghost btn-icon"

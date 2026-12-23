@@ -1,8 +1,56 @@
 # Änderungen
 
+**Deutsch** · [English](CHANGELOG.en.md)
+
 Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
+
+## [1.1.100] – 2026-12-23
+
+### Hinzugefügt
+- Alle Schaltflächen im Glas-Look: weiche Fläche mit Innenlicht, größere Rundungen, beim Überfahren Anheben, Aufhellen und Schatten (Hauptschaltfläche leuchtet limettengrün, Löschen und Stoppen sind rot getönt). Auf allen Schaltflächen steht ein Symbol (Öffnen, Starten, Stoppen, Neustart, Dateien, Trennen, Hochladen, Speichern, Abmelden und so weiter). Am Handy zeigen die Kopfzeile von Terminal und Shell sowie „Dateien“ in der Session-Zeile nur das Symbol.
+- Seitenleiste: Die Kategorien „Hosts“ und „Claude Code“ haben ein Symbol und einen Pfeil zum Auf- und Zuklappen, ihre Einträge stehen eingerückt mit kleinem Punkt (bei Sessions grün, wenn sie laufen). Eingeklappt bleibt nur ein Symbol je Bereich, ohne Namen von Hosts und Sessions. Ein Klick auf „Hosts“ oder „Claude Code“ klappt die Leiste auf und öffnet die Kategorie.
+- Die README, die Architektur, CONTRIBUTING, SECURITY und dieses Changelog gibt es jetzt auch auf Englisch (`*.en.md`, `docs/ARCHITECTURE.en.md`), mit neuen Bildern (deutsch und englisch) und einem neuen Bild für den Datei-Explorer.
+
+### Geändert
+- Die Symbole der App (Favicon, 192er und 512er Symbol, Startbildschirm) haben einen transparenten Hintergrund statt Weiß. Das Maskable-Symbol hat einen dunklen Hintergrund, weil Android bei durchsichtigen Symbolen sonst Weiß dahinterlegt. Die Adressen tragen `?v=N`, damit Browser und installierte Apps die neuen Symbole laden.
+- „+ Host hinzufügen“ und „+ Neu“ heißen jetzt „Host hinzufügen“ und „Neu“ (das Plus-Symbol steht davor).
+
+### Behoben
+- Die Hinweise der eingeklappten Seitenleiste verschwanden hinter dem Inhalt (Terminal, Karten). Sie liegen jetzt immer ganz oben.
+- Am Handy blieb in der Tab-Leiste „Dashboard“ aktiv, wenn man auf einem Host die Claude Code Sessions öffnete. Jetzt leuchtet „Claude Code“.
+
+## [1.1.92] – 2026-12-23
+
+### Hinzugefügt
+- Der Datei-Explorer arbeitet auch bei Claude Code Sessions auf Fremdhosts (Liste, Download, Upload, Ordner, Umbenennen, Verschieben, Löschen und ZIP-Download über SSH und `tar`). Der Fremdhost braucht Linux mit GNU-Werkzeugen und `/proc`. (#17)
+
+## [1.1.77] – 2026-12-23
+
+### Geändert
+- Im Terminal einer Claude Code Session steht oben „Dateien“ statt „Umbenennen“. Umbenennen liegt in der Session-Liste hinter „⋯“. (#16)
+
+## [1.1.75] – 2026-12-23
+
+### Hinzugefügt
+- Datei-Explorer je Claude Code Session: Button „Dateien“ in der Session-Zeile öffnet ein Fenster für den Projektordner (nie darüber hinaus). Ordner durchblättern, Dateien herunter- und hochladen (mehrere, auch per Ziehen), Ordner anlegen, umbenennen, verschieben, löschen, Auswahlen und Ordner als ZIP. Nichts wird stillschweigend überschrieben. Grenzen: `MAX_UPLOAD_BYTES` (200 MB), ZIP 5000 Dateien und 2 GiB, 6 Übertragungen gleichzeitig, 60 s Leerlauf. Beim Reverse Proxy ist `client_max_body_size 200m;` nötig. (#15)
+
+## [1.1.56] – 2026-12-23
+
+### Geändert
+- Fenster (Palette, Zwischenablage, Dateien) liegen über der ganzen Seite, auch über der Seitenleiste. (#14)
+
+## [1.1.54] – 2026-12-23
+
+### Hinzugefügt
+- Die Palette wird in den Einstellungen gepflegt (hinzufügen, ändern, sortieren, entfernen). Im Terminal einer Session wählt man nur noch aus. (#13)
+
+## [1.1.52] – 2026-12-22
+
+### Hinzugefügt
+- Palette mit eigenen Texten für die Claude Code Session: ein Tipp fügt den Text ein (optional mit Enter), zum Beispiel für Installationsbefehle von Skills. Texte liegen unverschlüsselt in der Datenbank, keine Schlüssel oder Passwörter speichern. (#12)
+- Am Handy: senkrechtes Wischen blättert im Verlauf (sobald tmux die Maus anfordert), „Einfügen“ und „Text kopieren“ in der Tastenleiste.
 
 ## [1.1.47] – 2026-12-22
 

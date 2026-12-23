@@ -1,5 +1,7 @@
 # Architektur
 
+**Deutsch** · [English](ARCHITECTURE.en.md)
+
 Technische Übersicht für alle, die am Code arbeiten oder ihn verstehen wollen. Bedienung und Installation stehen in der [README](../README.md).
 
 ## Überblick
@@ -117,15 +119,26 @@ Alle Routen verlangen die Anmeldung; die ändernden prüfen zusätzlich den Orig
 - `backup.ts`: `GET /api/config/export?host=ID` liefert eine JSON-Datei (`format: tmux-manager-config`, `version: 1`; nur Name, Ordner, Autostart, Resume je Session), `POST /api/config/import?host=ID` legt daraus Sessions an. Nichts wird überschrieben oder gestartet, Namen aus der Datenbank oder aus laufendem tmux werden übersprungen.
 - `host.ts`, `GET /api/host`: tmux und Claude Code (Version, Pfad), Linux-Benutzer, Login-Status von Claude (`execFile`, 10 s Zeitlimit; nur `loggedIn` und `loginExpiresAt`). Ergebnis 5 s zwischengespeichert, Abhängigkeiten über `HostDeps` austauschbar.
 
+## Palette und Zwischenablage
+
+- **Palette:** Tabelle `palette` (je Benutzer, Reihenfolge in `position`), `server/src/palette.ts` mit `GET /api/palette` und `PUT /api/palette` (ersetzt die ganze Liste atomar; höchstens 100 Einträge, Beschriftung bis 60 und Text bis 2000 Zeichen, Steuerzeichen außer Tabulator und Zeilenumbruch werden abgelehnt, weil sie beim Einfügen wie Tastendrücke wirken würden). Frontend: `PaletteSheet.tsx` (Blatt im Terminal), `PaletteEditor.tsx` (Verwaltung in den Einstellungen), `paletteApi.ts`, `paletteEdit.ts` (reine Hilfen). Die Texte liegen unverschlüsselt in der Datenbank, Schlüssel und Passwörter gehören dort nicht hin.
+- **Zwischenablage im Terminal:** `ClipboardSheet.tsx` und die Tastenleiste in `TerminalCore.tsx`. „Text kopieren“ zeigt den Bildschirmtext zum Markieren (umbrochene Zeilen werden zusammengefügt, `terminalGestures.ts`), „Einfügen“ sendet Text per `term.paste`. Ein senkrechter Wisch wird zu Mausrad-Ereignissen, sobald tmux die Maus anfordert.
+
 ## Frontend
 
 `main.tsx` (Anmeldestatus, wählt den Bildschirm), `router.ts` (Adressen nach dem `#`), `useSessions.tsx` und `useHosts.tsx` (gemeinsame Listen), `Shell.tsx` (Seitenleiste am Desktop, Tab-Leiste am Handy), `HostScreen.tsx` (Reiter eines Hosts), `TerminalView.tsx`, `Login.tsx`. Schriften (Manrope, JetBrains Mono) kommen über `@fontsource` aus dem Bundle, nicht von einem Drittanbieter. Unschärfe (`backdrop-filter`) nur auf großen Flächen, der Terminalbereich bleibt deckend. Status steht immer auch als Text.
+
+**Seitenleiste** (`Shell.tsx`, Stile in `styles.css`): Dashboard, die Kategorien „Hosts“ und „Claude Code“ (Symbol, Titel, Pfeil, `GroupHead`; Unterpunkte mit kleinem Punkt, bei Sessions grün für „läuft“), unten Einstellungen und Profil. Eingeklappt (`.shell.rail`, Strg+B oder Griff am Rand, Wahl in `localStorage` unter `sh-nav-rail`, unter 1100 px von selbst) bleibt ein Symbol je Bereich und es werden keine Unterpunkte gezeichnet; ein Klick auf ein Kategorie-Symbol klappt die Leiste auf und öffnet die Kategorie. Die Hinweise beim Überfahren (`data-tip`) liegen über dem Inhalt: Die Seitenleiste hat `z-index: 30` (unter Dialogen mit 50), weil Glasflächen und Terminal im Inhalt eigene Ebenen bilden. Am Handy markiert die Tab-Leiste „Claude Code“ auch auf den Reitern Sessions und Neu eines Hosts.
+
+**Schaltflächen** (`.btn` in `styles.css`): Glas-Look mit weicher Fläche, Innenlicht und Hover-Effekt (anheben, aufhellen, Schatten; bei „Bewegung reduzieren“ ohne Animation), Varianten `btn-primary` (Limette), `btn-danger`, `btn-ghost`, `btn-icon`. Symbole kommen aus `BtnIcon.tsx` (`<Ico name="…" />`, Strichsymbole mit `currentColor`, rein dekorativ). In den Kopfzeilen von Terminal und Shell und beim „Dateien“-Knopf der Session-Zeile zeigt das Handy nur das Symbol (`.btn-label` ist dort ausgeblendet, der Name bleibt als `aria-label` bzw. `title`).
+
+**Symbole der App:** `web/public/` enthält `favicon.png`/`favicon.ico` und `icon-192.png`/`icon-512.png` mit transparentem Hintergrund, `apple-touch-icon.png` ebenfalls (iOS legt Schwarz dahinter) und `icon-maskable-512.png` mit dunklem Hintergrund (`#0b0b0b`), weil Android sonst Weiß hinter das Symbol legt. Die Adressen in `index.html` und `manifest.webmanifest` tragen `?v=N`; bei neuen Symbolen N erhöhen, damit Browser und installierte Apps sie neu laden.
 
 Begriffe in der Oberfläche: Was die App startet, heißt **Claude Code Session**, „Shell“ ist das Host-Terminal; tmux steht nur in den Host-Details und als Hinweis, wenn es fehlt.
 
 ## Sprachen
 
-Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und Doku bleiben deutsch.
+Die Oberfläche ist zweisprachig (Englisch und Deutsch). Kommentare und Tests sind deutsch. Die Doku gibt es in beiden Sprachen: `README.md`/`README.en.md`, `CHANGELOG.md`/`CHANGELOG.en.md`, `CONTRIBUTING.md`/`CONTRIBUTING.en.md`, `SECURITY.md`/`SECURITY.en.md` und diese Datei/`ARCHITECTURE.en.md`. Wer eine ändert, ändert die andere mit.
 
 - Wörterbücher: `web/src/locales/en.ts` (Vorlage, legt die Schlüssel fest) und `de.ts`.
 - `web/src/i18n.ts` wählt die Sprache: gespeicherte Wahl (`localStorage`, Schlüssel `lang`), sonst Browsersprache, sonst Englisch. `LanguageContext.tsx` stellt `useT()` bereit; jede Komponente mit sichtbarem Text ruft es auf.
@@ -138,7 +151,7 @@ Die Oberfläche ist zweisprachig (Englisch und Deutsch), Kommentare, Tests und D
 
 - Ohne erreichbares tmux liefert `GET /api/sessions` 500, die Oberfläche zeigt dann dauerhaft „lade …“.
 - Die Installationsanleitung ist auf Raspberry Pi OS (Debian 12, aarch64) erprobt, nicht auf anderen Distributionen.
-- Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`), Server-Logs und Doku bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
+- Pi-Skripte (`create-admin`, `login-mode`, `ssh-check`) und Server-Logs bleiben deutsch; `ssh-check` gibt den englischen `hint` aus.
 - Sessions auf Fremdhosts sind mit Attrappen getestet, nur teilweise gegen echte Hosts.
 - Dateien auf Fremdhosts: Bricht der ZIP-Strom nach den ersten Bytes ab (Datei während des Packens geändert), kann die Probe das nicht vorab sehen; der Browser meldet dann einen fehlgeschlagenen Download, der Hinweis dazu (`files.zipHintRemote`, unter den Aktionsknöpfen des Datei-Blatts, nur für Sessions, die nicht auf dem Pi liegen) rät zum erneuten Herunterladen.
 - Dateien, TOCTOU: Node hat kein `openat`. Zwischen Prüfung und Zugriff kann ein anderer Prozess einen Pfad austauschen. Ausnutzbar ist das nur von einem Prozess desselben Linux-Benutzers, der ohnehin dieselben Rechte hat; `O_NOFOLLOW` beim Lesen verkleinert das Fenster.

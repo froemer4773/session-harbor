@@ -1,11 +1,13 @@
 # Mitmachen
 
+**Deutsch** · [English](CONTRIBUTING.en.md)
+
 Fehlermeldungen, Ideen und Verbesserungen sind willkommen.
 
 - **Fehler und Wünsche:** als Issue, mit der Version, dem System (Distribution, Node-, tmux-Version) und – wenn möglich – den Schritten zum Nachstellen und dem Log (`journalctl --user -u session-harbor`). **Bitte keine Zugangsdaten, Schlüssel, Hostnamen oder Adressen in Issues posten.**
 - **Sicherheitslücken:** nicht öffentlich, siehe [SECURITY.md](SECURITY.md).
 - **Code:** Vor größeren Änderungen bitte zuerst ein Issue. Regeln für den Code stehen in [CLAUDE.md](CLAUDE.md), der Aufbau in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md). Vor dem Pull Request müssen `npm run check`, `npm test` und `npm run build` fehlerfrei laufen (Node ≥ 22). Tests nutzen Attrappen und starten nie echtes tmux oder ssh.
-- **Sprache:** Oberfläche, Kommentare und Doku sind deutsch. Issues und Pull Requests sind auf Deutsch oder Englisch möglich.
+- **Sprache:** Die Oberfläche ist zweisprachig (Englisch und Deutsch, neue Texte immer in beiden Wörterbüchern unter `web/src/locales/`). Kommentare und Tests sind deutsch. Die Doku gibt es auf Deutsch und Englisch; wer eine Fassung ändert, ändert die andere mit. Issues und Pull Requests sind auf Deutsch oder Englisch möglich.
 
 ## Entwickeln
 
@@ -21,7 +23,7 @@ npm run dev -w server   # und in einem zweiten Terminal:
 npm run dev -w web      # Vite leitet /api an Port 3100 weiter
 ```
 
-Bilder für diese README neu aufnehmen (nach Änderungen an der Oberfläche): `npm run build`, dann den Demo-Server mit erfundenen Daten starten (`cd server && npx tsx ../scripts/screenshots/demo-server.mts`) und in einem zweiten Terminal `node scripts/screenshots/take.mjs`. Dafür braucht es `playwright-core` und ein Chromium (Hinweise im Kopf von `take.mjs`).
+Bilder für die README neu aufnehmen (nach Änderungen an der Oberfläche): `npm run build`, dann den Demo-Server mit erfundenen Daten starten (`cd server && npx tsx ../scripts/screenshots/demo-server.mts`) und in einem zweiten Terminal `node scripts/screenshots/take.mjs` (ohne Argument entstehen die deutschen Bilder in `docs/images/` und die englischen in `docs/images/en/`; mit `[URL] [de|en]` nur eine Sprache). Dafür braucht es `playwright-core` und ein Chromium (Hinweise im Kopf von `take.mjs`).
 
 Installation testen (braucht Docker): `./scripts/test-install.sh` startet ein frisches Debian 12 mit systemd in einem Wegwerf-Container, führt dort `setup.sh` aus und prüft Dienst, Ersteinrichtung im Browser, `doctor` und einen zweiten Lauf (Download rund 500 MB, einige Minuten, auf dem Rechner bleibt nichts zurück). Mit `--github` testet er den ganzen Weg wie ein neuer Benutzer: Einzeiler aus der README, Programm per `git clone` von GitHub (prüft den gepushten Stand von `main`); mit `--keep` bleibt der Container zum Nachsehen.
 
