@@ -29,6 +29,7 @@ export function PaletteEditor() {
     };
   }, [t]);
 
+  const complete = draft.every(isComplete);
   const changed = saved !== null && JSON.stringify(saved) !== JSON.stringify(draft);
 
   async function save() {
@@ -54,6 +55,15 @@ export function PaletteEditor() {
       {saved === null && !msg && <p className="muted">{t("palette.loading")}</p>}
       {saved !== null && (
         <div className="palette-list">
+          <div className="clip-actions">
+            <button className="btn btn-primary" disabled={busy || !changed || !complete} onClick={() => void save()}>
+              {t("palette.save")}
+            </button>
+            <button className="btn btn-ghost" disabled={busy || !changed} onClick={() => { setDraft(saved); setMsg(""); }}>
+              {t("palette.discard")}
+            </button>
+          </div>
+          {changed && !complete && <p className="muted small">{t("palette.incomplete")}</p>}
           {draft.length === 0 && <p className="muted">{t("palette.emptySettings")}</p>}
           {draft.map((e, i) => (
             <div className="palette-edit" key={i}>
@@ -89,14 +99,6 @@ export function PaletteEditor() {
             {t("palette.add")}
           </button>
           <p className="muted">{t("palette.secretsHint")}</p>
-          <div className="clip-actions">
-            <button className="btn btn-primary" disabled={busy || !changed || !draft.every(isComplete)} onClick={() => void save()}>
-              {t("palette.save")}
-            </button>
-            <button className="btn btn-ghost" disabled={busy || !changed} onClick={() => { setDraft(saved); setMsg(""); }}>
-              {t("palette.discard")}
-            </button>
-          </div>
         </div>
       )}
       {msg && <p role={isError ? "alert" : "status"} className={isError ? "form-error" : "muted"}>{msg}</p>}

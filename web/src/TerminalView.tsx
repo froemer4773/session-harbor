@@ -92,7 +92,11 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           {t(STATUS_KEY[state])}
         </span>
         {!detached && closedCode === null && (
-          <button className="btn" title={t("palette.openTitle")} onClick={() => setPalette(true)}>
+          <button className="btn" title={t("palette.openTitle")} onClick={() => {
+              // Die Bildschirmtastatur schließen, damit das Blatt Platz hat.
+              (document.activeElement as HTMLElement | null)?.blur?.();
+              setPalette(true);
+            }}>
             {t("palette.open")}
           </button>
         )}
