@@ -277,7 +277,29 @@ done
 // -f -: immer nach stdout (eine gesetzte TAPE-Variable des Hosts darf nichts umlenken, TAR_OPTIONS ebenso, beide sind
 // im Vorspann gelöscht). Kein --ignore-failed-read: Gelöschtes, nicht Lesbares, Gekürztes oder Gewachsenes lässt tar mit
 // Exit ≠ 0 enden (set -e), und das Skript bricht ab.
-const ARCHIVE_TAR = `${PRELUDE}ARGS=
+const ARCHIVE_TAR = `${PRELUDE}# Kein eval: feste Umleitungen je Kennung, der Ordnername steht immer in Anführungszeichen und wird nie als Code gelesen.
+openfd() {
+  case "$1" in
+    4) exec 4<"$DIR";;
+    5) exec 5<"$DIR";;
+    6) exec 6<"$DIR";;
+    7) exec 7<"$DIR";;
+    8) exec 8<"$DIR";;
+    9) exec 9<"$DIR";;
+    *) exit 1;;
+  esac
+}
+closefd() {
+  case "$1" in
+    4) exec 4<&-;;
+    5) exec 5<&-;;
+    6) exec 6<&-;;
+    7) exec 7<&-;;
+    8) exec 8<&-;;
+    9) exec 9<&-;;
+  esac
+}
+ARGS=
 NF=0
 NFD=0
 flush() {
@@ -288,10 +310,12 @@ flush() {
     IFS=$_ifs
     ARGS=
     NF=0
+    # Nicht aus einem Projektordner starten: Ein leerer oder „.“-Eintrag im PATH des Hosts fände sonst ein Programm namens tar darin.
+    cd /
     tar -c --no-recursion --hard-dereference --no-unquote --format=gnu -b 1 -f - "$@" </dev/null
   fi
   while [ "$NFD" -gt 0 ]; do
-    eval "exec $((NFD + 3))<&-"
+    closefd $((NFD + 3))
     NFD=$((NFD - 1))
   done
   ARGS=
@@ -307,8 +331,14 @@ while IFS= read -r LINE; do
       REL=\${LINE#D }
       DIR=$ROOT
       if [ -n "$REL" ]; then DIR=$R/$REL; fi
-      eval "exec $FD<\"\$DIR\""
-      cd -P /proc/self/fd/$FD || exit 45
+      # Kein Ordner mehr? Dann gar nicht erst öffnen (eine FIFO an der Stelle ließe das Öffnen hängen). Die Fehler wie sonst:
+      # fehlt der Pfad 42, ist es kein Ordner 45, sonst (keine Rechte) 1. Ein Rest-Rennen bis zum Öffnen bleibt ein ioError.
+      if [ ! -d "$DIR" ]; then
+        if [ -e "$DIR" ]; then exit 45; fi
+        rpfail "$DIR"
+      fi
+      openfd "$FD"
+      cd -P /proc/self/fd/$FD || exit 1
       inside "$PWD" || exit 41
       ARGS="$ARGS\${ARGS:+$NL}-C$NL/proc/self/fd/$FD";;
     "F "*)

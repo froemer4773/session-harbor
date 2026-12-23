@@ -889,6 +889,91 @@ done`);
       for (let i = 0; i < 620; i++) expect(got[`viel/n${i}`]).toBe(`v${i}`);
     });
 
+    it("Ordnernamen mit Shell-Sonderzeichen werden nie als Befehl ausgeführt (kein Kanarienvogel entsteht), auch verschachtelt und in mehreren Läufen", async () => {
+      const canary = (n: string) => path.join(base, `KANARIE-${n}`);
+      const home = path.join(base, "home");
+      mkdirSync(home);
+      const ssh = new ShSsh({ HOME: home, CA: canary("a"), CB: canary("b"), CC: canary("c"), CD: canary("d"), CE: canary("e") });
+      const names = [
+        "mit leer",
+        ";touch $CA;",
+        "$(touch $CB)",
+        "`touch $CC`",
+        "it's",
+        'say "hi"',
+        "a&b",
+        "a|b",
+        "stern*",
+        "[a]",
+        "-fuehrend",
+        "=eq:colon",
+        "hinten ",
+        "&& touch $CD &&",
+        "$CE",
+        "${CE}",
+      ];
+      const expected: Record<string, string> = {};
+      for (const [i, n] of names.entries()) {
+        mkdirSync(inRoot(n));
+        put(`${n}/f`, `inhalt ${i}`);
+        expected[`${n}/f`] = `inhalt ${i}`;
+      }
+      mkdirSync(inRoot("aussen", ";touch $CA;", "innen $(touch $CB)"), { recursive: true });
+      put("aussen/;touch $CA;/innen $(touch $CB)/g", "tief");
+      expected["aussen/;touch $CA;/innen $(touch $CB)/g"] = "tief";
+      const rels = [...names.map((n) => [n]), ["aussen"]]; // 17 Ordner: mehrere tar-Läufe zu je 6
+      expect(await zipped(viaSh(root, ssh), rels)).toEqual(expected);
+      expect(readdirSync(base).filter((n) => n.startsWith("KANARIE"))).toEqual([]);
+      for (const dir of [root, home, process.cwd(), "/"]) expect(readdirSync(dir).filter((n) => /KANARIE|^CANARY/.test(n)), dir).toEqual([]);
+    });
+
+    it("ein Programm namens tar im Projekt wird nie ausgeführt, auch nicht bei leerem PATH-Eintrag", async () => {
+      const canary = path.join(base, "KANARIE-tar");
+      mkdirSync(inRoot("d"));
+      put("d/f", "inhalt");
+      put("d/tar", `#!/bin/sh\ntouch '${canary}'\n`);
+      chmodSync(inRoot("d", "tar"), 0o755);
+      const ssh = new ShSsh({ PATH: `:${process.env.PATH}` }); // der leere Eintrag steht für den aktuellen Ordner
+      expect(Object.keys(await zipped(viaSh(root, ssh), [["d"]])).sort()).toEqual(["d/f", "d/tar"]);
+      expect(existsSync(canary)).toBe(false);
+    });
+
+    describe("ein aufgelisteter Ordner ändert sich vor dem Packen: genaue Fehler, kein Hängen", () => {
+      /** Ein vorgeschaltetes find, das nach der Liste `change` ausführt (vor dem Start von tar). */
+      function changeAfterList(change: string): SessionFiles {
+        standIn("find", `${realFind} "$@" || exit $?\n${change}\nexit 0`);
+        return withStandIns(20_000);
+      }
+      beforeEach(() => {
+        mkdirSync(inRoot("d"));
+        put("d/f");
+      });
+
+      it("durch eine FIFO ersetzt: notADirectory, schnell", async () => {
+        const files = changeAfterList(`rm -r '${inRoot("d")}'; mkfifo '${inRoot("d")}'`);
+        const started = Date.now();
+        expect(await code(zipped(files, [["d"]]))).toBe("notADirectory");
+        expect(Date.now() - started).toBeLessThan(10_000); // ohne die Prüfung blockierte das Öffnen bis zum Leerlauf
+      });
+
+      it("gelöscht: notFound", async () => {
+        expect(await code(zipped(changeAfterList(`rm -r '${inRoot("d")}'`), [["d"]]))).toBe("notFound");
+      });
+
+      it("durch eine Datei ersetzt: notADirectory", async () => {
+        expect(await code(zipped(changeAfterList(`rm -r '${inRoot("d")}'; echo x > '${inRoot("d")}'`), [["d"]]))).toBe("notADirectory");
+      });
+
+      it.skipIf(process.getuid?.() === 0)("ohne Zugriffsrecht (als Root immer erlaubt, daher übersprungen): ioError, nicht notADirectory", async () => {
+        for (const mode of ["000", "400", "100"]) {
+          chmodSync(inRoot("d"), 0o700);
+          const files = changeAfterList(`chmod ${mode} '${inRoot("d")}'`);
+          expect(await code(zipped(files, [["d"]])), mode).toBe("ioError");
+          chmodSync(inRoot("d"), 0o700);
+        }
+      });
+    });
+
     it("TAR_OPTIONS und TAPE des Hosts ändern nichts: kein Folgen von Symlinks, keine Ausgabe in eine Datei", async () => {
       writeFileSync(path.join(base, "geheim"), "geheim-geheim");
       put("a", "abcdefghijklm");
