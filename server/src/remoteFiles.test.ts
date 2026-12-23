@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
@@ -584,12 +584,154 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(await code(zipped(withBrokenTar(`${tarPath} "$@" | head -c 700`), [["a"]]))).toBe("ioError"); // mitten in den Daten
     });
 
-    it("eine nach der Liste gelöschte Datei fehlt im ZIP, tar endet mit Exit 0", async () => {
+    // Vereinbarter Unterschied zu lokal: Remote bricht bei jeder Änderung während des Packens ab (fail closed), lokal entfällt
+    // eine gelöschte Datei und eine gekürzte kommt mit den gelesenen Bytes ins ZIP. Eine Wiederholung des Downloads ist
+    // billig, ein stiller Datenfehler nicht.
+    it("eine nach der Liste gelöschte Datei bricht den Strom ab (Unterschied zu lokal)", async () => {
       put("a", "a");
       put("b", "b");
       put("c", "c");
       const { files } = withTarHook(`rm -f '${inRoot("b")}'`);
-      expect(await zipped(files, [["a"], ["b"], ["c"]])).toEqual({ a: "a", c: "c" });
+      expect(await code(zipped(files, [["a"], ["b"], ["c"]]))).toBe("ioError");
+    });
+
+    it.skipIf(process.getuid?.() === 0)("eine nach der Liste unlesbar gewordene Datei bricht ab (Root liest alles, daher übersprungen)", async () => {
+      put("a", "a");
+      put("b", "b");
+      const { files } = withTarHook(`chmod 0 '${inRoot("b")}'`);
+      expect(await code(zipped(files, [["a"], ["b"]]))).toBe("ioError");
+    });
+
+    /** Liest das ZIP und führt `change` nach dem dritten Stück aus: Dann steckt tar mitten in einer großen Datei fest. */
+    async function failsWhile(change: () => void, files: SessionFiles, ...rels: string[][]) {
+      const chunks: Buffer[] = [];
+      let err: unknown;
+      try {
+        let n = 0;
+        for await (const c of files.archive(rels)) {
+          if (++n === 3) change();
+          chunks.push(c as Buffer);
+        }
+      } catch (e) {
+        err = e;
+      }
+      return { err, zip: Buffer.concat(chunks) };
+    }
+    const big = () => Buffer.alloc(32 * 1024 * 1024, 7);
+
+    it("eine beim Packen gekürzte Datei bricht ab, kein gültiges ZIP mit Nullen (Unterschied zu lokal)", async () => {
+      writeFileSync(inRoot("a"), big());
+      put("b", "b");
+      const { err, zip } = await failsWhile(() => truncateSync(inRoot("a"), 1024 * 1024), viaSh(root), ["a"], ["b"]);
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(() => readZip(zip)).toThrow();
+    });
+
+    it("eine beim Packen gewachsene Datei bricht ab (Unterschied zu lokal)", async () => {
+      writeFileSync(inRoot("a"), big());
+      put("b", "b");
+      const { err } = await failsWhile(() => appendFileSync(inRoot("a"), "mehr"), viaSh(root), ["a"], ["b"]);
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+    });
+
+    it("eine beim Packen gelöschte Datei, die tar noch nicht erreicht hat, bricht ab (Unterschied zu lokal)", async () => {
+      writeFileSync(inRoot("a"), big());
+      put("b", "b");
+      const { err, zip } = await failsWhile(() => rmSync(inRoot("b")), viaSh(root), ["a"], ["b"]);
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" }); // tar meldet die fehlende Datei mit Exit ≠ 0
+      expect(() => readZip(zip)).toThrow();
+    });
+
+    describe("ein Elternordner wird gegen einen Symlink nach draußen getauscht", () => {
+      const outsideDir = () => path.join(base, "draussen");
+      beforeEach(() => {
+        mkdirSync(outsideDir());
+        writeFileSync(path.join(outsideDir(), "a"), "AUSSEN-GEHEIM");
+        writeFileSync(path.join(outsideDir(), "x"), "AUSSEN-GEHEIM");
+      });
+      const swap = (name: string) => {
+        renameSync(inRoot(name), inRoot(`${name}.alt`));
+        symlinkSync(outsideDir(), inRoot(name));
+      };
+
+      it("zwischen Liste und tar: outsideRoot, nichts von draußen im Strom", async () => {
+        mkdirSync(inRoot("d"));
+        writeFileSync(inRoot("d", "a"), "i".repeat(13)); // gleiche Länge wie das Ziel draußen
+        // Ein vorgeschaltetes find tauscht den Ordner, nachdem die Liste fertig ist (vor dem Start von tar).
+        const realFind = spawnSync("sh", ["-c", "command -v find"], { encoding: "utf8" }).stdout.trim();
+        writeFileSync(path.join(bin, "find"), `#!/bin/sh\n${realFind} "$@" || exit $?\nmv '${inRoot("d")}' '${inRoot("d.alt")}' 2>/dev/null && ln -s '${outsideDir()}' '${inRoot("d")}'\nexit 0\n`);
+        chmodSync(path.join(bin, "find"), 0o755);
+        const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
+        const { err, zip } = await failsWhile(() => {}, files, ["d"]);
+        expect(err).toMatchObject({ name: "FilesError", code: "outsideRoot" });
+        expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
+      });
+
+      it("mitten im Strom, bevor tar den Ordner erreicht: outsideRoot", async () => {
+        mkdirSync(inRoot("d"));
+        mkdirSync(inRoot("e"));
+        writeFileSync(inRoot("d", "a"), big());
+        writeFileSync(inRoot("e", "x"), "i".repeat(13)); // gleiche Länge wie das Ziel draußen
+        const { err, zip } = await failsWhile(() => swap("e"), viaSh(root), ["d"], ["e"]);
+        expect(err).toMatchObject({ name: "FilesError", code: "outsideRoot" });
+        expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
+      });
+
+      it("mitten im Strom im Ordner, den tar schon geöffnet hat: gepackt wird der geprüfte Ordner, nie der von draußen", async () => {
+        mkdirSync(inRoot("d"));
+        writeFileSync(inRoot("d", "a"), big());
+        writeFileSync(inRoot("d", "b"), "i".repeat(13)); // gleiche Länge wie das Ziel draußen
+        writeFileSync(path.join(outsideDir(), "b"), "AUSSEN-GEHEIM");
+        const { err, zip } = await failsWhile(() => swap("d"), viaSh(root), ["d"]);
+        expect(err).toBeUndefined();
+        const entries = Object.fromEntries(readZip(zip).map((e) => [e.name, e.data.length]));
+        expect(entries).toEqual({ "d/a": 32 * 1024 * 1024, "d/b": 13 });
+        expect(zip.includes("AUSSEN-GEHEIM")).toBe(false);
+      });
+    });
+
+    it("beendet tar sofort, wenn der Strom zerstört wird, auch wenn tar hängt", async () => {
+      put("a", "a");
+      writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nsleep 30\n");
+      chmodSync(path.join(bin, "tar"), 0o755);
+      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
+      const zip = files.archive([["a"]]);
+      zip.on("error", () => {});
+      zip.resume();
+      await new Promise((r) => setTimeout(r, 400)); // Liste fertig, tar hängt
+      const started = Date.now();
+      await new Promise<void>((resolve) => {
+        zip.once("close", () => resolve());
+        zip.destroy();
+      });
+      expect(Date.now() - started).toBeLessThan(1500);
+      spawnSync("pkill", ["-f", `${bin}/tar`]); // der Attrappen-Prozess hängt unter sh -c, nicht unter ssh: hier aufräumen
+    });
+
+    it("ein Baum über der Dateigrenze ergibt tooLarge, sobald die Grenze erreicht ist, auch wenn die Liste danach hängt", async () => {
+      mkdirSync(inRoot("d"));
+      for (let i = 0; i < 6; i++) put(`d/f${i}`);
+      // find liefert alles und bleibt dann hängen (sleep hält die Leitung offen): ein Durchlauf bis zum Ende wäre ioError
+      writeFileSync(path.join(bin, "find"), `#!/bin/sh\n${spawnSync("sh", ["-c", "command -v find"], { encoding: "utf8" }).stdout.trim()} "$@"\nsleep 30\n`);
+      chmodSync(path.join(bin, "find"), 0o755);
+      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }), 800);
+      const started = Date.now();
+      expect(await code(collect(files.archive([["d"]], { maxFiles: 5, maxBytes: 1e9 })))).toBe("tooLarge");
+      expect(Date.now() - started).toBeLessThan(700);
+    });
+
+    it("die Liste darf länger als die Leerlauffrist dauern, solange Daten kommen", async () => {
+      mkdirSync(inRoot("d"));
+      writeFileSync(path.join(bin, "find"), `#!/bin/sh
+for i in 1 2 3 4 5 6; do
+  if [ "$i" = 1 ]; then printf 'r\\0d\\0%s\\0%s\\0\\0' 0 1; fi
+  printf 'r\\0d\\0%s\\0%s\\0%s\\0' 0 1 "s$i"
+  sleep 0.25
+done
+`);
+      chmodSync(path.join(bin, "find"), 0o755);
+      const files = viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }), 600);
+      expect(Object.keys(await zipped(files, [["d"]])).sort()).toEqual(["d/s1/", "d/s2/", "d/s3/", "d/s4/", "d/s5/", "d/s6/"]);
     });
 
     it("eine nach der Liste geänderte Größe bricht den Strom ab", async () => {

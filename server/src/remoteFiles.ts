@@ -262,11 +262,47 @@ const ARCHIVE_LIST = `${PRELUDE}while IFS= read -r REL; do
 done
 `;
 
-// Packt die Dateien aus der Liste (stdin, NUL-getrennt, relativ zur Wurzel, mit „./“ davor: so wird kein Name zur Option).
-// --no-recursion: nur genau diese Namen; --hard-dereference: Hardlinks mit vollem Inhalt statt als Verweis;
-// --ignore-failed-read: eine inzwischen gelöschte Datei fehlt nur im Strom (Exit 0), der Aufrufer überspringt sie;
-// --no-unquote: Namen werden nicht umgedeutet. Ändert sich eine Datei beim Lesen, endet tar mit Exit 1.
-const ARCHIVE_TAR = `${PRELUDE}exec tar --null --no-recursion --hard-dereference --ignore-failed-read --no-unquote --format=gnu -C "$ROOT" -T - -cf -
+// Packt die Dateien, ordnerweise. stdin (Zeilen, Namen enthalten nie einen Zeilenumbruch): `D ORDNER` (relativ zur Wurzel,
+// leer = Wurzel) beginnt eine Gruppe, `F NAME` fügt ihr eine Datei hinzu. Je Gruppe wird der Ordner Teil für Teil mit
+// realpath aufgelöst (unter der Wurzel, sonst 41), dann EINMAL geöffnet (Kennung 4) und über /proc/self/fd/4 gegen die Wurzel
+// geprüft: Gepackt wird aus genau diesem geprüften Ordner (`tar -C /proc/self/fd/4`), nicht aus einem Pfad, den jemand
+// inzwischen durch einen Symlink ersetzt haben kann. Das letzte Teil folgt tar nie (kein -h, O_NOFOLLOW; ein Symlink,
+// Ordner oder eine FIFO an dieser Stelle wird als solcher archiviert und vom Leser als Änderung abgelehnt).
+// --no-recursion: nur genau diese Namen, mit „./“ davor (kein Name wird zur Option); --hard-dereference: Hardlinks mit
+// vollem Inhalt; --no-unquote: Namen werden nicht umgedeutet; -b 1: kein Auffüllen, jede Gruppe endet nach zwei Nullblöcken
+// (der Leser setzt die Gruppen hintereinander). Kein --ignore-failed-read: Gelöschtes, nicht Lesbares, Gekürztes oder
+// Gewachsenes lässt tar mit Exit ≠ 0 enden (set -e), und das Skript bricht ab. Höchstens 500 Namen je tar (Argumentgrenze).
+const ARCHIVE_TAR = `${PRELUDE}NAMES=
+CNT=0
+flush() {
+  if [ "$CNT" -eq 0 ]; then return 0; fi
+  _ifs=$IFS
+  IFS=$NL
+  set -- $NAMES
+  IFS=$_ifs
+  NAMES=
+  CNT=0
+  tar -c --no-recursion --hard-dereference --no-unquote --format=gnu -b 1 -C /proc/self/fd/4 -- "$@" </dev/null
+}
+while IFS= read -r LINE; do
+  case "$LINE" in
+    "D "*)
+      flush
+      exec 4<&-
+      resolve "\${LINE#D }"
+      searchable
+      exec 4<"$D" || exit 1
+      rp /proc/self/fd/4 || exit 1
+      inside "$RP" || exit 41
+      if [ ! -d /proc/self/fd/4 ]; then exit 45; fi;;
+    "F "*)
+      NAMES="$NAMES\${NAMES:+$NL}./\${LINE#F }"
+      CNT=$((CNT+1))
+      if [ "$CNT" -ge 500 ]; then flush; fi;;
+    *) exit 1;;
+  esac
+done
+flush
 `;
 
 export interface RemoteFilesDeps {
@@ -503,7 +539,8 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
   }
 
   interface PlanFile {
-    rel: string; // relativ zur Wurzel, mit „/“
+    dir: string; // Ordner relativ zur Wurzel, mit „/“ (leer = die Wurzel)
+    base: string; // Dateiname
     size: number;
   }
   interface Plan {
@@ -525,17 +562,6 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     const proc = await start(ARCHIVE_LIST);
     proc.stdin.on("error", () => {});
     proc.stdin.end(unique.map((r) => `${joinRel(r)}\n`).join(""));
-    const out = await collect(proc);
-
-    const f: Buffer[] = [];
-    for (let from = 0; from < out.length; ) {
-      const end = out.indexOf(0, from);
-      if (end < 0) throw new FilesError("ioError", "unexpected answer");
-      f.push(out.subarray(from, end));
-      from = end + 1;
-    }
-    if (f.length % 5 !== 0) throw new FilesError("ioError", "unexpected answer");
-
     const items: Plan["items"] = [];
     const topNames = new Set<string>();
     let top = -1;
@@ -546,8 +572,9 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     let count = 0;
     let bytes = 0;
 
-    for (let i = 0; i < f.length; i += 5) {
-      const [flag, y, size, mtime, pathRaw] = f.slice(i, i + 5).map((b) => b.toString("latin1"));
+    /** Ein Fund (5 Felder). Die Grenzen werden sofort geprüft, damit ein riesiger Baum nicht erst ganz übertragen wird. */
+    function consume(f: Buffer[]): void {
+      const [flag, y, size, mtime] = f.slice(0, 4).map((b) => b.toString("latin1"));
       if (flag === "=") {
         top++;
         const rel = unique[top];
@@ -559,17 +586,17 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
           if (topNames.has(topName)) throw new FilesError("exists", "target already exists");
           topNames.add(topName);
         }
-        continue;
+        return;
       }
-      if (top < 0 || skipTop) continue;
+      if (top < 0 || skipTop) return;
       let sub: string;
       try {
-        sub = utf8.decode(f[i + 4]);
+        sub = utf8.decode(f[4]);
       } catch {
-        continue; // kein gültiges UTF-8: nicht ansprechbar
+        return; // kein gültiges UTF-8: nicht ansprechbar
       }
       const parts = sub === "" ? [] : sub.split("/");
-      if (parts.some((p) => isPartName(p) || !isAddressable(p))) continue;
+      if (parts.some((p) => isPartName(p) || !isAddressable(p))) return;
       const rel = [...unique[top]!, ...parts];
       const name = [topName, ...parts].join("/");
       const mtimeMs = Math.round(parseFloat(mtime) * 1000);
@@ -578,7 +605,7 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         if (flag !== "r") throw new FilesError("ioError", "file is not readable");
         count++;
         bytes += Number(size);
-        items.push({ name, mtime: mtimeMs, file: { rel: joinRel(rel), size: Number(size) } });
+        items.push({ name, mtime: mtimeMs, file: { dir: joinRel(rel.slice(0, -1)), base: rel[rel.length - 1], size: Number(size) } });
         if (parts.length > 0) withChild.add([topName, ...parts.slice(0, -1)].join("/"));
       } else if (y === "d") {
         dirs.push({ name, mtime: mtimeMs });
@@ -587,6 +614,32 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       if (count > limits.maxFiles || bytes > limits.maxBytes || items.length + dirs.length > ZIP_MAX_ENTRIES) {
         throw new FilesError("tooLarge", "selection is too large");
       }
+    }
+
+    // Wartet je Stück höchstens `idleMs` (Leerlauf, nicht Gesamtdauer) und bricht beim Überschreiten einer Grenze ab.
+    try {
+      const chunks = proc.stdout[Symbol.asyncIterator]();
+      let buf: Buffer = Buffer.alloc(0);
+      let fields: Buffer[] = [];
+      for (;;) {
+        const r = await guard(chunks.next());
+        if (r.done) break;
+        buf = buf.length === 0 ? (r.value as Buffer) : Buffer.concat([buf, r.value as Buffer]);
+        for (let end = buf.indexOf(0); end >= 0; end = buf.indexOf(0)) {
+          fields.push(buf.subarray(0, end));
+          buf = buf.subarray(end + 1);
+          if (fields.length === 5) {
+            consume(fields);
+            fields = [];
+          }
+        }
+      }
+      if (buf.length > 0 || fields.length > 0) throw new FilesError("ioError", "unexpected answer");
+      const code = await guard(proc.exit);
+      if (code !== 0) throw exitError(code);
+    } catch (err) {
+      proc.kill();
+      throw err instanceof FilesError ? err : new FilesError("ioError", "file operation failed");
     }
     if (top + 1 !== unique.length) throw new FilesError("ioError", "unexpected answer");
 
@@ -597,34 +650,48 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
   }
 
   /**
-   * Liefert die Einträge des Plans. Für die Dateien startet beim ersten Öffnen ein tar, dem die Namen in ZIP-Reihenfolge
-   * übergeben werden; jede Datei nimmt den nächsten Eintrag aus dem Strom. Fehlt er im Strom (inzwischen gelöscht),
-   * entfällt die Datei wie lokal. Stimmt die Größe nicht mehr mit der Liste überein, oder ist es keine Datei mehr
-   * (durch Link, Ordner, FIFO ersetzt), bricht das ZIP ab: ein Teilstand wäre kein Abbild des Ordners.
+   * Liefert die Einträge des Plans. Für die Dateien startet beim ersten Öffnen ein tar-Lauf (siehe ARCHIVE_TAR); jede Datei
+   * nimmt den nächsten Eintrag aus dem Strom. Fail closed: Fehlt der Eintrag (gelöscht, tar endet früh), stimmt die Größe
+   * nicht mehr mit der Liste überein, ist es keine Datei mehr (durch Link, Ordner, FIFO ersetzt) oder endet tar mit Exit ≠ 0
+   * (gekürzt, gewachsen, nicht lesbar, Ordner nicht mehr unter der Wurzel), bricht das ZIP ab; das Verzeichnis am Ende wird
+   * dann nie geschrieben. Anders als lokal, wo Gelöschtes entfällt und Gekürztes mit den gelesenen Bytes ins ZIP kommt:
+   * Ein Download lässt sich wiederholen, ein stiller Datenfehler nicht. `onProc` meldet den Prozess, damit der Aufrufer ihn
+   * beim Schließen des Stroms sofort beenden kann.
    */
-  async function* archiveItems(plan: Plan): AsyncGenerator<ZipItem> {
+  async function* archiveItems(plan: Plan, onProc: (proc: SshProc) => void): AsyncGenerator<ZipItem> {
     const wanted = plan.items.filter((i): i is typeof i & { file: PlanFile } => "file" in i);
     let proc: SshProc | undefined;
     let entries: AsyncGenerator<TarEntry> | undefined;
-    let pending: TarEntry | undefined; // nächster Eintrag des Stroms, noch keiner Datei zugeordnet
-    let atEnd = false;
     const changed = () => new FilesError("ioError", "a file changed while packing");
 
-    async function nextEntry(): Promise<TarEntry | undefined> {
-      if (pending) return pending;
-      if (atEnd) return undefined;
+    async function nextEntry(): Promise<TarEntry> {
       if (!proc) {
         proc = await start(ARCHIVE_TAR);
+        onProc(proc);
         proc.stdin.on("error", () => {});
-        proc.stdin.end(Buffer.from(wanted.map((w) => `./${w.file.rel}\0`).join("")));
+        let last: string | undefined;
+        let text = "";
+        for (const { file } of wanted) {
+          if (file.dir !== last) text += `D ${file.dir}\n`;
+          last = file.dir;
+          text += `F ${file.base}\n`;
+        }
+        proc.stdin.end(text);
         entries = readTarEntries(proc.stdout);
       }
-      const r = await guard(entries!.next());
-      if (r.done) {
-        atEnd = true;
-        return undefined;
+      let r: IteratorResult<TarEntry>;
+      try {
+        r = await guard(entries!.next());
+      } catch (err) {
+        // Das Skript bricht mit eigenem Code ab (z. B. 41: Ordner nicht mehr unter der Wurzel); der Strom endet dann nur früh.
+        const code = await withTimeout(proc.exit, 1000, null);
+        throw code !== null && code !== 0 && code !== 255 ? exitError(code) : err;
       }
-      return (pending = r.value);
+      if (r.done) {
+        const code = await withTimeout(proc.exit, 1000, null);
+        throw code !== null && code !== 0 ? exitError(code) : changed();
+      }
+      return r.value;
     }
 
     try {
@@ -633,14 +700,12 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
           yield { name: item.name, mtime: item.mtime, dir: true };
           continue;
         }
-        const { rel, size } = item.file;
+        const { size } = item.file;
         yield {
           name: item.name,
           mtime: item.mtime,
           open: async () => {
             const entry = await translated(nextEntry);
-            if (!entry || entry.name.replace(/^\.\//, "") !== rel) return undefined; // gelöscht: tar hat sie ausgelassen
-            pending = undefined;
             if (!entry.isFile || entry.size !== size) throw changed();
             return { size, stream: entry.body };
           },
@@ -649,11 +714,8 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
       if (proc) {
         // Rest des Stroms lesen (Endblöcke), dann zählt der Exit-Code von tar.
         await translated(async () => {
-          if (pending) throw changed();
-          if (!atEnd) {
-            const r = await guard(entries!.next());
-            if (!r.done) throw changed();
-          }
+          const r = await guard(entries!.next());
+          if (!r.done) throw changed();
           const code = await guard(proc!.exit);
           if (code !== 0) throw exitError(code);
         });
@@ -784,14 +846,24 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
 
     // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
     // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
-    archive: (rels, limits = ARCHIVE_LIMITS) =>
-      zipStream(
+    archive(rels, limits = ARCHIVE_LIMITS) {
+      let tar: SshProc | undefined;
+      const zip = zipStream(
         (async function* () {
           const plan = await translated(() => archivePlan(rels, limits));
-          yield* archiveItems(plan);
+          yield* archiveItems(plan, (p) => (tar = p));
         })(),
         limits.maxBytes,
-      ),
+      );
+      // Readable.from wartet beim Zerstören auf den Generator, und der auf tar: Hängt tar, würde es bis zum Leerlauf von
+      // ssh dauern. Darum den Prozess sofort beenden, dann endet auch das Warten, und der Platz für den Datenstrom wird frei.
+      const destroy = zip._destroy.bind(zip);
+      zip._destroy = (err, done) => {
+        tar?.kill();
+        destroy(err, done);
+      };
+      return zip;
+    },
   };
   return files;
 }

@@ -242,7 +242,7 @@ function paxPath(data: Buffer): string | undefined {
 
 /**
  * Liest einen Tar-Strom (GNU oder PAX) Eintrag für Eintrag. Metadaten-Einträge (`L`, `K`, `x`, `g`) liefern nur den Namen
- * des folgenden Eintrags und werden nicht ausgegeben. Zwei Nullblöcke beenden den Strom; fehlen sie, endet der Strom
+ * des folgenden Eintrags und werden nicht ausgegeben. Zwei Nullblöcke beenden ein Archiv; folgt danach noch ein Archiv, wird es weitergelesen; fehlen sie, endet der Strom
  * früh oder stimmt eine Prüfsumme nicht, wirft der Leser einen Fehler (auch der Inhalt des laufenden Eintrags).
  */
 export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry> {
@@ -287,8 +287,14 @@ export async function* readTarEntries(input: Readable): AsyncGenerator<TarEntry>
     const head = await take(TAR_BLOCK);
     if (head.every((b) => b === 0)) {
       if (!(await take(TAR_BLOCK)).every((b) => b === 0)) throw tarBroken("end marker");
-      while (await more()) buf = Buffer.alloc(0); // Rest (Auffüllen auf die Blockgröße) lesen, damit der Aufrufer das Ende sieht
-      return;
+      // Nach den zwei Nullblöcken kommt entweder das Ende (evtl. mit Nullen zum Auffüllen der Blockgröße) oder das nächste
+      // Archiv, wenn mehrere tar-Läufe hintereinander stehen (wie `tar --ignore-zeros`). Das Ende ohne Endblöcke bleibt ein Fehler.
+      for (;;) {
+        if (buf.length === 0 && !(await more())) return;
+        if (buf[0] !== 0) break;
+        buf = buf.subarray(1);
+      }
+      continue;
     }
     if (!tarChecksumOk(head)) throw tarBroken("checksum");
     const type = String.fromCharCode(head[156]!);

@@ -195,6 +195,14 @@ describe.skipIf(process.platform === "win32")("readTarEntries", () => {
     }
   });
 
+  it("liest hintereinander stehende Archive (mehrere tar-Läufe) und Nullen zum Auffüllen am Ende", async () => {
+    const one = pack("gnu", [["a", bin(600)]]);
+    const two = pack("gnu", [["b", Buffer.alloc(0)], ["c", bin(512)]]);
+    const got = await read(Buffer.concat([one, two, Buffer.alloc(3 * 512)]));
+    expect(got.map((e) => [e.name, e.size])).toEqual([["./a", 600], ["./b", 0], ["./c", 512]]);
+    await expect(read(Buffer.concat([one, two.subarray(0, 600)]))).rejects.toMatchObject({ code: "ioError" });
+  });
+
   it("überspringt einen Eintrag, dessen Inhalt der Aufrufer nicht liest", async () => {
     const input = Readable.from([pack("gnu", files)]);
     const sizes: number[] = [];
