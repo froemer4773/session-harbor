@@ -99,7 +99,16 @@ export function describeSessionFiles(
         expect(await files.list([])).toMatchObject({ entries: [{ name: "ok" }], skipped: 1 });
       });
 
-      it("zeigt Symlinks als link, auch bei Ziel innerhalb der Wurzel", async () => {
+      it("zählt nur ungültiges UTF-8 als übersprungen, ein gültiges U+FFFD im Namen nicht", async () => {
+      put("gültig\uFFFDname");
+      writeFileSync(Buffer.concat([Buffer.from(root + "/"), Buffer.from([0x61, 0xff, 0x62])]), "x"); // kein UTF-8
+      put("ok");
+      const { entries, skipped } = await files.list([]);
+      expect(entries.map((e) => e.name).sort()).toEqual(["gültig\uFFFDname", "ok"]);
+      expect(skipped).toBe(1);
+    });
+
+    it("zeigt Symlinks als link, auch bei Ziel innerhalb der Wurzel", async () => {
         put("ziel.txt");
         symlinkSync("ziel.txt", inRoot("innen"));
         symlinkSync(path.join(outside, "geheim.txt"), inRoot("aussen"));
@@ -156,6 +165,45 @@ export function describeSessionFiles(
         expect(await code(files.remove(["link", "geheim.txt"]))).toBe("outsideRoot");
         expect(readdirSync(outside)).toEqual(["geheim.txt"]);
         expect(existsSync(inRoot("a"))).toBe(true);
+      });
+
+      it("verwechselt einen Ordner mit Zeilenumbruch im Namen nicht mit seinem Namensvetter ohne (Ordner-Variante)", async () => {
+        // `x\n` ist ein Ordner, `x` ein Symlink nach draußen, `l` zeigt auf `x\n`: Zeilenumbruch am Ende darf nicht verloren gehen.
+        mkdirSync(inRoot("x\n"));
+        symlinkSync(outside, inRoot("x"));
+        symlinkSync("x\n", inRoot("l"));
+        expect(await code(files.stat(["l", "geheim.txt"]))).toBe("notFound");
+        expect(await code(files.read(["l", "geheim.txt"]))).toBe("notFound");
+        expect(await code(files.remove(["l", "geheim.txt"]))).toBe("notFound");
+        await files.write(["l", "neu.txt"], src("innen"), opts());
+        await files.mkdir(["l", "neuer-ordner"]);
+        await files.rename(["l", "neu.txt"], ["l", "neu2.txt"]);
+        expect(readdirSync(inRoot("x\n")).sort()).toEqual(["neu2.txt", "neuer-ordner"]);
+        expect((await files.list(["l"])).entries.map((e) => e.name).sort()).toEqual(["neu2.txt", "neuer-ordner"]);
+        expect(readdirSync(outside)).toEqual(["geheim.txt"]);
+        expect(readFileSync(path.join(outside, "geheim.txt"), "utf8")).toBe("geheim");
+      });
+
+      it("liest bei einem Namen mit Zeilenumbruch die richtige Datei (Datei-Variante)", async () => {
+        put("f\n", "innen");
+        symlinkSync(path.join(outside, "geheim.txt"), inRoot("f"));
+        symlinkSync("f\n", inRoot("l"));
+        expect(await text((await files.read(["l"])).stream)).toBe("innen");
+        expect(await code(files.read(["f"]))).toBe("outsideRoot");
+      });
+
+      it.skipIf(process.getuid?.() === 0)("meldet einen Ordner ohne Zugriffsrecht als ioError, nicht als notFound (als root gelten Rechte nicht)", async () => {
+        mkdirSync(inRoot("zu"));
+        chmodSync(inRoot("zu"), 0);
+        try {
+          expect(await code(files.stat(["zu", "x"]))).toBe("ioError");
+          expect(await code(files.list(["zu"]))).toBe("ioError");
+          expect(await code(files.read(["zu", "x"]))).toBe("ioError");
+          expect(await code(files.mkdir(["zu", "x"]))).toBe("ioError");
+          expect(await code(files.remove(["zu", "x"]))).toBe("ioError");
+        } finally {
+          chmodSync(inRoot("zu"), 0o755);
+        }
       });
 
       it("erlaubt eine Wurzel, die selbst ein Symlink ist", async () => {
@@ -223,7 +271,30 @@ export function describeSessionFiles(
         }
       });
 
-      it("überschreibt nichts, was erst während des Hochladens entsteht", async () => {
+      it("hält eine 0600-Datei beim Überschreiben durchgehend privat, auch die Teildatei", async () => {
+      put("p", "alt");
+      chmodSync(inRoot("p"), 0o600);
+      let during: number[] = [];
+      const slow = Readable.from((async function* () {
+        yield Buffer.from("neu");
+        await new Promise((r) => setTimeout(r, 100));
+        during = readdirSync(root).filter((n) => n.includes(".part-")).map((n) => lstatSync(inRoot(n)).mode & 0o7777);
+        yield Buffer.from("er");
+      })());
+      await files.write(["p"], slow, opts({ overwrite: true }));
+      expect(during).toEqual([0o600]);
+      expect(lstatSync(inRoot("p")).mode & 0o7777).toBe(0o600);
+      expect(readFileSync(inRoot("p"), "utf8")).toBe("neuer");
+    });
+
+    it("übernimmt beim Überschreiben keine Sonderbits (setuid, setgid, sticky)", async () => {
+      put("s", "alt");
+      chmodSync(inRoot("s"), 0o6755);
+      await files.write(["s"], src("neu"), opts({ overwrite: true }));
+      expect(lstatSync(inRoot("s")).mode & 0o7777).toBe(0o755);
+    });
+
+    it("überschreibt nichts, was erst während des Hochladens entsteht", async () => {
         const slow = Readable.from((async function* () {
           yield Buffer.from("neu");
           put("a", "dazwischen");
@@ -369,7 +440,18 @@ export function describeSessionFiles(
         expect(await code(files.rename(["f"], ["f", "x"]))).toBe("notADirectory");
       });
 
-      it("lehnt Wurzel und Fehlendes ab", async () => {
+      it("prüft in derselben Reihenfolge wie lokal: erst die Quelle, dann das Ziel", async () => {
+      put("a");
+      expect(await code(files.rename(["fehlt"], []))).toBe("notFound");
+      expect(await code(files.rename(["fehlt"], [".b.part-ab12"]))).toBe("notFound");
+      expect(await code(files.rename(["fehlt"], ["."]))).toBe("notFound");
+      expect(await code(files.rename(["a"], []))).toBe("rootForbidden");
+      expect(await code(files.rename(["a"], [".b.part-ab12"]))).toBe("invalidName");
+      mkdirSync(inRoot("d"));
+      expect(await code(files.rename(["d"], ["d", "x", ".b.part-ab12"]))).toBe("intoItself"); // vor der Prüfung des Ziels
+    });
+
+    it("lehnt Wurzel und Fehlendes ab", async () => {
         put("a");
         expect(await code(files.rename([], ["b"]))).toBe("rootForbidden");
         expect(await code(files.rename(["a"], []))).toBe("rootForbidden");

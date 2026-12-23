@@ -1,24 +1,30 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { code, describeSessionFiles, opts, src, text } from "./filesContract.js";
 import { FilesError } from "./filesPath.js";
 import { remoteFiles } from "./remoteFiles.js";
 import type { SessionFiles } from "./sessionTargets.js";
-import { sshArgs, type RunResult, type SshProc } from "./ssh.js";
+import { lazySshProc, sshArgs, type RunResult, type SshProc } from "./ssh.js";
 import { ShSsh } from "./testSupport.js";
 
 // Die echten Skripte laufen lokal mit `sh -c` (ShSsh) gegen einen Wegwerf-Ordner, nie gegen ssh oder einen Host.
 // Die Skripte brauchen Linux mit GNU-Werkzeugen.
 const linux = process.platform === "linux";
 
-function viaSh(root: string, ssh = new ShSsh(), idleMs?: number): SessionFiles {
-  const args = (command: string) => sshArgs({ target: { address: "192.0.2.9", port: 22, username: "pi" }, keyFile: "/k", knownHostsFile: "/h", command: [command] });
+const sshArgsFor = (command: string) =>
+  sshArgs({ target: { address: "192.0.2.9", port: 22, username: "pi" }, keyFile: "/k", knownHostsFile: "/h", command: [command] });
+
+/** `lazy`: wie in hosts.ts über `lazySshProc` (die Argumente liegen erst später vor). `ssh.spawn` bekommt `spawnIdleMs` als Leerlauf. */
+function viaSh(root: string, ssh = new ShSsh(), idleMs?: number, lazy = false, spawnIdleMs = 20_000): SessionFiles {
+  const args = sshArgsFor;
   return remoteFiles({
     exec: (command) => ssh.run(args(command), { timeout: 20_000 }),
-    spawn: (command) => ssh.spawn(args(command), { timeout: 20_000 }),
+    spawn: (command) =>
+      lazy ? lazySshProc(async () => ssh.spawn(args(command), { timeout: spawnIdleMs })) : ssh.spawn(args(command), { timeout: spawnIdleMs }),
     root: async () => root,
     idleMs,
   });
@@ -127,12 +133,21 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(readFileSync(inRoot("leer"), "utf8")).toBe("");
     });
 
-    it("kommt ohne Hardlinks aus (ln scheitert)", async () => {
+    /** Legt einen Ordner mit Wrapper-Skripten an; er steht dem PATH voran. */
+    function shimDir(scripts: Record<string, string>): string {
       const shim = mkdtempSync(path.join(tmpdir(), "session-harbor-shim-"));
+      for (const [name, body] of Object.entries(scripts)) {
+        writeFileSync(path.join(shim, name), `#!/bin/sh\n${body}\n`);
+        chmodSync(path.join(shim, name), 0o755);
+      }
+      return shim;
+    }
+    const lnShim = '[ -n "${LN_ERR:-}" ] && echo "ln: failed to create hard link: $LN_ERR" >&2\nexit 1';
+
+    it.each(["Operation not permitted", "Operation not supported", "Invalid cross-device link"])("kommt ohne Hardlinks aus (ln scheitert mit „%s“)", async (message) => {
+      const shim = shimDir({ ln: lnShim });
       try {
-        writeFileSync(path.join(shim, "ln"), "#!/bin/sh\nexit 1\n");
-        chmodSync(path.join(shim, "ln"), 0o755);
-        const files = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}` }));
+        const files = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, LN_ERR: message }));
         await files.write(["a"], src("neu"), opts());
         expect(readFileSync(inRoot("a"), "utf8")).toBe("neu");
         expect(await code(files.write(["a"], src("x"), opts()))).toBe("exists");
@@ -144,6 +159,91 @@ describe.skipIf(!linux)("remoteFiles", () => {
       } finally {
         rmSync(shim, { recursive: true, force: true });
       }
+    });
+
+    it("weicht bei anderen ln-Fehlern nicht auf mv aus: ioError und keine Teildatei; „File exists“ bleibt exists", async () => {
+      const shim = shimDir({ ln: lnShim });
+      try {
+        put("c", "alt");
+        const other = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, LN_ERR: "Permission denied" }));
+        expect(await code(other.write(["neu"], src("x"), opts()))).toBe("ioError");
+        expect(await code(other.rename(["c"], ["d"]))).toBe("ioError");
+        expect(readdirSync(env.root)).toEqual(["c"]);
+        const exists = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, LN_ERR: "File exists" }));
+        expect(await code(exists.write(["neu2"], src("x"), opts()))).toBe("exists");
+        expect(readdirSync(env.root)).toEqual(["c"]);
+      } finally {
+        rmSync(shim, { recursive: true, force: true });
+      }
+    });
+
+    it("liest nichts von außerhalb, wenn die Datei nach der Prüfung durch einen Symlink ersetzt wird (Rennen beim Öffnen)", async () => {
+      const real = spawnSync("sh", ["-c", "command -v realpath"], { encoding: "utf8" }).stdout.trim();
+      const shim = shimDir({
+        realpath: '"$REALP" "$@"; s=$?\nlast=; for a; do last=$a; done\nif [ "$last" = "$SWAP_PATH" ]; then rm -f "$last"; ln -s "$SWAP_TO" "$last"; fi\nexit $s',
+      });
+      try {
+        put("f", "innen");
+        const files = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, REALP: real, SWAP_PATH: path.join(realpathSync(env.root), "f"), SWAP_TO: path.join(env.outside, "geheim.txt") }));
+        expect(await code(files.read(["f"]))).toBe("outsideRoot");
+      } finally {
+        rmSync(shim, { recursive: true, force: true });
+      }
+    });
+
+    it("lehnt einen Upload ab, wenn der Zielordner zwischen Schritt A und B durch einen Symlink nach draußen ersetzt wird", async () => {
+      mkdirSync(inRoot("sub"));
+      const ssh = new ShSsh();
+      const files = remoteFiles({
+        exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+        spawn(c) {
+          if (c.includes("exec cat")) {
+            renameSync(inRoot("sub"), inRoot("sub.alt"));
+            symlinkSync(env.outside, inRoot("sub"));
+          }
+          return ssh.spawn(sshArgsFor(c), { timeout: 20_000 });
+        },
+        root: async () => env.root,
+      });
+      expect(await code(files.write(["sub", "a"], src("daten"), opts()))).toBe("outsideRoot");
+      expect(readdirSync(env.outside)).toEqual(["geheim.txt"]);
+    });
+
+    it("löscht auch über die alte Gesamtgrenze hinaus, solange Fortschritt kommt, und bricht bei Stillstand ab", async () => {
+      put("a");
+      const ssh = new ShSsh();
+      const make = (replacement: string) =>
+        remoteFiles({
+          exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+          spawn: (c) => ssh.spawn(sshArgsFor(c.includes("rm -rfv") ? replacement : c), { timeout: 20_000 }),
+          root: async () => env.root,
+          idleMs: 300,
+        });
+      const t0 = Date.now();
+      await make("i=0; while [ $i -lt 8 ]; do echo x; sleep 0.1; i=$((i+1)); done").remove(["a"]);
+      expect(Date.now() - t0).toBeGreaterThan(600); // länger als die Grenze, aber mit Fortschritt
+      const t1 = Date.now();
+      expect(await code(make("exec sleep 5").remove(["a"]))).toBe("ioError");
+      expect(Date.now() - t1).toBeLessThan(2500);
+      expect(existsSync(inRoot("a"))).toBe(true); // die Ersatzbefehle löschen nichts
+      await viaSh(env.root).remove(["a"]); // das echte rm
+      expect(existsSync(inRoot("a"))).toBe(false);
+    });
+
+    it("räumt die Teildatei auch weg, wenn Schritt A nach dem Anlegen zu lange dauert", async () => {
+      const ssh = new ShSsh();
+      const files = remoteFiles({
+        async exec(c) {
+          const r = await ssh.run(sshArgsFor(c), { timeout: 20_000 });
+          if (c.includes("umask 077")) await new Promise((res) => setTimeout(res, 1500)); // Antwort kommt zu spät
+          return r;
+        },
+        spawn: (c) => ssh.spawn(sshArgsFor(c), { timeout: 20_000 }),
+        root: async () => env.root,
+        idleMs: 300,
+      });
+      expect(await code(files.write(["a"], src("x"), opts()))).toBe("ioError");
+      expect(readdirSync(env.root)).toEqual([]);
     });
 
     it("hängt nicht, wenn der Prozess keine Daten mehr annimmt, und räumt die Teildatei weg", async () => {
@@ -166,6 +266,63 @@ describe.skipIf(!linux)("remoteFiles", () => {
       expect(hung).toBe(true);
       await new Promise((r) => setTimeout(r, 100));
       expect(readdirSync(env.root)).toEqual([]);
+    });
+  });
+
+  describeSessionFiles("remoteFiles über lazySshProc (Vertrag)", (root) => viaSh(root, new ShSsh(), undefined, true));
+
+  describe("lazySshProc", () => {
+    let base: string;
+    beforeEach(() => {
+      base = mkdtempSync(path.join(tmpdir(), "session-harbor-lazy-"));
+    });
+    afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+    /** Ersetzt den Befehl, der `marker` enthält, durch `replacement` (z. B. ein Prozess, der verstummt oder endet). */
+    function withCommand(marker: string, replacement: string, spawnIdleMs: number): SessionFiles {
+      const ssh = new ShSsh();
+      return remoteFiles({
+        exec: (c) => ssh.run(sshArgsFor(c), { timeout: 20_000 }),
+        spawn: (c) => lazySshProc(async () => ssh.spawn(sshArgsFor(c.includes(marker) ? replacement : c), { timeout: spawnIdleMs })),
+        root: async () => base,
+        idleMs: 10_000,
+      });
+    }
+
+    it("beendet den Download mit ioError, wenn der Prozess verstummt (Leerlauf-Abbruch)", async () => {
+      const files = withCommand("head -c", "printf '5\\nab'; exec sleep 30", 300);
+      const t0 = Date.now();
+      const { size, stream } = await files.read(["a"]);
+      expect(size).toBe(5);
+      const err = await text(stream).then(
+        () => undefined,
+        (e) => e,
+      );
+      expect(err).toMatchObject({ name: "FilesError", code: "ioError" });
+      expect(Date.now() - t0).toBeLessThan(3000);
+    });
+
+    it("hält einen Upload aus, dessen Prozess sofort endet (EPIPE): ioError, keine unbehandelten Fehler, keine Teildatei", async () => {
+      const unhandled: unknown[] = [];
+      const onErr = (e: unknown) => unhandled.push(e);
+      process.on("uncaughtException", onErr);
+      process.on("unhandledRejection", onErr);
+      try {
+        const files = withCommand("exec cat", "exit 0", 5000);
+        const big = Readable.from((async function* () {
+          for (let i = 0; i < 8; i++) {
+            yield Buffer.alloc(256 * 1024, 1);
+            await new Promise((r) => setTimeout(r, 20));
+          }
+        })());
+        expect(await code(files.write(["a"], big, opts({ maxBytes: 10 * 1024 * 1024 })))).toBe("ioError");
+        await new Promise((r) => setTimeout(r, 200));
+        expect(unhandled).toEqual([]);
+        expect(readdirSync(base)).toEqual([]);
+      } finally {
+        process.off("uncaughtException", onErr);
+        process.off("unhandledRejection", onErr);
+      }
     });
   });
 

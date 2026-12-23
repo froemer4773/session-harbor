@@ -2,7 +2,7 @@ import { execFile, spawn as spawnProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { PassThrough, Writable, type Readable } from "node:stream";
+import { PassThrough, Writable, pipeline, type Readable } from "node:stream";
 
 // ---------------------------------------------------------------------------------------------
 // Eingaben prüfen. Die Prüfung schützt vor Optionen im Argument (z. B. „-oProxyCommand=…“); `--` ist nur
@@ -200,6 +200,8 @@ export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout
       cb(err);
     },
   });
+  stdin.on("error", () => {}); // Fehler beim Schreiben (EPIPE) meldet der Rückruf von write, nicht ein Ereignis
+  child.stdout.on("error", () => {});
   const exit = new Promise<number | null>((resolve) => {
     child.once("error", () => {
       clearTimeout(timer);
@@ -230,7 +232,14 @@ export function lazySshProc(make: () => Promise<SshProc>): SshProc {
   let killed = false;
   procP.then((p) => killed && p.kill(), () => {});
   const stdout = new PassThrough();
-  procP.then((p) => p.stdout.pipe(stdout), () => stdout.end());
+  // pipeline statt pipe: Wird die Quelle zerstört (Leerlauf-Abbruch), endet auch der äußere Strom mit einem Fehler.
+  procP.then(
+    (p) => {
+      p.stdin.on("error", () => {});
+      pipeline(p.stdout, stdout, () => {});
+    },
+    () => stdout.end(),
+  );
   const stdin = new Writable({
     write(chunk, _enc, cb) {
       procP.then((p) => p.stdin.write(chunk, (err) => cb(err ?? undefined)), () => cb(new Error("ssh not started")));
@@ -239,6 +248,8 @@ export function lazySshProc(make: () => Promise<SshProc>): SshProc {
       procP.then((p) => p.stdin.end(() => cb()), () => cb());
     },
   });
+  stdin.on("error", () => {}); // Fehler beim Schreiben meldet der Rückruf von write
+  stdout.on("error", () => {}); // Abbruch der Quelle: der Verbraucher bemerkt es über das Ende des Stroms
   return {
     stdin,
     stdout,

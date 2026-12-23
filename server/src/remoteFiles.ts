@@ -20,6 +20,9 @@ const EXIT_CODES: Record<number, FilesErrorCode> = {
   44: "isDirectory",
   45: "notADirectory",
   46: "intoItself",
+  // Nur von `rename`: Fehler im Ziel, die der Server schon kennt und erst nach den Prüfungen der Quelle meldet
+  47: "rootForbidden",
+  48: "invalidName",
 };
 
 /** Übersetzt den Exit-Code eines Skripts oder von ssh; Texte enthalten nie Pfade oder Host. */
@@ -41,11 +44,23 @@ async function translated<T>(fn: () => Promise<T>): Promise<T> {
 // Vorspann jedes Skripts. $1 ist die Wurzel. `resolve ELTERN` löst einen Ordnerpfad ("a/b", leer = Wurzel) Teil für
 // Teil mit realpath auf und setzt $D; jeder Zwischenschritt muss unter der Wurzel liegen (41), ein Zwischenschritt,
 // der kein Ordner ist, gibt 45, Fehlendes 42. `set -f`: keine Dateinamen-Erweiterung bei der Aufteilung.
+// `rp PFAD` setzt $RP auf den aufgelösten Pfad. `$(…)` schnitte Zeilenumbrüche am Ende ab (ein Ordner `x\n` wäre dann
+// `x`, womöglich ein Symlink nach draußen); darum hängt ein Wächterzeichen an und es fällt genau ein Zeilenumbruch weg.
 const PRELUDE = `set -eu
 set -f
-ROOT=$(realpath -e -- "$1") || exit 42
+NL=$(printf '\\nx')
+NL=\${NL%x}
+rp() {
+  RP=$(realpath -e -- "$1" && printf x) || return 1
+  RP=\${RP%x}
+  RP=\${RP%"$NL"}
+}
+rp "$1" || { if [ -e "$1" ]; then exit 1; fi; exit 42; }
+ROOT=$RP
 R=\${ROOT%/}
 inside() { case "$1" in "$R"|"$R"/*) return 0;; esac; return 1; }
+# Ohne Suchrecht im Ordner lässt sich nichts darin ansprechen: ioError, wie lokal (nicht notFound).
+searchable() { if [ ! -x "$D" ]; then exit 1; fi; }
 resolve() {
   D=$ROOT
   _ifs=$IFS
@@ -54,8 +69,9 @@ resolve() {
   IFS=$_ifs
   for p in "$@"; do
     if [ ! -d "$D" ]; then exit 45; fi
-    N=$(realpath -e -- "$D/$p") || { if [ -e "$D/$p" ]; then exit 1; fi; exit 42; }
-    D=$N
+    searchable
+    rp "$D/$p" || { if [ -e "$D/$p" ]; then exit 1; fi; exit 42; }
+    D=$RP
     inside "$D" || exit 41
   done
   if [ ! -d "$D" ]; then exit 45; fi
@@ -66,12 +82,13 @@ resolve() {
 const FIND_FIELDS = "%y\\0%s\\0%T@\\0";
 
 const LIST = `${PRELUDE}resolve "$2"
-find "$D" -mindepth 1 -maxdepth 1 -printf '${FIND_FIELDS}%f\\0'
+find "$D" -ignore_readdir_race -mindepth 1 -maxdepth 1 -printf '${FIND_FIELDS}%f\\0'
 `;
 
 // $3 leer = die Wurzel selbst
 const STAT = `${PRELUDE}resolve "$2"
 if [ -n "$3" ]; then
+  searchable
   T="$D/$3"
   if [ ! -e "$T" ] && [ ! -L "$T" ]; then exit 42; fi
 else
@@ -80,69 +97,101 @@ fi
 find "$T" -maxdepth 0 -printf '${FIND_FIELDS}'
 `;
 
-// Gibt zuerst die Größe und eine Zeile aus, danach den Inhalt. Die Datei wird einmal geöffnet (Kennung 3) und danach
-// geprüft, ob der Pfad noch auf dieselbe Datei zeigt.
+// Gibt zuerst die Größe und eine Zeile aus, danach den Inhalt. Die Datei wird einmal geöffnet (Kennung 3); geprüft wird
+// danach die geöffnete Datei selbst (Pfad, Art und Größe über /proc/self/fd/3), nicht noch einmal der Pfad. Ohne /proc
+// scheitert das Lesen mit ioError (fail closed).
 const READ = `${PRELUDE}resolve "$2"
+searchable
 T="$D/$3"
-REAL=$(realpath -e -- "$T") || { if [ -e "$T" ]; then exit 1; fi; exit 42; }
+rp "$T" || { if [ -e "$T" ]; then exit 1; fi; exit 42; }
+REAL=$RP
 inside "$REAL" || exit 41
 if [ -d "$REAL" ]; then exit 44; fi
 [ -f "$REAL" ] || exit 1
 exec 3<"$REAL" || exit 1
-[ "$(realpath -e -- "$T" 2>/dev/null)" = "$REAL" ] || exit 1
-SIZE=$(stat -c %s -- "$REAL") || exit 1
+rp /proc/self/fd/3 2>/dev/null || exit 1
+inside "$RP" || exit 41
+STF=$(stat -L -c '%f %s' /proc/self/fd/3) || exit 1
+if [ $(( 0x\${STF% *} & 0170000 )) -ne 32768 ]; then exit 1; fi
+SIZE=\${STF#* }
 printf '%s\\n' "$SIZE"
 exec head -c "$SIZE" <&3
 `;
 
-// Schreiben in drei Schritten: A prüft und legt die leere Teildatei an (gibt den aufgelösten Ordner aus), B nimmt den
-// Inhalt entgegen, C prüft die Größe und setzt die Datei an ihren Platz. $5: 1 = überschreiben.
+// Schreiben in drei Schritten, jeder löst den Ordner neu auf und prüft ihn gegen die Wurzel: A prüft und legt die leere,
+// private Teildatei an (0600, damit auch beim Überschreiben einer privaten Datei nichts durchsickert), B nimmt den Inhalt
+// entgegen, C prüft die Größe, setzt die Rechte und die Datei an ihren Platz. $5: 1 = überschreiben.
 const WRITE_A = `${PRELUDE}resolve "$2"
+searchable
 T="$D/$3"
 TMP="$D/$4"
 if [ -e "$T" ] || [ -L "$T" ]; then
   if [ "$5" != 1 ]; then exit 43; fi
   if [ -d "$T" ] && [ ! -L "$T" ]; then exit 44; fi
 fi
+umask 077
 set -C
 : > "$TMP"
-printf '%s' "$D"
 `;
 
-// $1 ist die Wurzel (hier ungenutzt), $2 die Teildatei
-const WRITE_B = `[ -f "$2" ] || exit 42
-exec cat >> "$2"
+// $2 Ordner, $3 Teildatei
+const WRITE_B = `${PRELUDE}resolve "$2"
+searchable
+TMP="$D/$3"
+if [ ! -f "$TMP" ] || [ -L "$TMP" ]; then exit 42; fi
+exec cat >> "$TMP"
 `;
 
-// ln -T legt den Namen nur an, wenn es ihn nicht gibt (atomar); ohne Hardlinks (z. B. FAT) bleibt die Prüfung davor.
-const MOVE_NEW = (from: string, to: string) => `if ln -T -- "${from}" "${to}" 2>/dev/null; then
+// Räumt die Teildatei weg (nach Fehlern); löst den Ordner neu auf, der Name der Teildatei steht schon vorher fest.
+const CLEAN = `${PRELUDE}resolve "$2"
+searchable
+rm -f -- "$D/$3"
+`;
+
+// ln -T legt den Namen nur an, wenn es ihn nicht gibt (atomar). Nur wenn das Dateisystem keine Hardlinks kennt (dieselben
+// Fehler wie lokal: EPERM, ENOTSUP/EOPNOTSUPP, EXDEV), bleibt die Prüfung davor mit mv; jeder andere Fehler ist ein ioError.
+const MOVE_NEW = (from: string, to: string) => `if LNMSG=$(LC_ALL=C ln -T -- "${from}" "${to}" 2>&1); then
   rm -- "${from}" || { rm -f -- "${to}"; exit 1; }
 else
-  if [ -e "${to}" ] || [ -L "${to}" ]; then exit 43; fi
-  mv -T -- "${from}" "${to}"
+  case "\${LNMSG##*: }" in
+    "File exists") exit 43;;
+    "Operation not permitted"|"Operation not supported"|"Invalid cross-device link")
+      if [ -e "${to}" ] || [ -L "${to}" ]; then exit 43; fi
+      mv -T -- "${from}" "${to}";;
+    *) exit 1;;
+  esac
 fi
 `;
 
 const WRITE_C = `${PRELUDE}resolve "$2"
+searchable
 T="$D/$3"
 TMP="$D/$4"
 if [ ! -f "$TMP" ] || [ -L "$TMP" ]; then exit 1; fi
 [ "$(stat -c %s -- "$TMP")" = "$6" ] || exit 1
+if [ "$5" = 1 ] && [ -f "$T" ] && [ ! -L "$T" ]; then
+  M=$(( 0x$(stat -c %f -- "$T") & 0777 ))
+else
+  M=$(( 0666 & ~$(umask) ))
+fi
+chmod "$(printf '%o' "$M")" -- "$TMP"
 if [ "$5" = 1 ]; then
-  if [ -f "$T" ] && [ ! -L "$T" ]; then chmod --reference="$T" -- "$TMP"; fi
   mv -T -- "$TMP" "$T"
 else
   ${MOVE_NEW("$TMP", "$T")}fi
 `;
 
 const MKDIR = `${PRELUDE}resolve "$2"
+searchable
 T="$D/$3"
 if [ -e "$T" ] || [ -L "$T" ]; then exit 43; fi
 mkdir -- "$T"
 `;
 
-// $6: 1 = das Ziel liegt dem Namen nach unter der Quelle (nur für Ordner von Bedeutung)
+// $6: 1 = das Ziel liegt dem Namen nach unter der Quelle (nur für Ordner von Bedeutung). $7: Fehlercode für das Ziel (0 =
+// keiner), wird erst nach den Prüfungen der Quelle gemeldet, in derselben Reihenfolge wie lokal.
 const RENAME = `${PRELUDE}resolve "$2"
+searchable
 S="$D/$3"
 if [ ! -e "$S" ] && [ ! -L "$S" ]; then exit 42; fi
 SDIR=0
@@ -150,7 +199,9 @@ if [ -d "$S" ] && [ ! -L "$S" ]; then
   SDIR=1
   if [ "$6" = 1 ]; then exit 46; fi
 fi
+if [ "$7" != 0 ]; then exit "$7"; fi
 resolve "$4"
+searchable
 DD=$D
 T="$DD/$5"
 if [ "$SDIR" = 1 ]; then
@@ -163,10 +214,12 @@ if [ -f "$S" ] && [ ! -L "$S" ]; then
 fi
 `;
 
+// -v: Die Ausgabe ist der Lebenszeichen-Strom, an dem der Server erkennt, dass ein großes Löschen vorankommt.
 const REMOVE = `${PRELUDE}resolve "$2"
+searchable
 T="$D/$3"
 if [ ! -e "$T" ] && [ ! -L "$T" ]; then exit 42; fi
-rm -rf -- "$T"
+rm -rfv -- "$T"
 `;
 
 export interface RemoteFilesDeps {
@@ -180,6 +233,7 @@ export interface RemoteFilesDeps {
   idleMs?: number;
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 const MAX_LIST_BYTES = 64 * 1024 * 1024;
 const joinRel = (parts: string[]) => parts.join("/");
 
@@ -196,15 +250,47 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     return Promise.race([p, limit]).finally(() => clearTimeout(timer));
   }
 
-  async function run(script: string, ...args: string[]): Promise<string> {
-    let r: RunResult;
+  /** Wirft nur, wenn der Befehl gar nicht lief oder nicht rechtzeitig antwortete; das Ergebnis des Skripts steht in `code`. */
+  async function runRaw(script: string, ...args: string[]): Promise<RunResult> {
     try {
-      r = await guard(deps.exec(cmd(script, await deps.root(), ...args)));
+      return await guard(deps.exec(cmd(script, await deps.root(), ...args)));
     } catch (err) {
       throw err instanceof FilesError ? err : new FilesError("ioError", "could not run the command");
     }
+  }
+
+  async function run(script: string, ...args: string[]): Promise<string> {
+    const r = await runRaw(script, ...args);
     if (r.code !== 0) throw exitError(r.code);
     return r.stdout;
+  }
+
+  /** Wartet auf das Ende des Prozesses und wirft bei Exit ≠ 0. Gilt als hängend, wenn `idleMs` nichts mehr auf stdout kommt. */
+  async function finishByActivity(proc: SshProc): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    let fire!: (err: Error) => void;
+    const idle = new Promise<never>((_, reject) => (fire = reject));
+    idle.catch(() => {});
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fire(new FilesError("ioError", "file operation timed out")), idleMs);
+    };
+    arm();
+    try {
+      await Promise.race([
+        (async () => {
+          for await (const _chunk of proc.stdout) arm(); // die Ausgabe selbst ist uninteressant
+          const code = await proc.exit;
+          if (code !== 0) throw exitError(code);
+        })(),
+        idle,
+      ]);
+    } catch (err) {
+      proc.kill();
+      throw err instanceof FilesError ? err : new FilesError("ioError", "file operation failed");
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function start(script: string, ...args: string[]): Promise<SshProc> {
@@ -356,18 +442,29 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     list: (rel) =>
       translated(async () => {
         rel.forEach(parseName);
-        const out = (await collect(await start(LIST, joinRel(rel)))).toString("utf8");
-        const f = out.split("\0");
-        f.pop(); // nach dem letzten Feld ist der Rest leer
+        const out = await collect(await start(LIST, joinRel(rel)));
+        const f: Buffer[] = [];
+        for (let from = 0; from < out.length; ) {
+          const end = out.indexOf(0, from);
+          if (end < 0) throw new FilesError("ioError", "unexpected answer");
+          f.push(out.subarray(from, end));
+          from = end + 1;
+        }
         if (f.length % 4 !== 0) throw new FilesError("ioError", "unexpected answer");
         const names: string[] = [];
         const entries: FileEntry[] = [];
         for (let i = 0; i < f.length; i += 4) {
-          const name = f[i + 3];
+          let name: string;
+          try {
+            name = utf8.decode(f[i + 3]);
+          } catch {
+            // Kein gültiges UTF-8: Der Name ließe sich nicht ansprechen. Lokal ist das ebenso „übersprungen“.
+            names.push("\0");
+            continue;
+          }
           if (isPartName(name)) continue;
           names.push(name);
-          // U+FFFD: der Name ist kein gültiges UTF-8 und ließe sich nicht wieder ansprechen.
-          if (!name.includes("\uFFFD") && isAddressable(name)) entries.push(entryOf(name, f.slice(i, i + 3)));
+          if (isAddressable(name)) entries.push(entryOf(name, f.slice(i, i + 3).map(String)));
         }
         entries.sort(byTypeAndName);
         return { entries, skipped: names.length - entries.length };
@@ -400,20 +497,33 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         const { parent, name } = locateNew(rel);
         const tmpName = partName(name);
         const flag = overwrite ? "1" : "0";
-        const dir = await run(WRITE_A, parent, name, tmpName, flag);
-        if (!/^\/[^\0\n]*$/.test(dir)) throw new FilesError("ioError", "unexpected answer");
-        const tmp = `${dir}/${tmpName}`;
         let proc: SshProc | undefined;
+        /** Räumt die Teildatei weg; der Name steht schon vor Schritt A fest, daher auch nach einem Zeitüberschreiten dort. */
+        const cleanup = async () => {
+          proc?.kill();
+          // Erst warten, bis der Schreiber beendet ist, sonst könnte er die Teildatei nach dem Löschen neu anlegen.
+          if (proc) await Promise.race([proc.exit, new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
+          await run(CLEAN, parent, tmpName).catch(() => {});
+        };
+        let a: RunResult;
         try {
-          proc = await start(WRITE_B, tmp);
+          a = await runRaw(WRITE_A, parent, name, tmpName, flag);
+        } catch (err) {
+          await cleanup(); // die Teildatei kann schon angelegt sein, auch wenn die Antwort ausblieb
+          throw err;
+        }
+        if (a.code !== 0) {
+          // 255 und Zeitüberschreiten: unklar, ob die Datei entstand. Sonst hat das Skript vorher abgebrochen.
+          if (a.code === 255 || a.code === null) await cleanup();
+          throw exitError(a.code);
+        }
+        try {
+          proc = await start(WRITE_B, parent, tmpName);
           const size = await pump(stream, proc, maxBytes);
           await run(WRITE_C, parent, name, tmpName, flag, String(size));
           return { size };
         } catch (err) {
-          proc?.kill();
-          // Erst warten, bis der Schreiber beendet ist, sonst könnte er die Teildatei nach dem Löschen neu anlegen.
-          if (proc) await Promise.race([proc.exit, new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
-          await deps.exec(`rm -f -- ${shq(tmp)}`).catch(() => {});
+          await cleanup();
           throw err;
         }
       });
@@ -428,15 +538,23 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     rename: (from, to) =>
       translated(async () => {
         const src = locate(from);
-        const dst = locateNew(to);
+        // Fehler im Ziel werden erst gemeldet, nachdem das Skript die Quelle geprüft hat (Reihenfolge wie lokal).
+        let dst = { parent: "", name: "x" };
+        let toError = 0;
+        try {
+          dst = locateNew(to);
+        } catch (err) {
+          if (!(err instanceof FilesError)) throw err;
+          toError = err.code === "rootForbidden" ? 47 : 48;
+        }
         const lexicallyInside = to.length > from.length && from.every((p, i) => p === to[i]);
-        await run(RENAME, src.parent, src.name, dst.parent, dst.name, lexicallyInside ? "1" : "0");
+        await run(RENAME, src.parent, src.name, dst.parent, dst.name, lexicallyInside ? "1" : "0", String(toError));
       }),
 
     remove: (rel) =>
       translated(async () => {
         const { parent, name } = locate(rel);
-        await run(REMOVE, parent, name);
+        await finishByActivity(await start(REMOVE, parent, name));
       }),
 
     archive() {

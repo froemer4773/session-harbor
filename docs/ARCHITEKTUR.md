@@ -47,6 +47,7 @@ Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“
 
 - `server/src/filesPath.ts`: Pfad- und Namensregeln (`parseRel`, `parseName`, `joinRel`, `isPartName`), Fehlertyp `FilesError` mit Codes. Reine Funktionen ohne Dateizugriff.
 - `server/src/localFiles.ts`: `SessionFiles` für den lokalen Projektordner (list, read, stat, write, mkdir, rename, remove, archive).
+- `server/src/remoteFiles.ts`: dieselbe Schnittstelle für Fremdhosts per SSH (feste Skripte, Eingaben nur als gequotete Argumente; ZIP dort noch offen). Der Host braucht Linux mit POSIX-sh und GNU-Werkzeugen (`realpath`, `find -printf`/`-ignore_readdir_race`, `stat -c`, `ln -T`, `mv -T`, `head -c`) und `/proc`; auf BusyBox-Hosts oder ohne `/proc` scheitern die Aktionen mit `ioError`.
 - `server/src/zip.ts`: ZIP-Schreiber als Strom.
 - `server/src/filesRoutes.ts`: HTTP-Schnittstellen, Platzvergabe für Datenströme, Leerlaufüberwachung, Log. Konfiguration `maxUploadBytes` (`config.ts`, Variable `MAX_UPLOAD_BYTES`).
 - `web/src/Files.tsx`: das Blatt mit Liste, Auswahl und Upload-Anzeige.
