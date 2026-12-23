@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -193,6 +193,17 @@ describe("localFiles", () => {
       expect(readdirSync(root)).toEqual(["a"]);
     });
 
+    it("behält beim Überschreiben die Dateirechte", async () => {
+      for (const mode of [0o600, 0o755, 0o444]) {
+        const name = `m${mode.toString(8)}`;
+        put(name, "alt");
+        chmodSync(inRoot(name), mode);
+        await files.write([name], src("neu"), opts({ overwrite: true }));
+        expect(lstatSync(inRoot(name)).mode & 0o777).toBe(mode);
+        expect(readFileSync(inRoot(name), "utf8")).toBe("neu");
+      }
+    });
+
     it("überschreibt nichts, was erst während des Hochladens entsteht", async () => {
       const slow = Readable.from((async function* () {
         yield Buffer.from("neu");
@@ -208,6 +219,7 @@ describe("localFiles", () => {
       expect(await code(files.write(["l"], src("neu"), opts()))).toBe("exists");
       await files.write(["l"], src("neu"), opts({ overwrite: true }));
       expect(lstatSync(inRoot("l")).isFile()).toBe(true);
+      expect(lstatSync(inRoot("l")).mode & 0o111).toBe(0); // die 0777 des Symlinks gelten nicht für die neue Datei
       expect(readFileSync(path.join(outside, "geheim.txt"), "utf8")).toBe("geheim");
     });
 
@@ -233,12 +245,15 @@ describe("localFiles", () => {
     });
 
     it("hinterlässt nichts, wenn der Strom mittendrin abbricht", async () => {
+      // Hier nur festhalten, geprüft wird nach dem Aufruf: Ein Fehler im Strom ginge als `ioError` unter.
+      let during: string[] = [];
       const broken = Readable.from((async function* () {
         yield Buffer.from("halb");
-        expect(readdirSync(root)).toHaveLength(1); // die Teildatei gibt es zu diesem Zeitpunkt
+        during = readdirSync(root);
         throw new Error("Verbindung weg");
       })());
       expect(await code(files.write(["a"], broken, opts()))).toBe("ioError");
+      expect(during).toEqual([expect.stringMatching(/^\.a\.part-/)]);
       expect(readdirSync(root)).toEqual([]);
 
       const closed = new PassThrough();
@@ -269,6 +284,25 @@ describe("localFiles", () => {
       expect(readFileSync(inRoot("spaet"), "utf8")).toBe("dazwischen");
       expect(readdirSync(root).filter((n) => n.includes(".part-"))).toEqual([]);
     });
+  });
+
+  it("lehnt Namen von Teildateien als Ziel ab, weil die Liste sie ausblendet", async () => {
+    const part = ".a.part-ab12";
+    put("a");
+    mkdirSync(inRoot("d"));
+    for (const target of [[part], ["d", part]]) {
+      expect(await code(files.write(target, src("x"), opts({ overwrite: true })))).toBe("invalidName");
+      expect(await code(files.mkdir(target))).toBe("invalidName");
+      expect(await code(files.rename(["a"], target))).toBe("invalidName");
+    }
+    expect(readdirSync(root).sort()).toEqual(["a", "d"]);
+    expect(readdirSync(inRoot("d"))).toEqual([]);
+    // Eine liegen gebliebene Teildatei lässt sich weiter umbenennen und löschen.
+    put(part);
+    await files.rename([part], ["gerettet"]);
+    put(part);
+    await files.remove([part]);
+    expect(readdirSync(root).sort()).toEqual(["a", "d", "gerettet"]);
   });
 
   it("mkdir legt genau einen Ordner an", async () => {
@@ -318,6 +352,16 @@ describe("localFiles", () => {
       mkdirSync(inRoot("ab"));
       await files.rename(["a"], ["ab", "a"]); // gleicher Namensanfang ist kein Unterordner
       expect(existsSync(inRoot("ab", "a", "tief"))).toBe(true);
+    });
+
+    it("verschiebt einen Symlink in den Ordner, auf den er zeigt", async () => {
+      mkdirSync(inRoot("d"));
+      symlinkSync("d", inRoot("l"));
+      await files.rename(["l"], ["l", "l2"]);
+      expect(readdirSync(root)).toEqual(["d"]);
+      expect(lstatSync(inRoot("d", "l2")).isSymbolicLink()).toBe(true);
+      put("f");
+      expect(await code(files.rename(["f"], ["f", "x"]))).toBe("notADirectory");
     });
 
     it("lehnt Wurzel und Fehlendes ab", async () => {

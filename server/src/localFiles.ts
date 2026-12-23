@@ -121,6 +121,12 @@ export function localFiles(root: string): SessionFiles {
     return { dir, name, full: path.join(dir, name) };
   }
 
+  /** Wie `locate`, für neu entstehende Namen: Teildatei-Namen blendet die Liste aus, sie wären danach unsichtbar. */
+  async function locateNew(rel: string[]) {
+    if (rel.length > 0 && isPartName(rel[rel.length - 1])) throw new FilesError("invalidName", "name is reserved");
+    return locate(rel);
+  }
+
   return {
     list: (rel) =>
       translated(async () => {
@@ -175,7 +181,7 @@ export function localFiles(root: string): SessionFiles {
       // Ein Fehler des Stroms vor Beginn des Lesens wäre sonst unbehandelt; das Lesen unten meldet ihn trotzdem.
       stream.on("error", () => {});
       return translated(async () => {
-        const { dir, name, full } = await locate(rel);
+        const { dir, name, full } = await locateNew(rel);
         // Früh ablehnen, bevor Daten fließen; verbindlich ist die Prüfung beim Umbenennen am Ende.
         const target = await fs.lstat(full).catch((err) => {
           if (errno(err) === "ENOENT") return undefined;
@@ -189,6 +195,12 @@ export function localFiles(root: string): SessionFiles {
         try {
           let size = 0;
           try {
+            // Rechte der ersetzten Datei übernehmen, schon vor dem Inhalt (eine 0600-Datei bleibt durchgehend privat).
+            // Nur bei normalen Dateien: Ein Symlink meldet immer 0777.
+            if (target?.isFile()) {
+              const mode = target.mode & 0o777;
+              if (((await handle.stat()).mode & 0o777) !== mode) await handle.chmod(mode);
+            }
             // Der Strom wird bei einem Abbruch nicht zerstört: Beim Hochladen hängt daran die Verbindung,
             // über die der Aufrufer noch antworten muss.
             for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
@@ -210,15 +222,15 @@ export function localFiles(root: string): SessionFiles {
       });
     },
 
-    mkdir: (rel) => translated(async () => fs.mkdir((await locate(rel)).full)),
+    mkdir: (rel) => translated(async () => fs.mkdir((await locateNew(rel)).full)),
 
     rename: (from, to) =>
       translated(async () => {
         const src = await locate(from);
         const st = await fs.lstat(src.full);
         const intoItself = () => new FilesError("intoItself", "cannot move a folder into itself");
-        if (to.length > from.length && from.every((p, i) => p === to[i])) throw intoItself();
-        const dst = await locate(to);
+        if (st.isDirectory() && to.length > from.length && from.every((p, i) => p === to[i])) throw intoItself();
+        const dst = await locateNew(to);
         // Auf den aufgelösten Pfaden noch einmal, weil ein Symlink in den Ordner selbst führen kann.
         if (st.isDirectory() && isInside(src.full, dst.dir)) throw intoItself();
         if (st.isFile()) return moveFileNoOverwrite(src.full, dst.full);
