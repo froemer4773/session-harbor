@@ -28,6 +28,12 @@ describe("filesPath", () => {
     expect(code(() => parseRel(lang + "a"))).toBe("invalidName");
   });
 
+  it("misst die Länge eines Namens in Bytes (Grenze des Dateisystems)", () => {
+    expect(code(() => parseRel("ü".repeat(127)))).toBeUndefined(); // 254 Bytes
+    expect(code(() => parseRel("ü".repeat(128)))).toBe("invalidName"); // 256 Bytes
+    expect(code(() => parseName("ü".repeat(128)))).toBe("invalidName");
+  });
+
   it("erlaubt Sonderzeichen in Namen", () => {
     expect(parseRel("Über mich #1 %20.md")).toEqual(["Über mich #1 %20.md"]);
     expect(parseRel(".gitignore")).toEqual([".gitignore"]);

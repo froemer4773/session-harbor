@@ -1,6 +1,9 @@
 import type { FastifyBaseLogger } from "fastify";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { FilesError } from "./filesPath.js";
+import { localFiles } from "./localFiles.js";
 import { DEFAULT_CLAUDE_PATH, DEFAULT_PROJECTS_DIR, expandHome, type RunResult } from "./ssh.js";
 import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import { trustFolder } from "./trust.js";
@@ -13,6 +16,45 @@ export interface AttachCommand {
   args: string[];
 }
 
+export interface FileEntry {
+  name: string;
+  type: "file" | "dir" | "link" | "other";
+  size: number;
+  /** Änderungszeit in Millisekunden seit 1970. */
+  mtime: number;
+}
+
+export interface FileListing {
+  /** Ordner zuerst, dann nach Name. */
+  entries: FileEntry[];
+  /** Einträge, die sich nicht ansprechen lassen (z. B. Zeilenumbruch im Namen). */
+  skipped: number;
+}
+
+export interface ArchiveLimits {
+  maxFiles: number;
+  maxBytes: number;
+}
+
+export const ARCHIVE_LIMITS: ArchiveLimits = { maxFiles: 5000, maxBytes: 2 * 1024 ** 3 };
+
+// Dateien im Projektordner einer Session. Pfade sind geprüfte Teile relativ zur Wurzel (`parseRel`), `[]` ist die
+// Wurzel. Fehler kommen immer als `FilesError`.
+export interface SessionFiles {
+  list(rel: string[]): Promise<FileListing>;
+  stat(rel: string[]): Promise<FileEntry>;
+  /** Der Aufrufer muss den Strom zu Ende lesen oder zerstören. */
+  read(rel: string[]): Promise<{ size: number; stream: Readable }>;
+  /** Schreibt über eine Teildatei; `stream` wird bei einem Fehler nicht zerstört, das macht der Aufrufer. */
+  write(rel: string[], stream: Readable, opts: { overwrite: boolean; maxBytes: number }): Promise<{ size: number }>;
+  mkdir(rel: string[]): Promise<void>;
+  /** Umbenennen oder Verschieben, nie überschreibend. */
+  rename(from: string[], to: string[]): Promise<void>;
+  /** Löscht endgültig, Ordner mit Inhalt; bei einem Symlink nur den Link. */
+  remove(rel: string[]): Promise<void>;
+  archive(rels: string[][], limits?: ArchiveLimits): Readable;
+}
+
 export interface SessionTarget {
   tmux: TmuxDriver;
   claudeBin(): Promise<string>;
@@ -22,6 +64,8 @@ export interface SessionTarget {
   prepareFolder(folder: string, trust: boolean, log: FastifyBaseLogger): Promise<string>;
   /** Befehl für das Web-Terminal (`tmux attach`). */
   attach(name: string): Promise<AttachCommand>;
+  /** Dateien im Projektordner; ohne Zustand, ein Aufruf je Anfrage. */
+  files(folder: string): SessionFiles;
 }
 
 // Host 0 ist dieser Pi, alle anderen Zahlen sind hosts.id.
@@ -67,6 +111,7 @@ export function localTarget(cfg: LocalTargetConfig): SessionTarget {
       return cwd;
     },
     attach: async (name) => ({ file: "tmux", args: ["-u", "attach-session", "-t", `=${name}`, ";", "set-option", "mouse", "on"] }),
+    files: (folder) => localFiles(path.join(cfg.projectsDir, folder)),
   };
 }
 
@@ -141,5 +186,9 @@ export function remoteTarget(deps: {
       return cwd;
     },
     attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)} \\; set-option mouse on`),
+    files() {
+      // Vorläufig: Task 5 ersetzt das durch die Dateischicht per SSH.
+      throw new FilesError("ioError", "not implemented");
+    },
   };
 }

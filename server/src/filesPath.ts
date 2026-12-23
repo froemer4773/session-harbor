@@ -24,7 +24,7 @@ export class FilesError extends Error {
   }
 }
 
-const PART_MAX = 255;
+const PART_MAX = 255; // Bytes (UTF-8), wie die Grenze des Dateisystems
 const PATH_MAX = 4096;
 
 // Verboten: Steuerzeichen (< 0x20, inkl. NUL, \n, \t), 0x7f und der Rückwärts-Schrägstrich.
@@ -32,8 +32,8 @@ const PATH_MAX = 4096;
 const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\\]/;
 
 function checkPart(part: string): void {
-  if (part.length < 1 || part.length > PART_MAX) {
-    throw new FilesError("invalidName", "Name muss 1 bis 255 Zeichen lang sein");
+  if (part.length < 1 || Buffer.byteLength(part, "utf8") > PART_MAX) {
+    throw new FilesError("invalidName", "Name muss 1 bis 255 Bytes lang sein");
   }
   if (part === "." || part === "..") {
     throw new FilesError("invalidName", "Name nicht erlaubt");
