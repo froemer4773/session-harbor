@@ -24,6 +24,7 @@ import { useT } from "./LanguageContext";
 import { Sheet } from "./Sheet";
 import { useHosts } from "./useHosts";
 import { Session, sessionLabel } from "./useSessions";
+import { useSheetHistory } from "./useSheetHistory";
 import { useUploads } from "./useUploads";
 
 type Listing = { entries: FileEntry[]; skipped: number };
@@ -240,9 +241,8 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   }
   useEffect(() => () => probe.current?.abort(), []);
 
-  function openDir(path: string) {
+  function showDir(path: string) {
     clearMessages();
-    if (path === dir) return void reload();
     setListing(null);
     setListError("");
     setSelected(new Set());
@@ -288,9 +288,27 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     };
   }, []);
 
-  function close() {
-    const count = activeUploads(queue);
-    if (count === 0 || confirm(t("files.closeUploads", { count }))) onClose();
+  const uploads = activeUploads(queue);
+  /** false, wenn die Person offene Uploads behalten will. */
+  function close(): boolean {
+    if (uploads > 0 && !confirm(t("files.closeUploads", { count: uploads }))) return false;
+    onClose();
+    return true;
+  }
+
+  const goTo = useSheetHistory({
+    path: dir,
+    busy,
+    dialog: open !== null,
+    uploads: uploads > 0,
+    onShow: showDir,
+    onDismiss: () => setOpen(null),
+    onClose: close,
+  });
+  function openDir(path: string) {
+    if (path !== dir) return goTo(path);
+    clearMessages();
+    void reload();
   }
 
   /** Schließt nur diese Rückfrage, nicht eine inzwischen geöffnete andere. */

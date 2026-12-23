@@ -25,6 +25,10 @@ import {
   filesAvailable,
   isPlainName,
   mayHaveStored,
+  onPop,
+  sheetDepth,
+  sheetEntry,
+  staleSteps,
   nameSummary,
   pruneSelection,
   queueReducer,
@@ -434,5 +438,59 @@ describe("startDownload", () => {
   it("bleibt still, wenn das Blatt während der Probe geschlossen wurde", async () => {
     expect(await spiele(() => Promise.reject(new Error("aborted")), (c) => c.abort())).toEqual({ fehler: [], begonnen: [] });
     expect(await spiele(async () => new Response("inhalt"), (c) => c.abort())).toEqual({ fehler: [], begonnen: [] });
+  });
+});
+
+describe("Verlauf des Blatts (Zurück-Taste)", () => {
+  const frei = { busy: false, dialog: false, uploads: false };
+  const pop = (path: string, popped: unknown, ctx = {}) => onPop({ sheet: "s", path }, popped, { ...frei, ...ctx });
+
+  it("ein Eintrag für das Blatt und einer je Unterordner", () => {
+    expect([sheetDepth(""), sheetDepth("a"), sheetDepth("a/b")]).toEqual([1, 2, 3]);
+    expect(sheetEntry("s", "a/b")).toEqual({ filesSheet: true, sheet: "s", path: "a/b" });
+  });
+
+  it("zeigt den Ordner des Eintrags, auch vorwärts", () => {
+    expect(pop("a/b", sheetEntry("s", "a"))).toEqual({ action: "show", path: "a" });
+    expect(pop("", sheetEntry("s", "a"))).toEqual({ action: "show", path: "a" });
+  });
+
+  it("vor dem ersten Eintrag schließt es, bei Uploads erst nach Rückfrage", () => {
+    expect(pop("", null)).toEqual({ action: "close" });
+    expect(pop("", { filesSheet: "x" })).toEqual({ action: "close" });
+    expect(pop("", null, { uploads: true })).toEqual({ action: "confirm", back: 1 });
+    // Mehrere Einträge auf einmal (langes Drücken auf Zurück)
+    expect(pop("a/b", null, { uploads: true })).toEqual({ action: "confirm", back: 3 });
+  });
+
+  it("Uploads stören das Wechseln des Ordners nicht", () => {
+    expect(pop("a", sheetEntry("s", ""), { uploads: true })).toEqual({ action: "show", path: "" });
+  });
+
+  it("während einer laufenden Aktion bleibt alles stehen", () => {
+    const ctx = { busy: true, dialog: true, uploads: true };
+    expect(pop("a/b", null, ctx)).toEqual({ action: "stay", back: 3 });
+    expect(pop("a/b", sheetEntry("s", "a"), ctx)).toEqual({ action: "stay", back: 1 });
+  });
+
+  it("eine offene Rückfrage geht zuerst zu, der Ordner bleibt", () => {
+    expect(pop("a", sheetEntry("s", ""), { dialog: true })).toEqual({ action: "dismiss", back: 1 });
+    expect(pop("a", null, { dialog: true })).toEqual({ action: "dismiss", back: 2 });
+    expect(pop("a", sheetEntry("s", "a/b"), { dialog: true })).toEqual({ action: "dismiss", back: -1 });
+  });
+
+  it("die Rückkehr zum eigenen Eintrag löst nichts aus", () => {
+    for (const busy of [true, false]) expect(pop("a", sheetEntry("s", "a"), { busy })).toEqual({ action: "ignore" });
+  });
+
+  it("Einträge eines anderen Blatts gehören nicht dazu", () => {
+    expect(pop("", sheetEntry("alt", "a"))).toEqual({ action: "close" });
+  });
+
+  it("staleSteps führt aus Einträgen heraus, zu denen kein Blatt offen ist", () => {
+    expect(staleSteps(sheetEntry("alt", "a/b"), null)).toBe(3);
+    expect(staleSteps(sheetEntry("alt", ""), "s")).toBe(1);
+    expect(staleSteps(sheetEntry("s", "a"), "s")).toBe(0);
+    expect(staleSteps(null, null)).toBe(0);
   });
 });

@@ -253,3 +253,55 @@ export function uploadOutcome(
   if (result.code === "files.exists" && !overwrite) return { status: "conflict" };
   return { status: "failed", message: result.status === undefined ? null : result.message };
 }
+
+// Verlauf des Blatts (Zurück-Taste). Das Blatt legt einen Eintrag für den Projektordner an und je Unterordner einen
+// weiteren; der Stapel entspricht also immer dem Pfad, und die Tiefe muss niemand mitzählen.
+
+/** `history.state` eines Eintrags; `sheet` ist die Kennung eines einmal geöffneten Blatts. */
+export type SheetEntry = { filesSheet: true; sheet: string; path: string };
+
+export function sheetEntry(sheet: string, path: string): SheetEntry {
+  return { filesSheet: true, sheet, path };
+}
+
+/** Zahl der Einträge, die das Blatt in diesem Ordner angelegt hat. */
+export function sheetDepth(path: string): number {
+  return crumbs(path).length;
+}
+
+function readSheetEntry(state: unknown): SheetEntry | null {
+  const s = state as Partial<SheetEntry> | null | undefined;
+  return s?.filesSheet === true && typeof s.sheet === "string" && typeof s.path === "string" ? (s as SheetEntry) : null;
+}
+
+export type PopResult =
+  | { action: "ignore" | "close" }
+  | { action: "show"; path: string }
+  /** `back`: Schritte im Verlauf, die zum bisherigen Eintrag zurückführen (bei „confirm“ nur, wenn verneint wird). */
+  | { action: "stay" | "dismiss" | "confirm"; back: number };
+
+/**
+ * Was nach Zurück oder Vorwärts geschieht; der Browser steht dann schon auf dem Eintrag `popped`. Die Rückkehr zum
+ * eigenen Eintrag ist wirkungslos, das eigene `history.go` braucht darum keine Sperre.
+ */
+export function onPop(
+  current: { sheet: string; path: string },
+  popped: unknown,
+  now: { busy: boolean; dialog: boolean; uploads: boolean },
+): PopResult {
+  const entry = readSheetEntry(popped);
+  const own = entry?.sheet === current.sheet ? entry : null;
+  if (own?.path === current.path) return { action: "ignore" };
+  const back = sheetDepth(current.path) - (own ? sheetDepth(own.path) : 0);
+  if (now.busy) return { action: "stay", back };
+  // Eine Rückfrage gilt für den Ordner, in dem sie gestellt wurde: erst schließen, dann erst weiter zurück.
+  if (now.dialog) return { action: "dismiss", back };
+  if (own) return { action: "show", path: own.path };
+  return now.uploads ? { action: "confirm", back } : { action: "close" };
+}
+
+/** Schritte zurück aus einem Eintrag, dessen Blatt nicht (mehr) offen ist, z. B. nach dem Neuladen; sonst 0. */
+export function staleSteps(state: unknown, openSheet: string | null): number {
+  const entry = readSheetEntry(state);
+  return entry && entry.sheet !== openSheet ? sheetDepth(entry.path) : 0;
+}

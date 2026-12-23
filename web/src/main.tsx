@@ -15,6 +15,7 @@ import { TerminalScreen } from "./TerminalScreen";
 import { useRoute } from "./router";
 import { HostsProvider } from "./useHosts";
 import { SessionsProvider } from "./useSessions";
+import { guardSheetHistory } from "./useSheetHistory";
 import "./styles.css";
 
 type Auth = "laden" | "abgemeldet" | { username: string };
@@ -77,6 +78,8 @@ function App() {
   if (auth === "abgemeldet") return <Login onLogin={(username) => setAuth({ username })} />;
   return <Home username={auth.username} onLogout={() => setAuth("abgemeldet")} onRenamed={(username) => setAuth({ username })} />;
 }
+
+guardSheetHistory();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
