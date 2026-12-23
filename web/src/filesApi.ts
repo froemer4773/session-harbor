@@ -15,7 +15,7 @@ async function done(run: () => Promise<Response>): Promise<DoneResult> {
     const res = await run();
     return res.ok ? { ok: true } : { ok: false, message: await errorText(res) };
   } catch {
-    return { ok: false, message: t("err.unknown", { status: 0 }) };
+    return { ok: false, message: t("files.offline") };
   }
 }
 
@@ -26,7 +26,7 @@ export async function listFiles(id: number, path: string): Promise<ListResult> {
     const b = (await res.json()) as { path: string; entries: FileEntry[]; skipped?: number };
     return { ok: true, path: b.path, entries: b.entries, skipped: b.skipped ?? 0 };
   } catch {
-    return { ok: false, message: t("err.unknown", { status: 0 }) };
+    return { ok: false, message: t("files.offline") };
   }
 }
 

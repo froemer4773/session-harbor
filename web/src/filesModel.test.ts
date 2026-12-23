@@ -14,6 +14,27 @@ import {
   parentPath,
   type FileEntry,
 } from "./filesModel";
+import {
+  EMPTY_QUEUE,
+  MAX_PARALLEL_UPLOADS,
+  activeUploads,
+  uploadsForDisplay,
+  archiveRequest,
+  canMoveAllInto,
+  chunked,
+  filesAvailable,
+  isPlainName,
+  nameSummary,
+  pruneSelection,
+  queueReducer,
+  startable,
+  takenNames,
+  toggleAll,
+  toggleSelected,
+  uploadOutcome,
+  type QueueAction,
+  type UploadQueue,
+} from "./filesModel";
 import { UPLOAD_CONTENT_TYPE, applyUploadHeaders, uploadFile } from "./filesApi";
 
 const entry = (name: string): FileEntry => ({ name, type: "file", size: 1, mtime: 0 });
@@ -191,5 +212,183 @@ describe("Upload", () => {
       expect(r.ok).toBe(false);
       expect(FakeXhr.last.aborted).toBe(true);
     });
+  });
+});
+
+describe("filesAvailable", () => {
+  it("geht auf diesem Pi, auch bei beendeter Session", () => {
+    expect(filesAvailable({ hostId: "pi", status: "läuft" })).toEqual({ ok: true });
+    expect(filesAvailable({ hostId: "pi", status: "beendet" })).toEqual({ ok: true });
+  });
+  it("sagt auf Fremdhosts, dass es noch nicht geht", () => {
+    expect(filesAvailable({ hostId: "3", status: "läuft" })).toEqual({ ok: false, reason: "files.remoteSoon" });
+  });
+  it("nennt einen nicht erreichbaren Host zuerst", () => {
+    expect(filesAvailable({ hostId: "3", status: "unbekannt" })).toEqual({ ok: false, reason: "files.hostUnavailable" });
+    expect(filesAvailable({ hostId: "pi", status: "unbekannt" })).toEqual({ ok: false, reason: "files.hostUnavailable" });
+  });
+});
+
+describe("Auswahl", () => {
+  const liste = [entry("a"), entry("b")];
+  it("schaltet einzelne Einträge um, ohne die alte Menge zu ändern", () => {
+    const alt = new Set(["a"]);
+    expect([...toggleSelected(alt, "b")]).toEqual(["a", "b"]);
+    expect([...toggleSelected(alt, "a")]).toEqual([]);
+    expect([...alt]).toEqual(["a"]);
+  });
+  it("wählt alle aus, und keinen, wenn schon alle ausgewählt sind", () => {
+    expect([...toggleAll(new Set(["a"]), liste)]).toEqual(["a", "b"]);
+    expect([...toggleAll(new Set(["a", "b"]), liste)]).toEqual([]);
+  });
+  it("vergisst verschwundene Einträge", () => {
+    expect([...pruneSelection(new Set(["a", "weg"]), liste)]).toEqual(["a"]);
+  });
+});
+
+describe("archiveRequest", () => {
+  it("liefert die Adresse", () => {
+    expect(archiveRequest(1, ["a", "b"])).toBe(archiveUrl(1, ["a", "b"]));
+  });
+  it("lehnt zu viele Einträge und zu lange Adressen ab", () => {
+    const viele = Array.from({ length: MAX_ARCHIVE_ENTRIES + 1 }, (_, i) => `f${i}`);
+    expect(archiveRequest(1, viele.slice(1))).not.toBeNull();
+    expect(archiveRequest(1, viele)).toBeNull();
+    expect(archiveRequest(1, ["x".repeat(ARCHIVE_URL_MAX)])).toBeNull();
+  });
+});
+
+describe("Verschieben, Löschen und Namen", () => {
+  it("canMoveAllInto verlangt ein gültiges, anderes Ziel für alle", () => {
+    expect(canMoveAllInto(["x/a", "x/b"], "")).toBe(true);
+    expect(canMoveAllInto(["x/a", "x/b"], "x/a")).toBe(false);
+    expect(canMoveAllInto(["x/a", "x/b"], "x/b/c")).toBe(false);
+    expect(canMoveAllInto(["x/a"], "x")).toBe(false); // liegt schon dort
+  });
+  it("nameSummary nennt die ersten fünf", () => {
+    expect(nameSummary(["1", "2"])).toEqual({ shown: ["1", "2"], more: 0 });
+    expect(nameSummary(["1", "2", "3", "4", "5", "6", "7"])).toEqual({ shown: ["1", "2", "3", "4", "5"], more: 2 });
+  });
+  it("chunked teilt in Blöcke", () => {
+    expect(chunked([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chunked([], 2)).toEqual([]);
+  });
+  it("isPlainName lehnt Pfade und leere Namen ab", () => {
+    expect(isPlainName("a b.txt")).toBe(true);
+    expect(isPlainName(".env")).toBe(true);
+    for (const n of ["", ".", "..", "a/b", "a\\b"]) expect(isPlainName(n), n).toBe(false);
+  });
+});
+
+describe("Upload-Warteschlange", () => {
+  const datei = (name: string) => new File(["x"], name);
+  const spiele = (...actions: QueueAction[]): UploadQueue => actions.reduce(queueReducer, EMPTY_QUEUE);
+  const add = (names: string[], existing: string[] = [], dir = ""): QueueAction => ({ type: "add", dir, files: names.map(datei), existing });
+  const zustand = (q: UploadQueue) => q.items.map((i) => i.status);
+
+  it("nimmt Dateien auf und hält Konflikte gleich an", () => {
+    const q = spiele(add(["a", "b"], ["b"], "ordner"), add(["c"]));
+    expect(q.items.map((i) => [i.id, i.dir, i.name, i.status])).toEqual([
+      [1, "ordner", "a", "queued"],
+      [2, "ordner", "b", "conflict"],
+      [3, "", "c", "queued"],
+    ]);
+  });
+
+  it("startet höchstens zwei gleichzeitig und rückt nach", () => {
+    expect(MAX_PARALLEL_UPLOADS).toBe(2);
+    let q = spiele(add(["a", "b", "c"]));
+    expect(startable(q).map((i) => i.id)).toEqual([1, 2]);
+    q = queueReducer(q, { type: "start", id: 1 });
+    expect(startable(q).map((i) => i.id)).toEqual([2]);
+    q = queueReducer(q, { type: "start", id: 2 });
+    expect(startable(q)).toEqual([]);
+    q = queueReducer(q, { type: "finish", id: 1, outcome: { status: "done" } });
+    expect(startable(q).map((i) => i.id)).toEqual([3]);
+  });
+
+  it("merkt Fortschritt nur während der Übertragung", () => {
+    let q = spiele(add(["a"]), { type: "progress", id: 1, progress: 0.5 });
+    expect(q.items[0]!.progress).toBe(0);
+    q = queueReducer(queueReducer(q, { type: "start", id: 1 }), { type: "progress", id: 1, progress: 0.5 });
+    expect(q.items[0]!.progress).toBe(0.5);
+    q = queueReducer(q, { type: "finish", id: 1, outcome: { status: "done" } });
+    expect(q.items[0]).toMatchObject({ status: "done", progress: 1 });
+  });
+
+  it("Fehler und Abbruch lassen sich wiederholen", () => {
+    let q = spiele(add(["a", "b"]), { type: "start", id: 1 }, { type: "finish", id: 1, outcome: { status: "failed", message: "voll" } }, { type: "cancel", id: 2 });
+    expect(q.items[0]).toMatchObject({ status: "failed", message: "voll" });
+    expect(q.items[1]!.status).toBe("aborted");
+    q = queueReducer(queueReducer(q, { type: "retry", id: 1 }), { type: "retry", id: 2 });
+    expect(q.items[0]).toMatchObject({ status: "queued", message: null, progress: 0 });
+    expect(q.items[1]!.status).toBe("queued");
+  });
+
+  it("cancel lässt eine laufende Übertragung stehen, das Ende meldet der Aufruf", () => {
+    const q = spiele(add(["a"]), { type: "start", id: 1 }, { type: "cancel", id: 1 });
+    expect(q.items[0]!.status).toBe("uploading");
+    expect(queueReducer(q, { type: "finish", id: 1, outcome: { status: "aborted" } }).items[0]!.status).toBe("aborted");
+  });
+
+  it("löst Namenskonflikte: überschreiben, umbenennen, überspringen", () => {
+    const q = spiele(
+      add(["a", "b", "c"], ["a", "b", "c"]),
+      { type: "overwrite", id: 1 },
+      { type: "rename", id: 2, name: "b (2)" },
+      { type: "skip", id: 3 },
+    );
+    expect(q.items.map((i) => [i.name, i.status, i.overwrite])).toEqual([
+      ["a", "queued", true],
+      ["b (2)", "queued", false],
+      ["c", "skipped", false],
+    ]);
+  });
+
+  it("takenNames kennt Liste und Warteschlange desselben Ordners", () => {
+    const q = spiele(add(["a.txt"], [], "x"), add(["b.txt"], [], "y"), add(["c.txt"], [], "x"), { type: "cancel", id: 3 });
+    const taken = takenNames(q, "x", [entry("z")]);
+    expect([...taken].sort()).toEqual(["a.txt", "z"]);
+    expect(nextFreeName("a.txt", taken)).toBe("a (2).txt");
+  });
+
+  it("zählt offene und entfernt beendete Einträge", () => {
+    const q = spiele(add(["a", "b", "c"], ["c"]), { type: "start", id: 1 }, { type: "finish", id: 1, outcome: { status: "done" } });
+    expect(activeUploads(q)).toBe(2);
+    expect(zustand(queueReducer(q, { type: "clear" }))).toEqual(["queued", "conflict"]);
+  });
+
+  it("neue Dateien räumen fertige weg, Fehler bleiben zum Wiederholen stehen", () => {
+    const q = spiele(
+      add(["a", "b"]),
+      { type: "start", id: 1 },
+      { type: "finish", id: 1, outcome: { status: "done" } },
+      { type: "start", id: 2 },
+      { type: "finish", id: 2, outcome: { status: "failed", message: null } },
+      add(["c"]),
+    );
+    expect(q.items.map((i) => [i.id, i.status])).toEqual([[2, "failed"], [3, "queued"]]);
+  });
+
+  it("zeigt Unerledigtes vor Fertigem", () => {
+    const q = spiele(add(["a", "b", "c"]), { type: "start", id: 1 }, { type: "finish", id: 1, outcome: { status: "done" } });
+    expect(uploadsForDisplay(q).map((i) => i.id)).toEqual([2, 3, 1]);
+  });
+});
+
+describe("uploadOutcome", () => {
+  const netz = { ok: false as const, message: "Error 0" };
+  it("unterscheidet Abbruch und Netzwerkfehler", () => {
+    expect(uploadOutcome(netz, true, false)).toEqual({ status: "aborted" });
+    expect(uploadOutcome(netz, false, false)).toEqual({ status: "failed", message: null });
+  });
+  it("Erfolg zählt auch nach einem zu späten Abbruch", () => {
+    expect(uploadOutcome({ ok: true }, true, false)).toEqual({ status: "done" });
+  });
+  it("vorhandener Name wird zum Konflikt, andere Serverfehler behalten ihren Text", () => {
+    const exists = { ok: false as const, message: "gibt es", code: "files.exists", status: 409 };
+    expect(uploadOutcome(exists, false, false)).toEqual({ status: "conflict" });
+    expect(uploadOutcome(exists, false, true)).toEqual({ status: "failed", message: "gibt es" });
+    expect(uploadOutcome({ ok: false, message: "zu groß", code: "files.tooLarge", status: 413 }, false, false)).toEqual({ status: "failed", message: "zu groß" });
   });
 });
