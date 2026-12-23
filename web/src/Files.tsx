@@ -297,16 +297,16 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   }
 
   const goTo = useSheetHistory({
-    path: dir,
     busy,
-    dialog: open !== null,
+    dialog: open !== null || conflict !== undefined,
     uploads: uploads > 0,
     onShow: showDir,
-    onDismiss: () => setOpen(null),
+    // Wie die angezeigte Rückfrage: Beim Namenskonflikt heißt Abbrechen, diese Datei zu überspringen.
+    onDismiss: () => (open ? setOpen(null) : conflict && dispatch({ type: "skip", id: conflict.id })),
     onClose: close,
   });
   function openDir(path: string) {
-    if (path !== dir) return goTo(path);
+    if (goTo(path)) return;
     clearMessages();
     void reload();
   }

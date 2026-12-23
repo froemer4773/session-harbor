@@ -25,7 +25,10 @@ import {
   filesAvailable,
   isPlainName,
   mayHaveStored,
-  onPop,
+  closeSteps,
+  navPop,
+  navTo,
+  openNav,
   sheetDepth,
   sheetEntry,
   staleSteps,
@@ -38,6 +41,7 @@ import {
   toggleSelected,
   uploadOutcome,
   type QueueAction,
+  type SheetNav,
   type UploadQueue,
 } from "./filesModel";
 import { t } from "./i18n";
@@ -443,54 +447,100 @@ describe("startDownload", () => {
 
 describe("Verlauf des Blatts (Zurück-Taste)", () => {
   const frei = { busy: false, dialog: false, uploads: false };
-  const pop = (path: string, popped: unknown, ctx = {}) => onPop({ sheet: "s", path }, popped, { ...frei, ...ctx });
+  const e = (path: string) => sheetEntry("s", path);
+  /** Blatt, das ruhig in `path` steht. */
+  const in_ = (path: string): SheetNav => ({ sheet: "s", path, at: path, target: null });
+  const pop = (path: string, popped: unknown, ctx = {}) => navPop(in_(path), popped, { ...frei, ...ctx });
 
   it("ein Eintrag für das Blatt und einer je Unterordner", () => {
     expect([sheetDepth(""), sheetDepth("a"), sheetDepth("a/b")]).toEqual([1, 2, 3]);
-    expect(sheetEntry("s", "a/b")).toEqual({ filesSheet: true, sheet: "s", path: "a/b" });
+    expect(e("a/b")).toEqual({ filesSheet: true, sheet: "s", path: "a/b" });
+    expect(openNav("s")).toEqual(in_(""));
+  });
+
+  it("abwärts legt einen Eintrag an, aufwärts geht mehrere Schritte zurück", () => {
+    expect(navTo(in_("a"), "a/b")).toEqual({ nav: in_("a/b"), push: ["a/b"], go: 0 });
+    expect(navTo(in_("a/b"), "")).toEqual({ nav: { sheet: "s", path: "", at: "a/b", target: "" }, push: [], go: -2 });
+    expect(navTo(in_("a"), "a")).toEqual({ nav: in_("a"), push: [], go: 0 });
+  });
+
+  it("Doppelklick in der Pfadleiste geht nur einmal zurück", () => {
+    const eins = navTo(in_("a/b"), "");
+    const zwei = navTo(eins.nav, "");
+    expect(zwei).toEqual({ nav: eins.nav, push: [], go: 0 });
+    expect(navPop(zwei.nav, e(""), frei)).toEqual({ nav: in_(""), push: [], go: 0, action: "ignore" });
+  });
+
+  it("ein zweites Ziel wartet auf die Ankunft und rechnet von dort", () => {
+    // Erst nach a, vor der Ankunft weiter zur Wurzel.
+    const hoch = navTo(navTo(in_("a/b"), "a").nav, "");
+    expect(hoch.go).toBe(0);
+    expect(navPop(hoch.nav, e("a"), frei)).toMatchObject({ action: "ignore", go: -1, push: [], nav: { path: "", target: "" } });
+    // Erst zur Wurzel, vor der Ankunft in einen anderen Zweig.
+    const quer = navTo(navTo(in_("a/b"), "").nav, "c/d");
+    expect(quer).toMatchObject({ go: 0, push: [] });
+    expect(navPop(quer.nav, e(""), frei)).toEqual({ nav: in_("c/d"), push: ["c", "c/d"], go: 0, action: "ignore" });
+  });
+
+  it("Schließen nach einem Klick in der Pfadleiste wartet die Ankunft ab", () => {
+    expect(closeSteps(in_("a/b"), e("a/b"))).toBe(3);
+    expect(closeSteps(navTo(in_("a/b"), "").nav, e("a/b"))).toBe(0);
+    // Bei der Ankunft ist das Blatt zu: Nur der Eintrag, auf dem der Browser jetzt steht, ist noch übrig.
+    expect(staleSteps(e(""), null)).toBe(1);
+    // Schon woanders (Zurück hat geschlossen, andere Seite)
+    expect(closeSteps(in_(""), null)).toBe(0);
   });
 
   it("zeigt den Ordner des Eintrags, auch vorwärts", () => {
-    expect(pop("a/b", sheetEntry("s", "a"))).toEqual({ action: "show", path: "a" });
-    expect(pop("", sheetEntry("s", "a"))).toEqual({ action: "show", path: "a" });
+    expect(pop("a/b", e("a"))).toEqual({ action: "show", nav: in_("a"), push: [], go: 0 });
+    expect(pop("a/b", e(""))).toMatchObject({ action: "show", nav: in_("") });
+    expect(pop("", e("a"))).toMatchObject({ action: "show", nav: in_("a") });
   });
 
   it("vor dem ersten Eintrag schließt es, bei Uploads erst nach Rückfrage", () => {
-    expect(pop("", null)).toEqual({ action: "close" });
-    expect(pop("", { filesSheet: "x" })).toEqual({ action: "close" });
-    expect(pop("", null, { uploads: true })).toEqual({ action: "confirm", back: 1 });
+    expect(pop("", null)).toMatchObject({ action: "close", go: 0 });
+    expect(pop("", { filesSheet: "x" })).toMatchObject({ action: "close" });
+    expect(pop("", sheetEntry("alt", "a"))).toMatchObject({ action: "close" });
+    expect(pop("", null, { uploads: true })).toMatchObject({ action: "confirm", go: 1 });
     // Mehrere Einträge auf einmal (langes Drücken auf Zurück)
-    expect(pop("a/b", null, { uploads: true })).toEqual({ action: "confirm", back: 3 });
+    expect(pop("a/b", null, { uploads: true })).toMatchObject({ action: "confirm", go: 3 });
   });
 
   it("Uploads stören das Wechseln des Ordners nicht", () => {
-    expect(pop("a", sheetEntry("s", ""), { uploads: true })).toEqual({ action: "show", path: "" });
+    expect(pop("a", e(""), { uploads: true })).toMatchObject({ action: "show", nav: in_("") });
   });
 
-  it("während einer laufenden Aktion bleibt alles stehen", () => {
+  it("während einer laufenden Aktion bleibt alles stehen, auch bei mehrfachem Zurück", () => {
     const ctx = { busy: true, dialog: true, uploads: true };
-    expect(pop("a/b", null, ctx)).toEqual({ action: "stay", back: 3 });
-    expect(pop("a/b", sheetEntry("s", "a"), ctx)).toEqual({ action: "stay", back: 1 });
+    expect(pop("a/b", null, ctx)).toMatchObject({ action: "stay", go: 3 });
+    const eins = pop("a/b", e("a"), ctx);
+    expect(eins).toEqual({ action: "stay", push: [], go: 1, nav: { sheet: "s", path: "a/b", at: "a", target: "a/b" } });
+    const da = navPop(eins.nav, e("a/b"), { ...frei, ...ctx });
+    expect(da).toEqual({ action: "ignore", push: [], go: 0, nav: in_("a/b") });
+    expect(navPop(da.nav, e("a"), { ...frei, ...ctx })).toMatchObject({ action: "stay", go: 1 });
   });
 
-  it("eine offene Rückfrage geht zuerst zu, der Ordner bleibt", () => {
-    expect(pop("a", sheetEntry("s", ""), { dialog: true })).toEqual({ action: "dismiss", back: 1 });
-    expect(pop("a", null, { dialog: true })).toEqual({ action: "dismiss", back: 2 });
-    expect(pop("a", sheetEntry("s", "a/b"), { dialog: true })).toEqual({ action: "dismiss", back: -1 });
+  it("eine offene Rückfrage (auch ein Namenskonflikt) geht zuerst zu, der Ordner bleibt", () => {
+    expect(pop("a", e(""), { dialog: true })).toMatchObject({ action: "dismiss", go: 1, nav: { path: "a" } });
+    expect(pop("a", null, { dialog: true, uploads: true })).toMatchObject({ action: "dismiss", go: 2, nav: { path: "a" } });
+    expect(pop("a", e("a/b"), { dialog: true })).toMatchObject({ action: "dismiss", go: -1, nav: { path: "a" } });
   });
 
-  it("die Rückkehr zum eigenen Eintrag löst nichts aus", () => {
-    for (const busy of [true, false]) expect(pop("a", sheetEntry("s", "a"), { busy })).toEqual({ action: "ignore" });
-  });
-
-  it("Einträge eines anderen Blatts gehören nicht dazu", () => {
-    expect(pop("", sheetEntry("alt", "a"))).toEqual({ action: "close" });
+  it("Zurück während eines eigenen Sprungs", () => {
+    const { nav } = navTo(in_("a/b"), "a");
+    // Erst kommt der Sprung an, dann das Zurück der Person.
+    const da = navPop(nav, e("a"), frei);
+    expect(da).toMatchObject({ action: "ignore", go: 0 });
+    expect(navPop(da.nav, e(""), frei)).toMatchObject({ action: "show", nav: in_("") });
+    // Der Browser fasst beides zusammen: gilt als Zurück, nichts bleibt offen.
+    expect(navPop(nav, e(""), frei)).toEqual({ action: "show", nav: in_(""), push: [], go: 0 });
+    expect(navPop(nav, null, { ...frei, uploads: true })).toMatchObject({ action: "confirm", go: 2 });
   });
 
   it("staleSteps führt aus Einträgen heraus, zu denen kein Blatt offen ist", () => {
     expect(staleSteps(sheetEntry("alt", "a/b"), null)).toBe(3);
     expect(staleSteps(sheetEntry("alt", ""), "s")).toBe(1);
-    expect(staleSteps(sheetEntry("s", "a"), "s")).toBe(0);
+    expect(staleSteps(e("a"), "s")).toBe(0);
     expect(staleSteps(null, null)).toBe(0);
   });
 });

@@ -255,7 +255,8 @@ export function uploadOutcome(
 }
 
 // Verlauf des Blatts (Zurück-Taste). Das Blatt legt einen Eintrag für den Projektordner an und je Unterordner einen
-// weiteren; der Stapel entspricht also immer dem Pfad, und die Tiefe muss niemand mitzählen.
+// weiteren; der Stapel entspricht also immer dem Pfad. `history.go` wirkt erst später (`popstate`). Bis dahin steht
+// der Browser woanders als das Blatt, und jeder weitere Schritt wartet, statt vom alten Stand aus zu rechnen.
 
 /** `history.state` eines Eintrags; `sheet` ist die Kennung eines einmal geöffneten Blatts. */
 export type SheetEntry = { filesSheet: true; sheet: string; path: string };
@@ -274,30 +275,64 @@ function readSheetEntry(state: unknown): SheetEntry | null {
   return s?.filesSheet === true && typeof s.sheet === "string" && typeof s.path === "string" ? (s as SheetEntry) : null;
 }
 
-export type PopResult =
-  | { action: "ignore" | "close" }
-  | { action: "show"; path: string }
-  /** `back`: Schritte im Verlauf, die zum bisherigen Eintrag zurückführen (bei „confirm“ nur, wenn verneint wird). */
-  | { action: "stay" | "dismiss" | "confirm"; back: number };
+export type SheetNav = {
+  sheet: string;
+  /** Ordner, den das Blatt zeigt. */
+  path: string;
+  /** Eintrag, auf dem der Browser zuletzt stand; null: vor dem Blatt. */
+  at: string | null;
+  /** Ziel eines eigenen Sprungs, der noch nicht angekommen ist, sonst null. */
+  target: string | null;
+};
+/** Neuer Stand und was der Browser dafür tun soll: Einträge anlegen oder springen (0 = nichts). */
+export type NavStep = { nav: SheetNav; push: string[]; go: number };
+export type NavPop = NavStep & {
+  /** Bei „confirm“ gilt `go` nur, wenn die Person verneint. */
+  action: "ignore" | "show" | "close" | "confirm" | "stay" | "dismiss";
+};
+
+/** Stand gleich nach dem Öffnen; den ersten Eintrag legt der Aufrufer an. */
+export function openNav(sheet: string): SheetNav {
+  return { sheet, path: "", at: "", target: null };
+}
+
+/** Führt den Browser zum gezeigten Ordner: erst hoch bis zum gemeinsamen Ordner, dann Eintrag für Eintrag hinunter. */
+function follow(nav: SheetNav): NavStep {
+  if (nav.target !== null || nav.at === null || nav.at === nav.path) return { nav, push: [], go: 0 };
+  const from = crumbs(nav.at).map((c) => c.path);
+  const to = crumbs(nav.path).map((c) => c.path);
+  const common = from.filter((p) => to.includes(p)).length;
+  if (common < from.length) return { nav: { ...nav, target: from[common - 1]! }, push: [], go: common - from.length };
+  return { nav: { ...nav, at: nav.path }, push: to.slice(common), go: 0 };
+}
+
+/** Öffnet einen Ordner. Ist noch ein Sprung unterwegs, folgt der Verlauf erst nach dessen Ankunft. */
+export function navTo(nav: SheetNav, path: string): NavStep {
+  return follow({ ...nav, path });
+}
+
+/** Was nach `popstate` geschieht; der Browser steht dann schon auf dem Eintrag `popped`. */
+export function navPop(nav: SheetNav, popped: unknown, now: { busy: boolean; dialog: boolean; uploads: boolean }): NavPop {
+  const entry = readSheetEntry(popped);
+  const at = entry?.sheet === nav.sheet ? entry.path : null;
+  const arrived: SheetNav = { ...nav, at, target: null };
+  // Eigener Sprung angekommen (oder schon dort): kein Zurück der Person.
+  if (at !== null && (at === nav.target || at === nav.path)) return { ...follow(arrived), action: "ignore" };
+
+  const back: NavStep = { nav: { ...arrived, target: nav.path }, push: [], go: sheetDepth(nav.path) - (at === null ? 0 : sheetDepth(at)) };
+  if (now.busy) return { ...back, action: "stay" };
+  // Eine Rückfrage gilt für den Ordner, in dem sie gestellt wurde: erst schließen, dann erst weiter zurück.
+  if (now.dialog) return { ...back, action: "dismiss" };
+  if (at !== null) return { nav: { ...arrived, path: at }, push: [], go: 0, action: "show" };
+  return now.uploads ? { ...back, action: "confirm" } : { nav: arrived, push: [], go: 0, action: "close" };
+}
 
 /**
- * Was nach Zurück oder Vorwärts geschieht; der Browser steht dann schon auf dem Eintrag `popped`. Die Rückkehr zum
- * eigenen Eintrag ist wirkungslos, das eigene `history.go` braucht darum keine Sperre.
+ * Schritte, mit denen ein geschlossenes Blatt seine Einträge verlässt. Ist noch ein Sprung unterwegs: 0, dann räumt
+ * dessen `popstate` auf (`staleSteps`), wenn feststeht, wo der Browser angekommen ist.
  */
-export function onPop(
-  current: { sheet: string; path: string },
-  popped: unknown,
-  now: { busy: boolean; dialog: boolean; uploads: boolean },
-): PopResult {
-  const entry = readSheetEntry(popped);
-  const own = entry?.sheet === current.sheet ? entry : null;
-  if (own?.path === current.path) return { action: "ignore" };
-  const back = sheetDepth(current.path) - (own ? sheetDepth(own.path) : 0);
-  if (now.busy) return { action: "stay", back };
-  // Eine Rückfrage gilt für den Ordner, in dem sie gestellt wurde: erst schließen, dann erst weiter zurück.
-  if (now.dialog) return { action: "dismiss", back };
-  if (own) return { action: "show", path: own.path };
-  return now.uploads ? { action: "confirm", back } : { action: "close" };
+export function closeSteps(nav: SheetNav, state: unknown): number {
+  return nav.target === null ? staleSteps(state, null) : 0;
 }
 
 /** Schritte zurück aus einem Eintrag, dessen Blatt nicht (mehr) offen ist, z. B. nach dem Neuladen; sonst 0. */

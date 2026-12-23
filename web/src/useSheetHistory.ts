@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { onPop, sheetDepth, sheetEntry, staleSteps } from "./filesModel";
+import { closeSteps, navPop, navTo, openNav, sheetEntry, staleSteps, type NavStep, type SheetNav } from "./filesModel";
 
 // Zurück-Taste im Datei-Explorer. Die Adresse bleibt immer gleich, der Router (hashchange) merkt davon nichts.
 
@@ -21,7 +21,6 @@ export function guardSheetHistory(): void {
 }
 
 type Options = {
-  path: string;
   /** Löschen, Verschieben oder Ähnliches läuft. */
   busy: boolean;
   /** Eine Rückfrage ist offen. */
@@ -33,45 +32,45 @@ type Options = {
   onClose: () => boolean;
 };
 
-/** Gibt die Funktion zurück, die einen anderen Ordner öffnet. Beim Entfernen räumt der Hook seine Einträge weg. */
-export function useSheetHistory(options: Options): (path: string) => void {
+/** Führt aus, was das Modell entschieden hat. */
+function apply({ nav, push, go }: NavStep): void {
+  for (const path of push) history.pushState(sheetEntry(nav.sheet, path), "");
+  if (go !== 0) history.go(go);
+}
+
+/** Gibt die Funktion zurück, die einen Ordner öffnet (false: schon offen). Beim Entfernen räumt der Hook seine Einträge weg. */
+export function useSheetHistory(options: Options): (path: string) => boolean {
   const latest = useRef(options);
   latest.current = options;
-  const sheet = useRef("");
+  const nav = useRef<SheetNav | null>(null);
 
   useEffect(() => {
-    if (sheet.current === "") {
+    if (nav.current === null) {
       // Kein crypto.randomUUID: Das gibt es ohne HTTPS nicht.
-      sheet.current = `${Date.now()}-${Math.random()}`;
-      history.pushState(sheetEntry(sheet.current, ""), "");
+      nav.current = openNav(`${Date.now()}-${Math.random()}`);
+      history.pushState(sheetEntry(nav.current.sheet, ""), "");
     }
-    openSheet = sheet.current;
+    openSheet = nav.current.sheet;
     const url = location.href;
     const popped = (e: PopStateEvent) => {
       if (location.href !== url) return; // andere Seite: Das Blatt verschwindet mit ihr
       const o = latest.current;
-      const result = onPop({ sheet: sheet.current, path: o.path }, e.state, o);
-      switch (result.action) {
-        case "show":
-          return o.onShow(result.path);
-        case "close":
-          return void o.onClose();
-        case "confirm":
-          if (!o.onClose()) history.go(result.back);
-          return;
-        case "dismiss":
-          o.onDismiss();
-          return history.go(result.back);
-        case "stay":
-          return history.go(result.back);
-      }
+      const step = navPop(nav.current!, e.state, o);
+      nav.current = step.nav;
+      if (step.action === "show") o.onShow(step.nav.path);
+      if (step.action === "dismiss") o.onDismiss();
+      if ((step.action === "close" || step.action === "confirm") && o.onClose()) return;
+      apply(step);
     };
     window.addEventListener("popstate", popped);
     return () => {
       window.removeEventListener("popstate", popped);
       openSheet = null;
       // Erst danach: Im Strict Mode hängt React den Effekt sofort wieder ein, dann ist das Blatt noch offen.
-      setTimeout(leaveStaleEntry);
+      setTimeout(() => {
+        const steps = openSheet === null ? closeSteps(nav.current!, history.state) : 0;
+        if (steps > 0) history.go(-steps);
+      });
     };
   }, []);
 
@@ -88,10 +87,11 @@ export function useSheetHistory(options: Options): (path: string) => void {
   }, [active]);
 
   return (path) => {
-    const steps = sheetDepth(path) - sheetDepth(options.path);
-    // Aufwärts über den Verlauf, `popstate` zeigt dann den Ordner; so führt Zurück nie wieder nach unten.
-    if (steps < 0) return history.go(steps);
-    history.pushState(sheetEntry(sheet.current, path), "");
-    options.onShow(path);
+    if (path === nav.current!.path) return false;
+    const step = navTo(nav.current!, path);
+    nav.current = step.nav;
+    apply(step);
+    latest.current.onShow(path);
+    return true;
   };
 }
