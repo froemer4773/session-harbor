@@ -205,6 +205,9 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
           "content-type": type,
           "content-disposition": contentDisposition(name),
           "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+          // Sonst puffert nginx bis 1 GB, liest dann nicht weiter, und die Leerlauf-Grenze beendet den Download.
+          "x-accel-buffering": "no",
         })
         .send(counted.stream);
     } catch (err) {

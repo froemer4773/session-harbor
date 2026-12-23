@@ -181,6 +181,8 @@ describe("filesRoutes", () => {
         "content-type": "application/octet-stream",
         "content-length": "5",
         "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        "x-accel-buffering": "no",
         "content-disposition": `attachment; filename="_ber mich #1 _x_.md"; filename*=UTF-8''%C3%9Cber%20mich%20%231%20%22x%22.md`,
       });
     });
@@ -218,6 +220,8 @@ describe("filesRoutes", () => {
       expect(res.headers).toMatchObject({
         "content-type": "application/zip",
         "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        "x-accel-buffering": "no",
         "content-disposition": `attachment; filename="_bung.zip"; filename*=UTF-8''%C3%9Cbung.zip`,
       });
       expect(res.headers["content-length"]).toBeUndefined();
