@@ -230,10 +230,12 @@ export function Shell({
     return () => window.removeEventListener("keydown", onKey);
   });
   const last = lastTerminal !== null && sessions.some((s) => s.id === lastTerminal) ? lastTerminal : null;
-  const inTerminal = route.name === "terminal";
+  // Handy-Tab „Claude Code“ gilt auch für die Session-Reiter eines Hosts (Liste, Neu), nicht nur fürs Terminal.
+  const hostSessions = route.name === "host" && (route.tab === "sessions" || route.tab === "neu");
+  const inTerminal = route.name === "terminal" || hostSessions;
   // Handy: Im geöffneten Terminal gehört der ganze Bildschirm dem Terminal, ohne Tab-Leiste.
   const fullTerminal = (route.name === "terminal" && route.id !== null) || (route.name === "host" && route.tab === "shell");
-  const hostsActive = route.name === "hosts" || route.name === "host";
+  const hostsActive = route.name === "hosts" || (route.name === "host" && !hostSessions);
   const hostName = (id: string) => hosts.find((h) => h.id === id)?.name ?? id;
   // Eingeklappt (nur Symbole) zeigt die Leiste keine Einträge der Kategorien; der Klick auf das Kategorie-Symbol klappt sie auf.
   const hostsOpen = !rail && !closed.has("hosts");
