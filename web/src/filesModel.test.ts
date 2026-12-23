@@ -12,6 +12,7 @@ import {
   joinPath,
   nextFreeName,
   parentPath,
+  showsZipHint,
   type FileEntry,
 } from "./filesModel";
 import {
@@ -543,5 +544,12 @@ describe("Verlauf des Blatts (Zurück-Taste)", () => {
     expect(staleSteps(sheetEntry("alt", ""), "s")).toBe(1);
     expect(staleSteps(e("a"), "s")).toBe(0);
     expect(staleSteps(null, null)).toBe(0);
+  });
+});
+
+describe("showsZipHint", () => {
+  it("zeigt den Hinweis nur für Sessions auf Fremdhosts, nicht für den Pi", () => {
+    expect(showsZipHint("3", "pi")).toBe(true);
+    expect(showsZipHint("pi", "pi")).toBe(false);
   });
 });

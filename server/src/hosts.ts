@@ -32,7 +32,6 @@ function problem(code: string, message: string, params?: Record<string, string |
 }
 const CACHE_MS = 5_000;
 const CHECK_TIMEOUT_MS = 25_000;
-// Leerlauf, nach dem ein Datenstrom zu einem Fremdhost (Dateien) abgebrochen wird.
 
 interface HostRow extends SshTarget {
   id: number;

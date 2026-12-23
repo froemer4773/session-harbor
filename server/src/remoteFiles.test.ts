@@ -536,6 +536,11 @@ describe.skipIf(!linux)("remoteFiles", () => {
 
     it("der Grund im Log nennt Werkzeug und Art des Fehlers, nie Pfade, Adresse oder Schlüssel", async () => {
       expect(await reasonOf(127, "sh: 1: /usr/local/bin/realpath: not found")).toBe("file operation failed (exit 127: tool missing on host)");
+      // dash und bash melden ein fehlendes Programm unterschiedlich; genannt wird das Werkzeug, nicht „sh“
+      expect(await reasonOf(1, "sh: 1: realpath: not found")).toBe("file operation failed (exit 1: realpath: not found)");
+      expect(await reasonOf(1, "sh: realpath: command not found")).toBe("file operation failed (exit 1: realpath: command not found)");
+      expect(await reasonOf(1, "/bin/sh: line 3: find: command not found")).toBe("file operation failed (exit 1: find: command not found)");
+      expect(await reasonOf(1, "sh: 1: cannot open /home/pi/x: Permission denied")).toBe("file operation failed (exit 1: sh: Permission denied)");
       expect(await reasonOf(1, "tar: /home/pi/tmux_projects/geheim/x: Cannot open: Permission denied")).toBe("file operation failed (exit 1: tar: Permission denied)");
       expect(await reasonOf(2, "find: unrecognized option '-printf' for 192.0.2.9 /srv/projekt BEGIN OPENSSH PRIVATE KEY")).toBe("file operation failed (exit 2: find: unrecognized option)");
       expect(await reasonOf(1, "etwas ganz anderes /home/pi/x 192.0.2.9")).toBe("file operation failed (exit 1)");

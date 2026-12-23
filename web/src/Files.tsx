@@ -4,6 +4,7 @@ import {
   MAX_ARCHIVE_ENTRIES,
   activeUploads,
   archiveRequest,
+  showsZipHint,
   chunked,
   downloadUrl,
   formatSize,
@@ -456,7 +457,6 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
       {!open && queue.items.length > 0 && (
         <UploadList queue={queue} onCancel={cancel} onRetry={(i) => dispatch({ type: "retry", id: i })} onClear={() => dispatch({ type: "clear" })} />
       )}
-      {!dialog && session.hostId !== LOCAL_HOST.id && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
       {!dialog && (
         <div className="clip-actions files-actions">
           {chosen.length > 0 ? (
@@ -483,6 +483,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           )}
         </div>
       )}
+      {!dialog && showsZipHint(session.hostId, LOCAL_HOST.id) && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
       <input
         ref={picker}
         type="file"

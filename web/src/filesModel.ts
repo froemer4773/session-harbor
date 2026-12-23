@@ -338,3 +338,8 @@ export function staleSteps(state: unknown, openSheet: string | null): number {
   const entry = readSheetEntry(state);
   return entry && entry.sheet !== openSheet ? sheetDepth(entry.path) : 0;
 }
+
+/** Der Hinweis zum ZIP-Download gilt nur für Sessions auf einem anderen Host als dem lokalen Pi. */
+export function showsZipHint(sessionHostId: string, localHostId: string): boolean {
+  return sessionHostId !== localHostId;
+}

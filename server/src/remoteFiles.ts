@@ -61,7 +61,9 @@ function reasonOf(code: number, stderr: string): string {
   const line = stderr.split("\n").find((l) => l.trim()) ?? "";
   const phrase = REASON_PHRASES.find((p) => line.toLowerCase().includes(p.toLowerCase()));
   if (!phrase) return "";
-  const tool = line.split(/[:\s]+/).find((w) => REASON_TOOLS.includes(w));
+  // Hinter „sh:“ (dash: „sh: 1: realpath: not found“) steht oft das eigentliche Werkzeug: Das nennt der Grund, „sh“ nur, wenn nichts folgt.
+  const words = line.split(/[:\s]+/).filter((w) => REASON_TOOLS.includes(w));
+  const tool = words.find((w) => w !== "sh") ?? words[0];
   return (tool ? `${tool}: ${phrase}` : phrase).slice(0, 100);
 }
 
@@ -1031,8 +1033,6 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         await finishByActivity(await start(REMOVE, parent, name));
       }),
 
-    // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
-    // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
     removeMany: (rels, onRemoved) =>
       translated(async () => {
         rels.forEach(locate); // erst alles prüfen, dann löschen
@@ -1046,6 +1046,8 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
         });
       }),
 
+    // Der Durchlauf startet erst beim ersten Lesen; Fehler daraus (fehlt, zu groß, nicht lesbar) kommen als Fehler des
+    // Stroms, aber vor dem ersten Byte. Danach bricht das ZIP nur ab, wenn sich Dateien ändern oder die Verbindung endet.
     archive(rels, limits = ARCHIVE_LIMITS) {
       // Der gerade laufende ssh-Prozess (erst die Liste, dann tar). Wird der Strom zerstört, wird er sofort beendet, und ein
       // Prozess, der erst danach startet, ebenfalls (kein verwaister ssh-Prozess, der einen der Plätze für Datenströme hält).
