@@ -6,7 +6,8 @@ import { shq, type RunResult, type SshProc } from "./ssh.js";
 import { readTarEntries, zipStream, ZIP_MAX_ENTRIES, type TarEntry, type ZipItem } from "./zip.js";
 
 // Dateischicht des Datei-Explorers für den Projektordner einer Session auf einem Fremdhost (Linux mit POSIX-sh und
-// GNU-Werkzeugen: realpath, find -printf/-ignore_readdir_race, stat -c/-L, ln -T, mv -T, chmod, head -c, kill und sleep
+// GNU-Werkzeugen (die Rust-Coreutils von Ubuntu 26.04 unterstützen stat -c, realpath -e/-m, ln -T und mv -T ebenfalls, findutils bleibt GNU;
+// Meldungstexte und der Exit-Code von mv -n werden nie ausgewertet, entschieden wird nach Exit-Code oder Dateisystemzustand): realpath, find -printf/-ignore_readdir_race, stat -c/-L, ln -T, mv -T, chmod, head -c, kill und sleep
 // für die Frist beim Öffnen, dazu /proc, über das die geöffnete Datei geprüft wird; BusyBox-Hosts und Hosts ohne /proc
 // scheitern mit ioError). Dieselben Regeln wie `localFiles`:
 // Die Eltern werden Teil für Teil aufgelöst und müssen unter der echten Wurzel bleiben, das letzte Teil wird nie
@@ -103,15 +104,28 @@ rp() {
   RP=\${RP%"$NL"}
 }
 inside() { case "$1" in "$R"|"$R"/*) return 0;; esac; return 1; }
-# Warum ließ sich ein Pfad nicht auflösen? Fehlt er (42) oder darf man nicht hin (1, ioError wie lokal)? Ein Nicht-Ordner
-# unterwegs ist 45, alles andere ioError. Die Meldung von stat steht auf Englisch (LC_ALL=C).
+# Warum ließ sich ein Pfad nicht auflösen? Nach dem Zustand, nicht nach Meldungen (die unterscheiden sich je Werkzeug): Der
+# nächste vorhandene Vorfahre entscheidet. Ein Symlink wird bis zu seinem Ziel verfolgt (dasselbe Verfahren, höchstens 20 Schritte, sonst ioError), ist der
+# Vorfahre kein Ordner 45, fehlt ihm das Suchrecht oder existiert der Pfad doch (Rechte, Schleife) ioError (1).
 rpfail() {
-  M=$(LC_ALL=C stat -L -- "$1" 2>&1 >/dev/null) || true
-  case "$M" in
-    *"No such file or directory") exit 42;;
-    *"Not a directory") exit 45;;
-  esac
-  exit 1
+  Q=$1
+  RPN=$((\${RPN:-0} + 1))
+  if [ "$RPN" -gt 20 ]; then exit 1; fi
+  if [ -e "$Q" ]; then exit 1; fi
+  while [ ! -e "$Q" ]; do
+    if [ -L "$Q" ]; then
+      TG=$(readlink -- "$Q") || exit 1
+      case "$TG" in /*) ;; *) TG=\${Q%/*}/$TG;; esac
+      rpfail "$TG"
+    fi
+    case "$Q" in
+      */*) Q=\${Q%/*}; if [ -z "$Q" ]; then Q=/; fi;;
+      *) exit 1;;
+    esac
+  done
+  if [ ! -d "$Q" ]; then exit 45; fi
+  if [ ! -x "$Q" ]; then exit 1; fi
+  exit 42
 }
 rp "$1" || rpfail "$1"
 ROOT=$RP
@@ -217,18 +231,20 @@ searchable
 rm -f -- "$D/$3"
 `;
 
-// ln -T legt den Namen nur an, wenn es ihn nicht gibt (atomar). Nur wenn das Dateisystem keine Hardlinks kennt (dieselben
-// Fehler wie lokal: EPERM, ENOTSUP/EOPNOTSUPP, EXDEV), bleibt die Prüfung davor mit mv; jeder andere Fehler ist ein ioError.
-const MOVE_NEW = (from: string, to: string) => `if LNMSG=$(LC_ALL=C ln -T -- "${from}" "${to}" 2>&1); then
+// ln -T legt den Namen nur an, wenn es ihn nicht gibt (atomar). Entschieden wird nie nach dem Text oder dem Exit-Code eines
+// Werkzeugs (die Meldungen unterscheiden sich, etwa bei den Rust-Coreutils von Ubuntu, und `mv -n` meldet je nach Version 0,
+// auch wenn es nichts bewegt), sondern nach dem Zustand: Scheitert ln und das Ziel ist da, ist es 43. Fehlt das Ziel, bleibt
+// der Rückfall für Dateisysteme ohne Hardlinks: `mv -n -T` (überschreibt nie) und danach die Prüfung, ob die Quelle weg ist.
+// Ist sie noch da, hat nichts stattgefunden: 43, wenn das Ziel inzwischen existiert, sonst ein ioError (1).
+const MOVE_NEW = (from: string, to: string) => `if ln -T -- "${from}" "${to}" >/dev/null 2>&1; then
   rm -- "${from}" || { rm -f -- "${to}"; exit 1; }
 else
-  case "\${LNMSG##*: }" in
-    "File exists") exit 43;;
-    "Operation not permitted"|"Operation not supported"|"Invalid cross-device link")
-      if [ -e "${to}" ] || [ -L "${to}" ]; then exit 43; fi
-      mv -T -- "${from}" "${to}";;
-    *) exit 1;;
-  esac
+  if [ -e "${to}" ] || [ -L "${to}" ]; then exit 43; fi
+  mv -n -T -- "${from}" "${to}" >/dev/null 2>&1 || true
+  if [ -e "${from}" ] || [ -L "${from}" ]; then
+    if [ -e "${to}" ] || [ -L "${to}" ]; then exit 43; fi
+    exit 1
+  fi
 fi
 `;
 

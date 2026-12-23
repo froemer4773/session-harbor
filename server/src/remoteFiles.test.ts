@@ -162,17 +162,18 @@ describe.skipIf(!linux)("remoteFiles", () => {
       }
     });
 
-    it("weicht bei anderen ln-Fehlern nicht auf mv aus: ioError und keine Teildatei; „File exists“ bleibt exists", async () => {
+    it("bei anderen ln-Fehlern entscheidet der Zustand: Das Ziel fehlt, dann Rückfall mit mv -n (kein Überschreiben, keine Teildatei); „File exists“ bleibt exists", async () => {
       const shim = shimDir({ ln: lnShim });
       try {
         put("c", "alt");
         const other = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, LN_ERR: "Permission denied" }));
-        expect(await code(other.write(["neu"], src("x"), opts()))).toBe("ioError");
-        expect(await code(other.rename(["c"], ["d"]))).toBe("ioError");
-        expect(readdirSync(env.root)).toEqual(["c"]);
+        await other.write(["neu"], src("x"), opts());
+        await other.rename(["c"], ["d"]);
+        expect(readdirSync(env.root).sort()).toEqual(["d", "neu"]);
         const exists = viaSh(env.root, new ShSsh({ PATH: `${shim}:${process.env.PATH}`, LN_ERR: "File exists" }));
-        expect(await code(exists.write(["neu2"], src("x"), opts()))).toBe("exists");
-        expect(readdirSync(env.root)).toEqual(["c"]);
+        expect(await code(exists.write(["neu"], src("y"), opts()))).toBe("exists");
+        expect(readFileSync(path.join(env.root, "neu"), "utf8")).toBe("x");
+        expect(readdirSync(env.root).sort()).toEqual(["d", "neu"]);
       } finally {
         rmSync(shim, { recursive: true, force: true });
       }
@@ -564,6 +565,97 @@ describe.skipIf(!linux)("remoteFiles", () => {
         expect(readdirSync(root)).toEqual([]);
       } finally {
         rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // Neuere Distributionen liefern Rust-Coreutils (uutils) mit anderen Fehlertexten und teils anderem Exit-Code von `mv -n`.
+  // Die Skripte entscheiden darum nach dem Zustand des Dateisystems, nie nach Meldungen oder dem Exit-Code von `mv -n`.
+  describe.skipIf(!linux)("Werkzeuge mit anderen Meldungen (uutils): Entscheidung nach dem Zustand", () => {
+    let base: string;
+    let root: string;
+    let bin: string;
+    beforeEach(() => {
+      base = realpathSync(mkdtempSync(path.join(tmpdir(), "uutils-")));
+      root = path.join(base, "projekt");
+      bin = path.join(base, "bin");
+      mkdirSync(root);
+      mkdirSync(bin);
+    });
+    afterEach(() => rmSync(base, { recursive: true, force: true }));
+    const inRoot = (...p: string[]) => path.join(root, ...p);
+    const stub = (name: string, body: string) => {
+      writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    const filesWithStubs = () => viaSh(root, new ShSsh({ PATH: `${bin}:${process.env.PATH}` }));
+    const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+
+    for (const message of ["boom", "ln: Zielpfad existiert bereits (lokalisiert)", "error: destination 'x' exists"]) {
+      it(`ln scheitert mit „${message}“ und das Ziel existiert: exists, nichts wird überschrieben (write und rename)`, async () => {
+        stub("ln", `echo '${message}' >&2; exit 1`);
+        writeFileSync(inRoot("ziel"), "alt");
+        writeFileSync(inRoot("quelle"), "neu");
+        const files = filesWithStubs();
+        expect(await code(files.write(["ziel"], src("neu"), opts()))).toBe("exists");
+        expect(await code(files.rename(["quelle"], ["ziel"]))).toBe("exists");
+        expect(readFileSync(inRoot("ziel"), "utf8")).toBe("alt");
+        expect(readFileSync(inRoot("quelle"), "utf8")).toBe("neu");
+        expect(readdirSync(root).filter((n) => n.includes(".part-"))).toEqual([]);
+      });
+    }
+
+    it("ln scheitert unbekannt, das Ziel fehlt: sicherer Rückfall (mv -n), das Ergebnis ist da", async () => {
+      stub("ln", "echo 'boom' >&2; exit 1");
+      writeFileSync(inRoot("quelle"), "inhalt");
+      const files = filesWithStubs();
+      await files.write(["neu"], src("hallo"), opts());
+      await files.rename(["quelle"], ["umbenannt"]);
+      expect(readFileSync(inRoot("neu"), "utf8")).toBe("hallo");
+      expect(readFileSync(inRoot("umbenannt"), "utf8")).toBe("inhalt");
+      expect(readdirSync(root).sort()).toEqual(["neu", "umbenannt"]);
+    });
+
+    it("ln legt das Ziel erst an und scheitert dann (Rennen): exists, der fremde Inhalt bleibt", async () => {
+      stub("ln", `echo dazwischen > "$4"; echo 'boom' >&2; exit 1`);
+      const files = filesWithStubs();
+      expect(await code(files.write(["ziel"], src("neu"), opts()))).toBe("exists");
+      expect(readFileSync(inRoot("ziel"), "utf8")).toBe("dazwischen\n");
+    });
+
+    it("mv -n meldet Erfolg, ohne etwas zu bewegen (uutils, neueres GNU): kein Überschreiben, kein falscher Erfolg", async () => {
+      stub("ln", "echo 'boom' >&2; exit 1");
+      stub("mv", "exit 0"); // tut nichts und meldet 0
+      writeFileSync(inRoot("quelle"), "inhalt");
+      const files = filesWithStubs();
+      expect(await code(files.rename(["quelle"], ["ziel"]))).toBe("ioError"); // Ziel fehlt, Quelle ist noch da: nicht als Erfolg melden
+      expect(existsSync(inRoot("ziel"))).toBe(false);
+      expect(readFileSync(inRoot("quelle"), "utf8")).toBe("inhalt");
+      // Ein Ziel, das erst jetzt entsteht, wird nie überschrieben
+      stub("ln", `echo fremd > "$4"; exit 1`);
+      expect(await code(files.rename(["quelle"], ["ziel2"]))).toBe("exists");
+      expect(readFileSync(inRoot("ziel2"), "utf8")).toBe("fremd\n");
+      void realMv;
+    });
+
+    it("stat mit beliebigem Text: fehlt ein Pfad, ist es notFound, ist ein Teil keine Datei notADirectory, fehlt das Recht ioError", async () => {
+      stub("stat", "echo 'zzz: unbekannter Fehler' >&2; exit 1");
+      writeFileSync(inRoot("datei"), "x");
+      mkdirSync(inRoot("gesperrt"));
+      writeFileSync(inRoot("gesperrt", "x"), "x");
+      symlinkSync("gibt-es-nicht", inRoot("tot"));
+      const files = filesWithStubs();
+      expect(await code(files.read(["fehlt"]))).toBe("notFound");
+      expect(await code(files.read(["tot"]))).toBe("notFound");
+      expect(await code(files.read(["fehlt", "x"]))).toBe("notFound");
+      expect(await code(files.read(["datei", "x"]))).toBe("notADirectory");
+      if (process.getuid?.() !== 0) {
+        chmodSync(inRoot("gesperrt"), 0);
+        try {
+          expect(await code(files.read(["gesperrt", "x"]))).toBe("ioError");
+        } finally {
+          chmodSync(inRoot("gesperrt"), 0o700);
+        }
       }
     });
   });
