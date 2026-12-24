@@ -174,16 +174,7 @@ There are further small projects that combine tmux with a web interface for Clau
 
 ## Security reviews
 
-Because the app offers a shell in the browser, it was reviewed for security several times, with tools and not with a human as reviewer. State as of December 2026:
-
-| Review | What was checked | Result |
-| --- | --- | --- |
-| **Security audit skill by Cloudflare**, three runs (the last one a full run with ten parallel hunters and four independent validators) | Source code of the whole app: sign-in, passkeys, sessions, terminal and shell, SSH and hosts, file explorer (local and on remote hosts), backup, frontend, scripts, Git history | No vulnerability rated high or above, no sign-in bypass. The full run found five smaller items (one medium, two low, two informational; all concerned only availability and stability). **All fixed** (version 1.1.120) |
-| **Strix** (external test from outside against the running instance, version 1.1.111) | Sign-in, sessions, redirects, HTTP behavior at the proxy | Overall risk low, **no exploitable vulnerability**. Note about missing security headers, set since 1.1.126 |
-| **Claude Code Security Review** (whole app, not only a diff) | Source code of server and frontend, scripts | **No finding** with high confidence; two design notes that are stated openly in [SECURITY.en.md](SECURITY.en.md) |
-| `npm audit --omit=dev` | Dependencies | 0 known vulnerabilities |
-
-That does not mean the app is free of errors or "secure". These are automated reviews, not an independent penetration test by specialists, and they do not find everything. The details, what was not checked, and the deliberate trade-offs are in [SECURITY.en.md](SECURITY.en.md). Please report problems privately (see there).
+The app was reviewed for security several times: with a security audit skill (three runs), with an external test from outside (Strix) and with a Claude Code Security Review. No vulnerability that could be exploited was found. Smaller notes were fixed. These are automated reviews, not a test by specialists, and they do not find everything. If you find a vulnerability, please report it privately (see [SECURITY.en.md](SECURITY.en.md)).
 
 ## License
 
