@@ -270,7 +270,8 @@ Optionale Datei `~/.config/session-harbor.env` (eine Variable pro Zeile, nach Ä
 | `PORT` | Port der App | `3100` |
 | `ALLOWED_ORIGIN` | Fester Origin für Anfragen, z. B. `https://tmux.example.com`. Ohne Angabe wird der Origin gegen den Host-Header geprüft | nicht gesetzt |
 | `INSECURE_HTTP` | `1` = Sitzungs-Cookie ohne `Secure`, damit die Anmeldung auch über `http://` von anderen Geräten klappt. Nur für den Heimnetzbetrieb ohne HTTPS (Passwort und Sitzung unverschlüsselt, keine Passkeys), nie aus dem Internet erreichbar machen. Nur der Wert `1` zählt | nicht gesetzt (HTTPS nötig) |
-| `TRUSTED_PROXIES` | Adressen oder Netze (kommagetrennt), deren `X-Forwarded-For` die App für die Client-Adresse (Sperre, Log) glaubt. `none` = nie | lokales Netz (`loopback, linklocal, uniquelocal`) |
+| `TRUSTED_PROXIES` | Adressen oder Netze (kommagetrennt), deren `X-Forwarded-For` die App für die Client-Adresse (Sperre, Log) glaubt. `none` = nie. Empfohlen: die Adresse des Reverse Proxys; ohne Angabe und mit `HOST` im Netz warnt der Start im Log | lokales Netz (`loopback, linklocal, uniquelocal`) |
+| `CSP_MODE` | Content-Security-Policy der App: `enforce`, `report-only` (nur melden, nicht blockieren) oder `off`. Andere Werte gelten als `enforce`. Geht nach einem Update etwas nicht mehr, hilft `off` und ein Neustart | `enforce` |
 | `DATA_DIR` | Ordner der SQLite-Datenbank | `data/` im Repo-Ordner |
 | `PROJECTS_DIR` | Basisordner der Projekte dieses Pi (Vorgabe; in der App unter Details → Einstellungen änderbar, das gilt dann vor der Datei) | `~/tmux_projects` |
 | `CLAUDE_BIN` | Pfad zu Claude Code auf diesem Pi (Vorgabe, ebenfalls in der App änderbar) | `~/.local/bin/claude` |
@@ -286,6 +287,8 @@ Proxy Host mit diesen Werten, jeweils in den getrennten Feldern (Scheme, Host un
 - SSL-Zertifikat für die Domain, „Force SSL“.
 
 - **Uploads im Datei-Explorer:** Ein Proxy mit kleinem Standardlimit lehnt größere Uploads ab (reines nginx z. B. ab 1 MB; beim Nginx Proxy Manager kann der Standard höher liegen, bitte prüfen). Für Uploads bis 200 MB im Feld „Advanced“ (Custom Nginx Configuration) des Proxy-Eintrags `client_max_body_size 200m;` eintragen (bei geändertem `MAX_UPLOAD_BYTES` entsprechend anpassen). Für lange Übertragungen die Zeitgrenzen erhöhen, z. B. `proxy_read_timeout 300s;` und `proxy_send_timeout 300s;`. Für Downloads ist keine Einstellung zur Pufferung nötig: Die App schaltet sie selbst ab (`X-Accel-Buffering: no`). Der Proxy muss zur App HTTP/1.1 sprechen (nginx: `proxy_http_version 1.1;`, für WebSockets ohnehin nötig): Bei HTTP/1.0 sähe ein abgebrochenes ZIP wie ein sauberes Ende aus (es hätte trotzdem kein Verzeichnis am Ende).
+
+- **Kopfzeilen:** Die App setzt `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` und eine CSP selbst (siehe `CSP_MODE`). Strict-Transport-Security (HSTS) setzt der Proxy, wenn du es willst. Kommt später ein CDN oder ein zweiter Proxy davor, die Prüfung auf Request-Smuggling am Proxy wiederholen (der Rand toleriert ein bloßes LF als Zeilenende). Vor jedem Release `npm audit --omit=dev` ausführen.
 
 Der Pi sollte im Router eine feste Adresse bekommen, sonst zeigt der Proxy-Eintrag nach einem Wechsel ins Leere. Der Port der App ist im Heimnetz offen und nur durch die Anmeldung geschützt, aus dem Internet ist nur der Proxy erreichbar.
 
