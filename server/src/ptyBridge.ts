@@ -127,12 +127,15 @@ export async function bridgePty(socket: WebSocket, req: FastifyRequest, o: Bridg
   const before = await o.beforeLimit?.(o.ctx);
   if (before) return socket.close(before.code, before.reason);
   if (o.counter.open >= o.max) return socket.close(CLOSE_BUSY, `Zu viele offene ${o.kind === "Shell" ? "Shells" : "Terminals"}`);
-  const after = await o.afterLimit?.(o.ctx);
-  if (after) return socket.close(after.code, after.reason);
-  if (closed) return;
-
+  // Den Platz sofort belegen, noch vor dem Warten auf `afterLimit` (bei Terminals ein tmux-Aufruf, bei Fremdhosts ssh):
+  // sonst kämen gleichzeitig aufgebaute Verbindungen alle an der Prüfung vorbei. Bei Abbruch gibt `fail` ihn gleich
+  // wieder frei, ohne auf das Schließen des Sockets durch den Client zu warten.
   o.counter.open++;
   counted = true;
+  const after = await o.afterLimit?.(o.ctx);
+  if (after) return fail(after.code, after.reason);
+  if (closed) return;
+
   let started: PtyProcess;
   try {
     started = await o.spawn(o.size);
