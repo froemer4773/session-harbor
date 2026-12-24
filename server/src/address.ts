@@ -34,3 +34,15 @@ export function addressKey(ip: string): string {
   if (g.slice(0, 5).every((n) => n === 0) && g[5] === 0xffff) return `${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`;
   return `v6/${g.slice(0, 4).map((n) => n.toString(16)).join(":")}`;
 }
+
+/**
+ * Hinweis für das Log beim Start: Ohne TRUSTED_PROXIES vertraut die App `X-Forwarded-For` aus dem ganzen lokalen Netz.
+ * Lauscht sie dann auch noch im Netz (nicht nur auf Loopback), kann dort jedes Gerät seine Adresse fälschen und die
+ * Sperre je Adresse umgehen. Sonst `null`.
+ */
+export function proxyWarning(env: { TRUSTED_PROXIES?: string; HOST?: string }): string | null {
+  if (env.TRUSTED_PROXIES?.trim()) return null;
+  const host = (env.HOST ?? "127.0.0.1").trim();
+  if (host === "127.0.0.1" || host === "localhost" || host === "::1") return null;
+  return `TRUSTED_PROXIES ist nicht gesetzt, die App lauscht aber auf ${host}: X-Forwarded-For wird aus dem ganzen lokalen Netz geglaubt, die Sperre je Adresse lässt sich dort umgehen. Setze TRUSTED_PROXIES auf die Adresse des Reverse Proxys (README, Abschnitt Einstellungen).`;
+}
