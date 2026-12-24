@@ -92,8 +92,16 @@ test("Anmeldung: gleichzeitige Fehlversuche überschreiten die Sperre nicht, auc
     ),
   );
   const codes = tries.map((r) => r.statusCode);
+  // Die Prüfung ist begrenzt: nur ein Teil wird geprüft (401), der Rest abgewiesen (429) und nicht mitgezählt.
   expect(codes.filter((c) => c === 401).length).toBeLessThanOrEqual(20);
   expect(codes).toContain(429);
+  // Weitere Versuche von neuen Adressen: insgesamt höchstens 20 geprüfte Fehlversuche, dann Sperre je Benutzername.
+  let geprueft = codes.filter((c) => c === 401).length;
+  for (let i = 0; i < 30; i++) {
+    const r = await app.inject({ method: "POST", url: "/api/auth/login", headers: { ...HEADERS, "x-forwarded-for": `198.51.100.${i + 1}` }, payload: { username: "alice", password: "falsch" } });
+    if (r.statusCode === 401) geprueft++;
+  }
+  expect(geprueft).toBeLessThanOrEqual(20);
   const gesperrt = await login(PASSWORD);
   expect(gesperrt.statusCode).toBe(429);
   expect(gesperrt.json().code).toBe("common.tooManyAttempts");

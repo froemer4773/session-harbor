@@ -541,15 +541,18 @@ test("Eine andere Adresse kann die Herausforderung der Person nicht verdrängen"
   expect(res.statusCode).toBe(200);
 });
 
-test("Gesamtgrenze der Anmelde-Herausforderungen: voll gibt 429, Registrieren angemeldeter Personen bleibt davon frei", async () => {
+test("Gesamtgrenze der Anmelde-Herausforderungen: voll verdrängt die Adresse mit den meisten, die Person bleibt unberührt", async () => {
   const cookie = await passwordCookie();
+  const auth = await registerPasskey(cookie);
+  const { challengeId, options } = await loginOptions(); // die Person, eine offene Herausforderung
   for (let ip = 0; ip < 100; ip++) {
     for (let i = 0; i < 20; i++) await post("/api/auth/passkey/login/options", {}, undefined, VON(`198.51.100.${ip + 1}`));
   }
-  const voll = await post("/api/auth/passkey/login/options", {}, undefined, VON("192.0.2.77"));
-  expect(voll.statusCode).toBe(429);
-  expect(voll.json().code).toBe("passkeys.tooManyRequests");
+  // Jetzt ist die Gesamtgrenze erreicht; weitere Anfragen gehen weiter, die der Person bleibt gültig.
+  expect((await post("/api/auth/passkey/login/options", {}, undefined, VON("192.0.2.77"))).statusCode).toBe(200);
   expect((await post("/api/auth/passkey/register/options", {}, cookie)).statusCode).toBe(200);
+  const res = await post("/api/auth/passkey/login/verify", { challengeId, response: auth.get(options.challenge) });
+  expect(res.statusCode).toBe(200);
 }, 60_000);
 
 test("Anmeldename ändern: ohne Bestätigung 403, ohne Sitzung 401, mit Bestätigung geht es, auch alice → Alice", async () => {

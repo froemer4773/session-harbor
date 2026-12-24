@@ -80,9 +80,23 @@ export async function registerPasskeys(
     if (c.kind === "login") {
       // Die älteste Herausforderung DERSELBEN Adresse weicht der neuen; fremde bleiben unberührt, sonst könnte ein
       // Angreifer die Anmeldung der berechtigten Person durch viele Anfragen verdrängen.
-      const own = [...challenges].filter(([, x]) => x.kind === "login" && x.ip === c.ip);
+      const logins = [...challenges].filter(([, x]) => x.kind === "login");
+      const own = logins.filter(([, x]) => x.ip === c.ip);
       if (own.length >= MAX_LOGIN_PER_IP) challenges.delete(own[0]![0]);
-      else if ([...challenges.values()].filter((x) => x.kind === "login").length >= MAX_LOGIN_CHALLENGES) return null;
+      else if (logins.length >= MAX_LOGIN_CHALLENGES) {
+        // Insgesamt voll: Die älteste Herausforderung der Adresse mit den meisten offenen weicht, nicht die einer
+        // Person mit nur einer. So bleibt der Weg für alle offen (auch gegen viele Adressen: die füllen ihre eigenen).
+        const perIp = new Map<string | undefined, string>(); // Adresse -> Id der ältesten
+        const count = new Map<string | undefined, number>();
+        for (const [id, x] of logins) {
+          if (!perIp.has(x.ip)) perIp.set(x.ip, id);
+          count.set(x.ip, (count.get(x.ip) ?? 0) + 1);
+        }
+        let top: string | undefined;
+        let max = -1;
+        for (const [ip, n] of count) if (n > max) [top, max] = [ip, n];
+        challenges.delete(perIp.get(top)!);
+      }
     } else {
       // Die Herausforderungen angemeldeter Personen zählen getrennt und werden nie von Anmeldungen verdrängt.
       if ([...challenges.values()].filter((x) => x.kind !== "login").length >= MAX_CHALLENGES) return null;

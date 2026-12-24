@@ -36,3 +36,11 @@ test("Sperre: harte Obergrenze 20 000, die ältesten fallen weg", () => {
   expect(l.isLocked("k0", 1)).toBe(false); // ältester Eintrag ist weg
   expect(l.isLocked("k24999", 1)).toBe(true); // jüngster ist noch da
 });
+
+test("Sperre: beim Kürzen bleiben Einträge mit vielen Fehlversuchen erhalten, auch wenn sie die ältesten sind", () => {
+  const l = createLockout(() => 0, 1_000_000);
+  for (let i = 0; i < 15; i++) l.recordFailure("user|alice"); // ältester Eintrag, nahe an der Sperre
+  for (let i = 0; i < 25_000; i++) l.recordFailure(`user|zufall${i}`); // Angreifer mit immer neuen Namen
+  expect(l.size()).toBeLessThanOrEqual(20_000);
+  expect(l.isLocked("user|alice", 15)).toBe(true);
+});

@@ -28,6 +28,7 @@ test("Limiter: bei voller Warteschlange wirft run LimiterFull", async () => {
   const open: (() => void)[] = [];
   const block = () => lim.run(() => new Promise<void>((r) => open.push(r)));
   const ok = [block(), block(), block(), block(), block()]; // 2 laufen, 3 warten
+  expect(lim.full()).toBe(true);
   await expect(lim.run(async () => 1)).rejects.toBeInstanceOf(LimiterFull);
   await expect(lim.run(async () => 1)).rejects.toBeInstanceOf(LimiterFull);
   while (open.length < 5) {
