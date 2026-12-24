@@ -1,7 +1,7 @@
 import { homedir, userInfo } from "node:os";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-import { collectHostInfo, parseLogin, type HostDeps, type HostInfo } from "./host.js";
+import { classifyDockerError, collectHostInfo, parseLogin, type HostDeps, type HostInfo } from "./host.js";
 import {
   DEFAULT_CLAUDE_PATH,
   DEFAULT_PROJECTS_DIR,
@@ -76,6 +76,15 @@ if [ -x "$C" ]; then
   echo
   echo "AUTH_END"
 fi
+D=$(command -v docker 2>/dev/null </dev/null)
+if [ -n "$D" ]; then
+  echo "DOCKER_PATH=$D"
+  echo "DOCKER_V=$("$D" --version </dev/null 2>/dev/null | head -n 1)"
+  if command -v timeout >/dev/null 2>&1; then DE=$(timeout 10 "$D" info --format '{{.ServerVersion}}' </dev/null 2>&1)
+  else DE=$("$D" info --format '{{.ServerVersion}}' </dev/null 2>&1); fi
+  echo "DOCKER_RC=$?"
+  echo "DOCKER_ERR=$(printf '%s' "$DE" | head -n 1 | cut -c1-200)"
+fi
 if [ -d "$P" ]; then echo "PROJ_EXISTS=1"; fi
 exit 0
 `;
@@ -121,9 +130,23 @@ export function parseRemoteOutput(stdout: string): HostInfo {
   const tmuxPath = kv.get("TMUX_PATH");
   const tmuxV = cut(kv.get("TMUX_V"));
   const claudeV = cut(kv.get("CLAUDE_V"));
+  const dockerPath = kv.get("DOCKER_PATH");
+  const dockerV = cut(kv.get("DOCKER_V"));
+  const dockerRc = kv.get("DOCKER_RC");
+  // Der Fehlertext des Hosts wird nur einem Code zugeordnet und nie weitergegeben. 124 = Zeitlimit von `timeout`.
+  const dockerHint = dockerRc === "124" ? ("dockerDaemon" as const) : classifyDockerError(kv.get("DOCKER_ERR") ?? "");
   return {
     tmux: { installed: !!tmuxPath, ...(tmuxV ? { version: tmuxV } : {}), ...(tmuxPath ? { path: cut(tmuxPath) } : {}) },
     claude: { installed: claudeInstalled, ...(claudeV ? { version: claudeV } : {}), path: cut(kv.get("CLAUDE_PATH")) ?? `${home}/.local/bin/claude` },
+    docker: dockerPath
+      ? {
+          installed: true,
+          ...(dockerV ? { version: dockerV } : {}),
+          path: cut(dockerPath),
+          usable: dockerRc === "0",
+          ...(dockerRc === "0" ? {} : { hintCode: dockerHint }),
+        }
+      : { installed: false, usable: false },
     login: claudeInstalled ? parseLogin(auth.trim()) : { state: "nicht installiert" },
     user: {
       name: cut(kv.get("USER")) ?? "?",
