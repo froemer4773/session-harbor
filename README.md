@@ -342,7 +342,7 @@ Empfehlung: immer **mindestens zwei Passkeys** auf zwei Geräten haben (z. B. Ha
 
 - **Passkey anlegen:** angemeldet im Profil → „Passkeys“ → „Passkey hinzufügen“ (Fingerabdruck, Gesicht oder Geräte-PIN). Höchstens 20, einzeln entfernbar. Im Modus `passkey` verlangt die App dazu eine erneute Passkey-Bestätigung, und der letzte Passkey lässt sich nicht entfernen.
 - **Host-Shell:** Vor dem Öffnen wird die Person erneut bestätigt (Passwort im Modus `password`, Passkey im Modus `passkey`). Die Bestätigung gilt 5 Minuten.
-- **Sperre:** Nach 5 Fehlversuchen von derselben Adresse gibt es 15 Minuten Pause. Eine Anmeldung gilt 14 Tage.
+- **Sperre:** Nach 5 Fehlversuchen von derselben Adresse gibt es 15 Minuten Pause. Eine Anmeldung gilt höchstens 14 Tage und endet nach 7 Tagen ohne Nutzung.
 - **Technisch:** Die Anmeldeart steht in der Datenbank (`data/tmux-manager.db`, Tabelle `settings`, Schlüssel `login_mode`) und wird bei jeder Anfrage gelesen. Die Quelltexte sind `server/src/loginMode.ts` und `server/src/tools/login-mode.ts`, Einzelheiten in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 ## Claude Code Sessions
