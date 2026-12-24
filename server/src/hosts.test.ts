@@ -242,6 +242,35 @@ test("Host-Info: Schlüssel fehlt auf dem Host → auth, unbekannter Host → 40
   expect((await api("GET", "/api/hosts/pi/info", c)).json()).toMatchObject({ connection: "ok", tmux: expect.any(Object) });
 });
 
+test("Host-Info: Schreibweisen der Nummer (1, 01, 001) teilen sich eine Prüfung", async () => {
+  const c = await cookie();
+  const id = (await api("POST", "/api/hosts", c, HOST)).json().id;
+  ssh.result = { stdout: "USER=pi\nHOME=/home/pi\n", stderr: "", code: 0 };
+  ssh.runs.length = 0;
+  for (const n of [`${id}`, `0${id}`, `00${id}`, `000${id}`]) expect((await api("GET", `/api/hosts/${n}/info`, c)).json().connection).toBe("ok");
+  expect(ssh.runs).toHaveLength(1);
+});
+
+test("Host-Info: nach Entfernen über eine andere Schreibweise und neuem Host mit gleicher Nummer gilt keine alte Prüfung", async () => {
+  const c = await cookie();
+  const id = (await api("POST", "/api/hosts", c, HOST)).json().id;
+  ssh.result = { stdout: "USER=pi\nHOME=/home/pi\n", stderr: "", code: 0 };
+  expect((await api("GET", `/api/hosts/${id}/info`, c)).json().connection).toBe("ok");
+  expect((await api("DELETE", `/api/hosts/0${id}`, c)).statusCode).toBe(200);
+  const again = (await api("POST", "/api/hosts", c, HOST)).json().id;
+  expect(again).toBe(id); // SQLite vergibt die Nummer erneut
+  ssh.result = { stdout: "", stderr: "pi@192.0.2.9: Permission denied (publickey).", code: 255 };
+  expect((await api("GET", `/api/hosts/${id}/info`, c)).json().connection).toBe("auth");
+});
+
+test("Host-Info: der lokale Host bleibt unter pi zwischengespeichert", async () => {
+  const c = await cookie();
+  const a = await api("GET", "/api/hosts/pi/info", c);
+  const b = await api("GET", "/api/hosts/pi/info", c);
+  expect(a.json().connection).toBe("ok");
+  expect(b.json()).toEqual(a.json());
+});
+
 // --- Shell auf dem Fremdhost ---
 
 async function openShell(c: string, host: string) {
