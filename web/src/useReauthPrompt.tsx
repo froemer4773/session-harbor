@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createAnswerSlot } from "./answerSlot";
 import { usePasswordLogin } from "./authConfig";
 import { Ico } from "./BtnIcon";
 import type { ReauthHooks } from "./dockerApi";
@@ -6,27 +7,28 @@ import { useT } from "./LanguageContext";
 
 // Bestätigung vor heiklen Docker-Aktionen: Mit Passwort-Anmeldung fragt ein kleines Formular nach dem Passwort,
 // sonst bestätigt das Gerät per Passkey. Gemeinsam für die Vorlagen (Einstellungen) und den Reiter „Docker“.
-export function useReauthPrompt(onUnauthorized: () => void, setMsg: (m: string) => void): { hooks: ReauthHooks; prompt: ReactNode; known: boolean } {
+export function useReauthPrompt(onUnauthorized: () => void, setMsg: (m: string) => void): { hooks: ReauthHooks; prompt: ReactNode; known: boolean; cancel: () => void } {
   const t = useT();
   const passwordLogin = usePasswordLogin();
   const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState("");
-  const answer = useRef<((p: string | undefined) => void) | null>(null);
+  const slot = useMemo(() => createAnswerSlot<string>(), []);
   // Beim Verlassen der Seite ein offenes Passwort-Versprechen auflösen, sonst bliebe der Aufruf hängen.
-  useEffect(() => () => answer.current?.(undefined), []);
+  useEffect(() => () => slot.cancel(), [slot]);
 
-  const askPassword = () =>
-    new Promise<string | undefined>((resolve) => {
-      answer.current = resolve;
-      setPassword("");
-      setAsking(true);
-    });
+  const askPassword = () => {
+    const p = slot.ask();
+    setPassword("");
+    setAsking(true);
+    return p;
+  };
   const finishAsking = (value: string | undefined) => {
     setAsking(false);
     setPassword("");
-    answer.current?.(value);
-    answer.current = null;
+    slot.resolve(value);
   };
+  // Für „Abbrechen“ des umgebenden Dialogs: löst eine offene Abfrage mit „abgebrochen“ auf und schließt sie.
+  const cancel = () => finishAsking(undefined);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (password !== "") finishAsking(password);
@@ -57,5 +59,5 @@ export function useReauthPrompt(onUnauthorized: () => void, setMsg: (m: string) 
       </div>
     </form>
   ) : null;
-  return { hooks, prompt, known: passwordLogin !== null };
+  return { hooks, prompt, known: passwordLogin !== null, cancel };
 }

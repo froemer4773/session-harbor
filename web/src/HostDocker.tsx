@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AddHost, type AddHostPrefill } from "./AddHost";
 import { Ico } from "./BtnIcon";
 import {
@@ -15,6 +15,7 @@ import {
   type DockerTemplate,
   type JobView,
 } from "./dockerApi";
+import { jobRequests, loadJobs, nextSecret, pendingSecrets, saveJobs } from "./dockerJobsStore";
 import { canManage, describePorts, sshTarget } from "./dockerView";
 import { useT } from "./LanguageContext";
 import { LogoTile } from "./LogoTile";
@@ -35,10 +36,6 @@ interface JobRef {
   templateId: string;
 }
 
-// Laufende Aufträge je Host bleiben beim Wechsel des Reiters im Speicher, damit die Abfrage danach weiterläuft
-// (der Server hält einen Auftrag 10 Minuten).
-const runningJobs = new Map<string, JobRef[]>();
-
 export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauthorized: () => void }) {
   const t = useT();
   const tRef = useRef(t);
@@ -50,8 +47,10 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
   const [listError, setListError] = useState("");
   const [pick, setPick] = useState("");
   const [deploying, setDeploying] = useState<string | null>(null);
-  const [jobs, setJobs] = useState<JobRef[]>(() => runningJobs.get(hostId) ?? []);
-  const [secret, setSecret] = useState<{ user: string; password: string } | null>(null);
+  const [jobs, setJobs] = useState<JobRef[]>(() => loadJobs(hostId));
+  // Einmal-Passwörter liegen im Modulspeicher (auch wenn der Reiter inzwischen verlassen wurde); gezeigt wird je Host eines nach dem anderen.
+  const queue = useSyncExternalStore(pendingSecrets.subscribe, pendingSecrets.snapshot);
+  const secret = nextSecret(queue, hostId);
   const [removing, setRemoving] = useState<DockerContainer | null>(null);
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
@@ -61,7 +60,7 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
   const reauth = useReauthPrompt(onUnauthorized, setDialogMsg);
 
   useEffect(() => {
-    runningJobs.set(hostId, jobs);
+    saveJobs(hostId, jobs);
   }, [hostId, jobs]);
 
   // Vorlagen einmal laden (für Auswahl, Titel und SSH-Angaben).
@@ -82,8 +81,13 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
 
   // Liste alle 5 s, nur bei sichtbarem Tab; die Komponente gibt es nur bei offenem Reiter. Bei einem Fehler bleibt die letzte Liste stehen.
   const inflight = useRef(false);
+  const again = useRef(false);
   const reload = useCallback(async () => {
-    if (inflight.current) return;
+    // Läuft gerade der Abruf, wird nach seinem Ende sofort noch einmal geladen (z. B. nach einer Aktion).
+    if (inflight.current) {
+      again.current = true;
+      return;
+    }
     inflight.current = true;
     try {
       const r = await listContainers(hostId, tRef.current("hostDocker.loadFailed"));
@@ -94,6 +98,10 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
       else setListError(r.message);
     } finally {
       inflight.current = false;
+      if (again.current) {
+        again.current = false;
+        void reload();
+      }
     }
   }, [hostId, onUnauthorized]);
 
@@ -175,7 +183,10 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
                 job={j}
                 title={titleOf(j.templateId)}
                 onUnauthorized={onUnauthorized}
-                onSecret={setSecret}
+                onGone={(message) => {
+                  setNote(message);
+                  finishJob(j.jobId);
+                }}
                 onFinished={() => void reload()}
                 onDismiss={() => finishJob(j.jobId)}
               />
@@ -276,7 +287,10 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
           hooks={reauth.hooks}
           known={reauth.known}
           onUnauthorized={onUnauthorized}
-          onCancel={() => setDeploying(null)}
+          onCancel={() => {
+            reauth.cancel();
+            setDeploying(null);
+          }}
           onStarted={(jobId) => {
             const templateId = deploying;
             setDeploying(null);
@@ -291,7 +305,10 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
           msg={dialogMsg}
           prompt={reauth.prompt}
           known={reauth.known}
-          onCancel={() => setRemoving(null)}
+          onCancel={() => {
+            reauth.cancel();
+            setRemoving(null);
+          }}
           onRemove={async (withImage) => {
             setDialogMsg("");
             const r = await removeContainer(hostId, removing.id, withImage, t("hostDocker.removeFailed"), reauth.hooks);
@@ -304,7 +321,7 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
         />
       )}
 
-      {secret && <SecretDialog secret={secret} onClose={() => setSecret(null)} />}
+      {secret && <SecretDialog key={secret.password} secret={secret} onClose={() => pendingSecrets.remove(secret)} />}
 
       {adding && (
         <Sheet label={t("hostDocker.addAsHost")} className="docker-add-sheet">
@@ -511,7 +528,7 @@ function JobRow({
   job,
   title,
   onUnauthorized,
-  onSecret,
+  onGone,
   onFinished,
   onDismiss,
 }: {
@@ -519,15 +536,15 @@ function JobRow({
   job: JobRef;
   title: string;
   onUnauthorized: () => void;
-  onSecret: (s: { user: string; password: string }) => void;
+  onGone: (message: string) => void;
   onFinished: () => void;
   onDismiss: () => void;
 }) {
   const t = useT();
   const [view, setView] = useState<JobView | null>(null);
   const [fail, setFail] = useState("");
-  const latest = useRef({ onUnauthorized, onSecret, onFinished });
-  latest.current = { onUnauthorized, onSecret, onFinished };
+  const latest = useRef({ onUnauthorized, onGone, onFinished });
+  latest.current = { onUnauthorized, onGone, onFinished };
   const failedText = useRef(t("hostDocker.jobFailed"));
   failedText.current = t("hostDocker.jobFailed");
 
@@ -535,9 +552,15 @@ function JobRow({
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
-      const r = await jobStatus(hostId, job.jobId, failedText.current);
-      // Das Einmal-Passwort kommt nur beim ersten Abruf: es wird auch dann weitergegeben, wenn die Zeile inzwischen neu aufgebaut wird.
-      if (r.ok && r.job.secret) latest.current.onSecret(r.job.secret);
+      // Nie zwei Abfragen für denselben Auftrag gleichzeitig: erst eine noch laufende alte Anfrage abwarten.
+      await jobRequests.get(job.jobId);
+      if (!alive) return;
+      const request = jobStatus(hostId, job.jobId, failedText.current);
+      jobRequests.set(job.jobId, request);
+      const r = await request;
+      if (jobRequests.get(job.jobId) === request) jobRequests.delete(job.jobId);
+      // Das Einmal-Passwort kommt nur beim ersten Abruf: es geht immer in den Modulspeicher, auch wenn der Reiter inzwischen verlassen wurde.
+      if (r.ok && r.job.secret) pendingSecrets.add({ hostId, templateId: job.templateId, user: r.job.secret.user, password: r.job.secret.password });
       if (!alive) return;
       let again = true;
       if (r.ok) {
@@ -553,7 +576,10 @@ function JobRow({
       } else {
         setFail(r.message);
         // Auftrag unbekannt (nach 10 Minuten vergessen): nicht weiter fragen.
-        if (r.code === "docker.jobNotFound") again = false;
+        if (r.code === "docker.jobNotFound") {
+          again = false;
+          latest.current.onGone(r.message);
+        }
       }
       if (again) timer = setTimeout(() => void poll(), JOB_MS);
     }
