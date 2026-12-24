@@ -13,7 +13,12 @@ import { sendError } from "./errors.js";
 
 const RP_NAME = "SessionHarbor";
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+// Offene Herausforderungen angemeldeter Personen (Anlegen, Bestätigen) insgesamt.
 const MAX_CHALLENGES = 200;
+// Anmelde-Herausforderungen kann jeder ohne Sitzung anfordern: je Adresse begrenzt (die älteste derselben Adresse wird
+// verdrängt, nie die einer anderen) und insgesamt als Speicherschutz.
+const MAX_LOGIN_PER_IP = 20;
+const MAX_LOGIN_CHALLENGES = 2000;
 const MAX_PASSKEYS = 20;
 
 export interface PasskeyDeps {
@@ -29,7 +34,7 @@ export interface PasskeyDeps {
   };
 }
 
-type Challenge = { challenge: string; kind: "login" | "register" | "reauth"; userId?: number; expires: number };
+type Challenge = { challenge: string; kind: "login" | "register" | "reauth"; userId?: number; ip?: string; expires: number };
 
 interface PasskeyRow {
   id: string;
@@ -72,13 +77,15 @@ export async function registerPasskeys(
 
   function put(c: Omit<Challenge, "expires">): string | null {
     purge();
-    // Anmelde-Herausforderungen kann jeder ohne Sitzung anfordern: Ist ihr Platz voll, wird die älteste verdrängt,
-    // sonst könnte ein Angreifer den Passkey-Login für alle blockieren. Die Herausforderungen angemeldeter Personen
-    // (Anlegen, Bestätigen) zählen getrennt und werden nie von Anmeldungen verdrängt.
-    const same = [...challenges].filter(([, x]) => (x.kind === "login") === (c.kind === "login"));
-    if (same.length >= MAX_CHALLENGES) {
-      if (c.kind !== "login") return null;
-      challenges.delete(same[0]![0]);
+    if (c.kind === "login") {
+      // Die älteste Herausforderung DERSELBEN Adresse weicht der neuen; fremde bleiben unberührt, sonst könnte ein
+      // Angreifer die Anmeldung der berechtigten Person durch viele Anfragen verdrängen.
+      const own = [...challenges].filter(([, x]) => x.kind === "login" && x.ip === c.ip);
+      if (own.length >= MAX_LOGIN_PER_IP) challenges.delete(own[0]![0]);
+      else if ([...challenges.values()].filter((x) => x.kind === "login").length >= MAX_LOGIN_CHALLENGES) return null;
+    } else {
+      // Die Herausforderungen angemeldeter Personen zählen getrennt und werden nie von Anmeldungen verdrängt.
+      if ([...challenges.values()].filter((x) => x.kind !== "login").length >= MAX_CHALLENGES) return null;
     }
     const id = randomBytes(16).toString("base64url");
     challenges.set(id, { ...c, expires: Date.now() + CHALLENGE_TTL_MS });
@@ -105,7 +112,7 @@ export async function registerPasskeys(
       userVerification: "required",
       timeout: 60_000,
     });
-    const challengeId = put({ challenge: options.challenge, kind: "login" });
+    const challengeId = put({ challenge: options.challenge, kind: "login", ip: req.ip });
     if (!challengeId) return sendError(reply, 429, "passkeys.tooManyRequests", "Too many requests.");
     return { challengeId, options };
   });
@@ -139,7 +146,10 @@ export async function registerPasskeys(
       };
 
       const ch = take(challengeId, "login");
-      if (!ch || typeof response.id !== "string") return fail();
+      // Fehlt die Herausforderung (unbekannt, abgelaufen, verdrängt), zählt das nicht als Fehlversuch: Passkeys lassen
+      // sich nicht erraten, und sonst könnte ein Angreifer die Adresse der Person durch Verdrängen sperren.
+      if (!ch) return sendError(reply, 401, "passkeys.rejected", "Passkey not accepted.");
+      if (typeof response.id !== "string") return fail();
 
       const row = db
         .prepare("SELECT id, user_id, public_key, counter, transports FROM passkeys WHERE id = ?")

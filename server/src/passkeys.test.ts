@@ -337,13 +337,28 @@ test("Passkey-Endpunkte prüfen den Origin", async () => {
 });
 
 test("Nach 5 Fehlversuchen sperrt die Passkey-Anmeldung", async () => {
-  for (let i = 0; i < 5; i++) {
-    const res = await post("/api/auth/passkey/login/verify", { challengeId: "x", response: { id: "y" } });
-    expect(res.statusCode).toBe(401);
-  }
-  const blocked = await post("/api/auth/passkey/login/verify", { challengeId: "x", response: { id: "y" } });
+  const fremd = new SoftAuthenticator();
+  const versuch = async () => {
+    const { challengeId, options } = await loginOptions();
+    return post("/api/auth/passkey/login/verify", { challengeId, response: fremd.get(options.challenge) });
+  };
+  for (let i = 0; i < 5; i++) expect((await versuch()).statusCode).toBe(401);
+  const { challengeId, options } = await loginOptions();
+  const blocked = await post("/api/auth/passkey/login/verify", { challengeId, response: fremd.get(options.challenge) });
   expect(blocked.statusCode).toBe(429);
   expect(blocked.json().code).toBe("common.tooManyAttempts");
+});
+
+test("Eine fehlende Herausforderung zählt nicht in die Sperre (sonst ließe sich die Anmeldung der Person aussperren)", async () => {
+  const auth = await registerPasskey(await passwordCookie());
+  for (let i = 0; i < 10; i++) {
+    const res = await post("/api/auth/passkey/login/verify", { challengeId: `weg${i}`, response: { id: "y" } });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().code).toBe("passkeys.rejected");
+  }
+  const { challengeId, options } = await loginOptions();
+  const ok = await post("/api/auth/passkey/login/verify", { challengeId, response: auth.get(options.challenge) });
+  expect(ok.statusCode).toBe(200);
 });
 
 // --- Anmeldung nur per Passkey ---
@@ -509,13 +524,33 @@ test("Passkey-Bestätigung öffnet die Host-Shell (Modus passkey)", async () => 
 const patchMe = (cookie: string, username: string) =>
   app.inject({ method: "PATCH", url: "/api/auth/me", headers: { ...HEADERS, cookie }, payload: { username } });
 
-test("Unangemeldete Passkey-Anfragen können den Anmeldeplatz nicht dauerhaft füllen: die älteste wird verdrängt", async () => {
+const VON = (ip: string) => ({ ...HEADERS, "x-forwarded-for": ip });
+
+test("Anmelde-Herausforderungen sind je Adresse begrenzt: die 21. derselben Adresse verdrängt nur die älteste dieser Adresse", async () => {
   const first = (await post("/api/auth/passkey/login/options", {})).json().challengeId as string;
-  for (let i = 0; i < 205; i++) expect((await post("/api/auth/passkey/login/options", {})).statusCode).toBe(200);
-  // Die erste ist verdrängt (ungültig), neue Anmeldungen gehen weiterhin.
+  for (let i = 0; i < 20; i++) expect((await post("/api/auth/passkey/login/options", {})).statusCode).toBe(200);
   expect((await post("/api/auth/passkey/login/verify", { challengeId: first, response: {} })).statusCode).toBe(401);
   expect((await post("/api/auth/passkey/login/options", {})).statusCode).toBe(200);
 });
+
+test("Eine andere Adresse kann die Herausforderung der Person nicht verdrängen", async () => {
+  const auth = await registerPasskey(await passwordCookie());
+  const { challengeId, options } = await loginOptions(); // Adresse der Person
+  for (let i = 0; i < 300; i++) expect((await post("/api/auth/passkey/login/options", {}, undefined, VON("203.0.113.9"))).statusCode).toBe(200);
+  const res = await post("/api/auth/passkey/login/verify", { challengeId, response: auth.get(options.challenge) });
+  expect(res.statusCode).toBe(200);
+});
+
+test("Gesamtgrenze der Anmelde-Herausforderungen: voll gibt 429, Registrieren angemeldeter Personen bleibt davon frei", async () => {
+  const cookie = await passwordCookie();
+  for (let ip = 0; ip < 100; ip++) {
+    for (let i = 0; i < 20; i++) await post("/api/auth/passkey/login/options", {}, undefined, VON(`198.51.100.${ip + 1}`));
+  }
+  const voll = await post("/api/auth/passkey/login/options", {}, undefined, VON("192.0.2.77"));
+  expect(voll.statusCode).toBe(429);
+  expect(voll.json().code).toBe("passkeys.tooManyRequests");
+  expect((await post("/api/auth/passkey/register/options", {}, cookie)).statusCode).toBe(200);
+}, 60_000);
 
 test("Anmeldename ändern: ohne Bestätigung 403, ohne Sitzung 401, mit Bestätigung geht es, auch alice → Alice", async () => {
   const first = await registerPasskey(await passwordCookie(), "Erstes");
