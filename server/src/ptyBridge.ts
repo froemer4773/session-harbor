@@ -126,6 +126,9 @@ export async function bridgePty(socket: WebSocket, req: FastifyRequest, o: Bridg
 
   const before = await o.beforeLimit?.(o.ctx);
   if (before) return socket.close(before.code, before.reason);
+  // Der Client kann während der Vorbereitung gegangen sein: `cleanup` ist dann schon gelaufen und würde einen jetzt
+  // belegten Platz nie mehr freigeben. Zwischen dieser Prüfung und dem Belegen unten liegt kein await.
+  if (closed) return;
   if (o.counter.open >= o.max) return socket.close(CLOSE_BUSY, `Zu viele offene ${o.kind === "Shell" ? "Shells" : "Terminals"}`);
   // Den Platz sofort belegen, noch vor dem Warten auf `afterLimit` (bei Terminals ein tmux-Aufruf, bei Fremdhosts ssh):
   // sonst kämen gleichzeitig aufgebaute Verbindungen alle an der Prüfung vorbei. Bei Abbruch gibt `fail` ihn gleich
