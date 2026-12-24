@@ -6,6 +6,12 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.104] – 2026-12-24
+
+### Geändert
+- Die Einleitung der Einstellungen nennt jetzt die Palette und die App-Installation statt „folgt später“.
+- Dokumentation: Plan und Entwurf der Zweisprachigkeit liegen im Repository (`docs/superpowers/`).
+
 ## [1.1.100] – 2026-12-23
 
 ### Hinzugefügt
