@@ -110,6 +110,8 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX palette_user ON palette (user_id, position);
   `,
+  // Leerlauf-Ablauf der Login-Sitzungen: letzte Nutzung (NULL = bei Bestandszeilen gilt created_at).
+  `ALTER TABLE sessions ADD COLUMN last_seen INTEGER;`,
 ];
 
 export function openDb(file: string): Db {

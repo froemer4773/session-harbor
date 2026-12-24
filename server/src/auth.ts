@@ -33,6 +33,10 @@ const COOKIE = "sid";
 export const insecureHttp = () => process.env.INSECURE_HTTP === "1";
 const secureCookie = () => process.env.NODE_ENV === "production" && !insecureHttp();
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
+// Leerlauf: Eine Sitzung ohne Anfrage verfällt nach 7 Tagen (zusätzlich zur festen Grenze von 14 Tagen). Die letzte
+// Nutzung wird höchstens alle 5 Minuten geschrieben, damit nicht jede Anfrage die Datenbank beschreibt.
+const IDLE_MS = 7 * 24 * 60 * 60 * 1000;
+const TOUCH_MS = 5 * 60 * 1000;
 const MAX_FAILURES = 5;
 // Je Benutzername unabhängig von der Adresse (falls jemand die Adresse fälschen kann oder viele Adressen nutzt).
 const MAX_FAILURES_PER_USER = 20;
@@ -82,10 +86,26 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
   // Erneute Passwort-Bestätigung je Sitzung (nur im Speicher, ein Neustart der App verlangt sie neu).
   const reauth = new Map<string, number>();
 
+  // Prüft die Sitzung (feste Grenze und Leerlauf) und schreibt die letzte Nutzung fort. Eine offene Terminal-Verbindung
+  // fragt über sessionValid regelmäßig nach und hält die Sitzung damit am Leben.
+  function touchSession(tokenHash: string): { id: number; username: string } | undefined {
+    const now = Date.now();
+    const row = db
+      .prepare(
+        `SELECT u.id AS id, u.username AS username, COALESCE(s.last_seen, s.created_at) AS seen FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ? AND COALESCE(s.last_seen, s.created_at) > ?`,
+      )
+      .get(tokenHash, now, now - IDLE_MS) as { id: number; username: string; seen: number } | undefined;
+    if (!row) return undefined;
+    if (now - row.seen > TOUCH_MS) db.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").run(now, tokenHash);
+    return { id: row.id, username: row.username };
+  }
+
   app.decorate("sessionValid", (req: FastifyRequest): boolean => {
     const token = req.cookies?.[COOKIE];
     if (!token) return false;
-    return !!db.prepare("SELECT 1 AS ok FROM sessions WHERE token_hash = ? AND expires_at > ?").get(sha256(token), Date.now());
+    return !!touchSession(sha256(token));
   });
 
   // Sperre nach zu vielen Fehlversuchen (gilt für Passwort und Passkey).
@@ -104,11 +124,11 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
   // Legt eine Login-Sitzung an und setzt das Cookie.
   function startSession(reply: FastifyReply, userId: number): void {
     const now = Date.now();
-    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ? OR COALESCE(last_seen, created_at) <= ?").run(now, now - IDLE_MS);
     const token = randomBytes(32).toString("base64url");
     db.prepare(
-      "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-    ).run(sha256(token), userId, now, now + SESSION_MS);
+      "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen) VALUES (?, ?, ?, ?, ?)",
+    ).run(sha256(token), userId, now, now + SESSION_MS, now);
     reply.setCookie(COOKIE, token, {
       httpOnly: true,
       secure: secureCookie(),
@@ -139,13 +159,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
 
     const token = req.cookies[COOKIE];
     if (token) {
-      const row = db
-        .prepare(
-          `SELECT u.id AS id, u.username AS username FROM sessions s
-           JOIN users u ON u.id = s.user_id
-           WHERE s.token_hash = ? AND s.expires_at > ?`,
-        )
-        .get(sha256(token), Date.now()) as { id: number; username: string } | undefined;
+      const row = touchSession(sha256(token));
       if (row) {
         req.user = row;
         req.reauthed = (reauth.get(sha256(token)) ?? 0) > Date.now();
