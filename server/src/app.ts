@@ -7,6 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { registerAuth } from "./auth.js";
+import { cspMode, registerSecurityHeaders } from "./securityHeaders.js";
 import { registerBackup } from "./backup.js";
 import { registerPalette } from "./palette.js";
 import { realHostDeps, registerHost, type HostDeps } from "./host.js";
@@ -42,12 +43,15 @@ export async function buildApp(opts: {
   ssh?: SshDeps;
   // Datei für den Einrichtungscode der Ersteinrichtung im Browser (ohne Angabe nur im Speicher).
   setupCodeFile?: string;
+  /** CSP-Modus (Vorgabe: Umgebungsvariable CSP_MODE): enforce | report-only | off. */
+  cspMode?: string;
 }): Promise<FastifyInstance> {
   // Die App steht hinter einem Reverse Proxy; req.ip kommt aus X-Forwarded-For, aber nur, wenn die Verbindung von einer
   // vertrauten Adresse kommt (Vorgabe: lokales Netz). TRUSTED_PROXIES: Liste von Adressen/Netzen, „none“ = nie vertrauen.
   const proxies = process.env.TRUSTED_PROXIES?.trim();
   const trustProxy = proxies === "none" ? false : proxies ? proxies.split(",").map((x) => x.trim()).filter(Boolean) : ["loopback", "linklocal", "uniquelocal"];
   const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy });
+  registerSecurityHeaders(app, cspMode(opts.cspMode ?? process.env.CSP_MODE));
 
   await registerAuth(app, opts.db, { setupCodeFile: opts.setupCodeFile });
   // Begrenzt die Nachrichtengröße (Eingaben und Größenänderungen sind klein).
