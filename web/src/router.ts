@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 // Bildschirme haben eigene Adressen nach dem "#": Zurück-Taste und Neuladen bleiben im selben Bildschirm.
-export type HostTab = "sessions" | "shell" | "details" | "sicherung" | "neu";
+export type HostTab = "sessions" | "shell" | "details" | "docker" | "sicherung" | "neu";
 
 export type Route =
   | { name: "hosts"; add?: boolean }
@@ -13,7 +13,7 @@ export type Route =
 // Heute gibt es genau einen Host (diesen Pi). Die Oberfläche kennt schon Hosts mit ID, der Server noch nicht.
 export const LOCAL_HOST = { id: "pi", name: "Raspberry Pi" };
 
-const HOST_TABS: HostTab[] = ["sessions", "shell", "details", "sicherung", "neu"];
+const HOST_TABS: HostTab[] = ["sessions", "shell", "details", "docker", "sicherung", "neu"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
