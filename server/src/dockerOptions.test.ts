@@ -160,6 +160,35 @@ describe("parseExtraOptions", () => {
     expect(ok("--use-api-socket").dangerous).toBe(true);
   });
 
+  it("fail-closed: nicht ausdrücklich harmlose Flags sind gefährlich", () => {
+    expect(ok("--volumes-from x").dangerous).toBe(true);
+    expect(ok("--gpus all").dangerous).toBe(true);
+    expect(ok("--runtime nvidia").dangerous).toBe(true);
+    expect(ok("--volume-driver d").dangerous).toBe(true);
+    expect(ok("--link a:b").dangerous).toBe(true);
+    expect(ok("--memory 512m --cpus=1.5").dangerous).toBe(false);
+  });
+
+  it("Netzwerk: nur ein einfacher Name ist harmlos", () => {
+    expect(ok("--network name=host").dangerous).toBe(true);
+    expect(ok("--network=name=host,alias=x").dangerous).toBe(true);
+    expect(ok("--network container:abc").dangerous).toBe(true);
+    expect(ok("--network HOST").dangerous).toBe(true);
+    expect(ok("--network mynet").dangerous).toBe(false);
+    expect(ok("--cgroup-parent /x").dangerous).toBe(true);
+    expect(ok("--userns container:x").dangerous).toBe(true);
+  });
+
+  it("Quote-Splicing ergibt dasselbe Token und wird als gesperrt abgelehnt", () => {
+    expect(parseExtraOptions('--na"me"=x').ok).toBe(false);
+  });
+
+  it("-m=512m: das = nach dem Kurzflag wird wie bei pflag entfernt, harmlos", () => {
+    const r = ok("-m=512m");
+    expect(r.args).toEqual(["-m=512m"]);
+    expect(r.dangerous).toBe(false);
+  });
+
   it("gefährlich nur bei Wert host: network, net, userns, cgroupns", () => {
     expect(ok("--network host").dangerous).toBe(true);
     expect(ok("--network=host").dangerous).toBe(true);

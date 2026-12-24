@@ -149,24 +149,95 @@ const BLOCKED = new Set([
   "--cidfile",
 ]);
 
-// Immer gefährlich, unabhängig vom Wert.
-const DANGEROUS_ALWAYS = new Set([
-  "--privileged",
-  "-v",
-  "--volume",
-  "--mount",
-  "--cap-add",
-  "--device",
-  "--device-cgroup-rule",
-  "--pid",
-  "--ipc",
-  "--uts",
-  "--security-opt",
-  "--use-api-socket",
+// Fail-closed: Nur ausdrücklich eingetragene Flags gelten als harmlos, jedes andere
+// erlaubte Flag (auch jedes neu in die Tabelle aufgenommene) ist `dangerous`.
+// Nicht offensichtliche Entscheidungen:
+// - --cap-drop, --group-add, --entrypoint, --user: wirken nur innerhalb des Containers
+//   und geben keinen Zugriff auf den Host.
+// - --device-*-bps/-iops: begrenzen nur, binden kein Gerät ein (das tut --device).
+// - --log-driver/--log-opt, --storage-opt, --sysctl: nur Einstellungen des Containers
+//   (sysctl wirkt im eigenen Namensraum; Namensräume des Hosts gibt es nur über --pid/--ipc/--uts).
+// - --link, --isolation, --runtime, --gpus, --volumes-from, --volume-driver, --device,
+//   --security-opt, --cap-add, -v, --mount, --privileged, --use-api-socket: nicht harmlos.
+const HARMLESS = new Set([
+  "--add-host",
+  "--annotation",
+  "-a",
+  "--attach",
+  "--blkio-weight",
+  "--blkio-weight-device",
+  "--cap-drop",
+  "--cpu-period",
+  "--cpu-quota",
+  "--cpu-rt-period",
+  "--cpu-rt-runtime",
+  "-c",
+  "--cpu-shares",
+  "--cpus",
+  "--cpuset-cpus",
+  "--cpuset-mems",
+  "--device-read-bps",
+  "--device-read-iops",
+  "--device-write-bps",
+  "--device-write-iops",
+  "--dns",
+  "--dns-option",
+  "--dns-search",
+  "--domainname",
+  "--entrypoint",
+  "--expose",
+  "--group-add",
+  "--health-cmd",
+  "--health-interval",
+  "--health-retries",
+  "--health-start-interval",
+  "--health-start-period",
+  "--health-timeout",
+  "--help",
+  "-h",
+  "--hostname",
+  "--init",
+  "--ip",
+  "--ip6",
+  "--link-local-ip",
+  "--log-driver",
+  "--log-opt",
+  "--mac-address",
+  "-m",
+  "--memory",
+  "--memory-reservation",
+  "--memory-swap",
+  "--memory-swappiness",
+  "--network-alias",
+  "--net-alias",
+  "--no-healthcheck",
+  "--oom-kill-disable",
+  "--oom-score-adj",
+  "--pids-limit",
+  "--platform",
+  "--pull",
+  "-q",
+  "--quiet",
+  "--read-only",
+  "--shm-size",
+  "--sig-proxy",
+  "--stop-signal",
+  "--stop-timeout",
+  "--storage-opt",
+  "--sysctl",
+  "--tmpfs",
+  "--ulimit",
+  "--umask",
+  "-u",
+  "--user",
+  "-w",
+  "--workdir",
 ]);
 
-// Gefährlich nur mit dem Wert `host`.
-const DANGEROUS_HOST = new Set(["--network", "--net", "--userns", "--cgroupns"]);
+// Nur mit einem einfachen Namen harmlos; `host`, CSV-Formen (`name=host,...`) und
+// `container:ID` (teilt den Namensraum eines anderen Containers) sind gefährlich.
+const SIMPLE_VALUE_ONLY = new Set(["--network", "--net", "--userns", "--cgroupns", "--cgroup-parent"]);
+const SIMPLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 const BOOL_VALUES = new Set(["true", "false", "1", "0", "t", "f", "T", "F", "TRUE", "FALSE", "True", "False"]);
 
@@ -214,8 +285,10 @@ export function parseExtraOptions(text: string): ParseResult {
   // Prüft ein Flag samt Wert; liefert false bei Verstoß.
   const note = (flag: string, value: string | null): boolean => {
     if (BLOCKED.has(flag)) return false;
-    if (DANGEROUS_ALWAYS.has(flag)) dangerous = true;
-    if (DANGEROUS_HOST.has(flag) && value?.toLowerCase() === "host") dangerous = true;
+    if (SIMPLE_VALUE_ONLY.has(flag)) {
+      // Wert noch nicht bekannt (Kurzform-Prüfung vor dem Wert): später mit Wert erneut geprüft
+      if (value !== null && (!SIMPLE_NAME.test(value) || value.toLowerCase() === "host")) dangerous = true;
+    } else if (!HARMLESS.has(flag)) dangerous = true;
     if (value !== null && value.includes("docker.sock")) dangerous = true;
     return true;
   };
