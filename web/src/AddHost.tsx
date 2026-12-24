@@ -12,14 +12,22 @@ interface ScanKey {
   fingerprint: string;
 }
 
+/** Vorbelegung der Angaben (z. B. aus dem Reiter „Docker“ für einen Container mit SSH). Den Fingerabdruck vergleicht und bestätigt weiterhin die Person. */
+export interface AddHostPrefill {
+  name?: string;
+  address?: string;
+  port?: number;
+  username?: string;
+}
+
 // Neuen Host anlegen: Angaben → Fingerabdruck abrufen → mit dem Host vergleichen und bestätigen → speichern.
-export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUnauthorized: () => void }) {
+export function AddHost({ onClose, onUnauthorized, prefill }: { onClose: () => void; onUnauthorized: () => void; prefill?: AddHostPrefill }) {
   const t = useT();
   const { reload } = useHosts();
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [port, setPort] = useState("22");
-  const [username, setUsername] = useState("pi");
+  const [name, setName] = useState(prefill?.name ?? "");
+  const [address, setAddress] = useState(prefill?.address ?? "");
+  const [port, setPort] = useState(String(prefill?.port ?? 22));
+  const [username, setUsername] = useState(prefill?.username ?? "pi");
   const [keys, setKeys] = useState<ScanKey[] | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);

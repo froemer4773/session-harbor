@@ -155,7 +155,7 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
       </>
     );
   } else if (activeTab === "docker") {
-    content = <HostDocker />;
+    content = <HostDocker key={host.id} host={host} onUnauthorized={onUnauthorized} />;
   } else if (activeTab === "sicherung") {
     content = <Backup hostId={host.id} onUnauthorized={onUnauthorized} />;
   } else {

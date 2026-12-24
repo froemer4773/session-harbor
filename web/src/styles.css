@@ -1515,3 +1515,93 @@ code {
   border: 1px solid var(--line-soft);
   border-radius: 12px;
 }
+
+/* Reiter „Docker“ eines Hosts */
+.docker-deploy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.docker-deploy-bar .field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.docker-jobs {
+  margin-top: 10px;
+}
+.docker-job .session-meta,
+.docker-row-item .session-meta {
+  overflow-wrap: anywhere;
+}
+.docker-row-item .brand-mark {
+  flex: none;
+}
+.docker-log,
+.docker-cmd {
+  max-height: 260px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.docker-hint {
+  margin: 8px 0 0;
+  color: var(--danger-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.docker-warn {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: 10px;
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.docker-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.docker-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.docker-sheet .clip-sheet {
+  overflow-wrap: anywhere;
+}
+.docker-sheet .clip-actions {
+  margin-top: 12px;
+}
+.docker-secret {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 10px 0;
+}
+.docker-secret dt {
+  color: var(--muted);
+}
+.docker-secret dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.docker-add-sheet .clip-sheet {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.docker-row-item .session-main {
+  flex-wrap: nowrap;
+}
+.docker-row-item .session-info {
+  min-width: 0;
+}

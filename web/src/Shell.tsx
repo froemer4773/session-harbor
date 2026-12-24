@@ -6,6 +6,7 @@ import { useHosts } from "./useHosts";
 import { sessionStatusText } from "./SessionRow";
 import { sessionLabel, useSessions } from "./useSessions";
 import { Ico } from "./BtnIcon";
+import { LogoTile } from "./LogoTile";
 
 const RAIL_KEY = "sh-nav-rail";
 const GROUPS_KEY = "sh-nav-groups";
@@ -117,7 +118,7 @@ function Brand() {
   const t = useT();
   return (
     <a className="brand" href="#/hosts" aria-label={t("nav.brandLabel")}>
-      <img className="brand-mark" src="/app-icon.png" alt="" aria-hidden="true" width="36" height="30" />
+      <LogoTile size={30} />
       <span className="sb-text">SessionHarbor</span>
     </a>
   );

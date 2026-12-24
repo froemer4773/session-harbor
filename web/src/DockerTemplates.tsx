@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { usePasswordLogin } from "./authConfig";
+import { useEffect, useState } from "react";
+import { useReauthPrompt } from "./useReauthPrompt";
 import { useT } from "./LanguageContext";
 import { Ico } from "./BtnIcon";
 import { loadTemplates, resetTemplates, saveTemplates } from "./dockerApi";
@@ -29,13 +29,11 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
   const [msg, setMsg] = useState("");
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Mit Passwort-Anmeldung wird das Passwort vor dem Speichern und Zurücksetzen abgefragt (sonst per Passkey bestätigt).
-  const passwordLogin = usePasswordLogin();
-  const [asking, setAsking] = useState(false);
-  const [password, setPassword] = useState("");
-  const answer = useRef<((p: string | undefined) => void) | null>(null);
-  // Beim Verlassen der Seite ein offenes Passwort-Versprechen auflösen, sonst bliebe der Aufruf hängen.
-  useEffect(() => () => answer.current?.(undefined), []);
+  // Bestätigung vor dem Speichern und Zurücksetzen (Passwort oder Passkey), gemeinsam mit dem Reiter „Docker“ der Hosts.
+  const reauth = useReauthPrompt(onUnauthorized, (m) => {
+    setIsError(true);
+    setMsg(m);
+  });
 
   useEffect(() => {
     let alive = true;
@@ -60,35 +58,12 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
   const listError = validateList(draft);
   // Welcher Bestätigungsweg gilt, steht erst nach der Antwort von /api/auth/config fest.
   const authKnown = () => {
-    if (passwordLogin !== null) return true;
+    if (reauth.known) return true;
     setIsError(true);
     setMsg(t("settings.docker.waitConfig"));
     return false;
   };
-  const askPassword = () =>
-    new Promise<string | undefined>((resolve) => {
-      answer.current = resolve;
-      setPassword("");
-      setAsking(true);
-    });
-  const finishAsking = (value: string | undefined) => {
-    setAsking(false);
-    setPassword("");
-    answer.current?.(value);
-    answer.current = null;
-  };
-  const submitPassword = (e: FormEvent) => {
-    e.preventDefault();
-    if (password !== "") finishAsking(password);
-  };
-  const hooks = {
-    onUnauthorized,
-    setMsg: (m: string) => {
-      setIsError(true);
-      setMsg(m);
-    },
-    ...(passwordLogin === false ? {} : { askPassword }),
-  };
+  const hooks = reauth.hooks;
 
   const update = (i: number, next: TemplateDraft) => setDraft(draft.map((d, k) => (k === i ? next : d)));
 
@@ -177,29 +152,7 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
               </button>
             )}
           </div>
-          {asking && (
-            <form className="docker-confirm" onSubmit={submitPassword}>
-              <label className="field">
-                {t("profileName.confirmPrompt")}
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  autoFocus
-                  aria-label={t("profileName.confirmPassword")}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              <div className="clip-actions">
-                <button className="btn btn-primary" type="submit" disabled={password === ""}>
-                  <Ico name="check" />{t("settings.docker.confirm")}
-                </button>
-                <button className="btn" type="button" onClick={() => finishAsking(undefined)}>
-                  {t("settings.docker.cancel")}
-                </button>
-              </div>
-            </form>
-          )}
+          {reauth.prompt}
           {confirmReset && (
             <div className="docker-confirm" role="group" aria-label={t("settings.docker.reset")}>
               <p>{t("settings.docker.resetConfirm")}</p>
