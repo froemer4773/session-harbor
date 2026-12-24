@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { addressKey } from "./address.js";
 import type { DatabaseSync } from "node:sqlite";
 import {
   generateAuthenticationOptions,
@@ -126,7 +127,7 @@ export async function registerPasskeys(
       userVerification: "required",
       timeout: 60_000,
     });
-    const challengeId = put({ challenge: options.challenge, kind: "login", ip: req.ip });
+    const challengeId = put({ challenge: options.challenge, kind: "login", ip: addressKey(req.ip) });
     if (!challengeId) return sendError(reply, 429, "passkeys.tooManyRequests", "Too many requests.");
     return { challengeId, options };
   });
@@ -151,7 +152,7 @@ export async function registerPasskeys(
         challengeId: string;
         response: AuthenticationResponseJSON;
       };
-      const key = `${req.ip}|passkey`;
+      const key = `${addressKey(req.ip)}|passkey`;
       if (deps.lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
 
       const fail = () => {
@@ -277,7 +278,7 @@ export async function registerPasskeys(
         challengeId: string;
         response: AuthenticationResponseJSON;
       };
-      const key = `${req.ip}|reauth|${user.id}`;
+      const key = `${addressKey(req.ip)}|reauth|${user.id}`;
       if (deps.lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       const fail = () => {
         deps.lockout.recordFailure(key);

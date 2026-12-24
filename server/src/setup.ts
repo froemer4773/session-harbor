@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { addressKey } from "./address.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE, USERNAME_RULE_EN, upsertUser } from "./users.js";
@@ -104,7 +105,7 @@ export async function registerSetup(app: FastifyInstance, db: DatabaseSync, deps
       if (userCount() > 0) return sendError(reply, 404, "common.notFound", "Not found.");
       const expected = ensureCode();
       const b = req.body as { code: string; username: string; password: string };
-      const perAddress = `setup|${req.ip}`;
+      const perAddress = `setup|${addressKey(req.ip)}`;
       if (deps.lockout.isLocked(perAddress, MAX_FAILURES_PER_ADDRESS)) {
         return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
