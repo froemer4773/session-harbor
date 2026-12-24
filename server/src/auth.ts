@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fastifyCookie from "@fastify/cookie";
 import type { DatabaseSync } from "node:sqlite";
+import { Limiter, LimiterFull } from "./limiter.js";
+import { createLockout } from "./lockout.js";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password.js";
 import { MIN_PASSWORD_LENGTH, USERNAME_RE, USERNAME_RULE_EN } from "./users.js";
 import { registerSetup } from "./setup.js";
@@ -33,7 +35,12 @@ const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_FAILURES = 5;
 // Je Benutzername unabhängig von der Adresse (falls jemand die Adresse fälschen kann oder viele Adressen nutzt).
 const MAX_FAILURES_PER_USER = 20;
-const WINDOW_MS = 15 * 60 * 1000;
+// Je Adresse unabhängig vom Namen: wer bei jedem Versuch einen neuen Namen nimmt, läuft sonst nie in eine Sperre,
+// und jeder Versuch kostet einen vollen scrypt-Lauf.
+const MAX_ATTEMPTS_PER_IP = 30;
+// Gleichzeitige Passwortprüfungen auf dem öffentlichen Anmeldeweg (scrypt belegt Threads des gemeinsamen Pools).
+const LOGIN_CONCURRENT = 2;
+const LOGIN_QUEUE = 6;
 export const REAUTH_MS = 5 * 60 * 1000;
 
 // Ohne Anmeldung erreichbar. Alles andere unter /api/ verlangt eine Sitzung.
@@ -71,7 +78,6 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
     return reply.send(err);
   });
 
-  const failures = new Map<string, { count: number; resetAt: number }>();
   // Erneute Passwort-Bestätigung je Sitzung (nur im Speicher, ein Neustart der App verlangt sie neu).
   const reauth = new Map<string, number>();
 
@@ -82,22 +88,8 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
   });
 
   // Sperre nach zu vielen Fehlversuchen (gilt für Passwort und Passkey).
-  const lockout = {
-    isLocked(key: string, max = MAX_FAILURES): boolean {
-      const f = failures.get(key);
-      return !!f && f.resetAt > Date.now() && f.count >= max;
-    },
-    recordFailure(key: string): void {
-      const now = Date.now();
-      const f = failures.get(key);
-      const cur = f && f.resetAt > now ? f : { count: 0, resetAt: now + WINDOW_MS };
-      cur.count += 1;
-      failures.set(key, cur);
-    },
-    clear(key: string): void {
-      failures.delete(key);
-    },
-  };
+  const lockout = createLockout();
+  const loginLimiter = new Limiter(LOGIN_CONCURRENT, LOGIN_QUEUE);
 
   // Merkt die erneute Bestätigung der Sitzung für REAUTH_MS.
   function markReauthed(req: FastifyRequest): void {
@@ -183,18 +175,26 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       const { username, password } = req.body as { username: string; password: string };
       const key = `${req.ip}|${username.toLowerCase()}`;
       const userKey = `user|${username.toLowerCase()}`;
-      if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER)) {
+      const ipKey = `${req.ip}|*`;
+      if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER) || lockout.isLocked(ipKey, MAX_ATTEMPTS_PER_IP)) {
         return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
       // Den Versuch sofort vormerken (vor dem langsamen Prüfen), sonst könnten viele gleichzeitige Anfragen die Sperre
       // unterlaufen. Bei Erfolg wird die Vormerkung wieder gelöscht.
       lockout.recordFailure(key);
       lockout.recordFailure(userKey);
+      lockout.recordFailure(ipKey); // wird bei Erfolg bewusst nicht gelöscht, nur verfallen lassen
 
       const user = db
         .prepare("SELECT id, username, password_hash FROM users WHERE username = ?")
         .get(username) as { id: number; username: string; password_hash: string } | undefined;
-      const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+      let ok: boolean;
+      try {
+        ok = await loginLimiter.run(() => verifyPassword(password, user?.password_hash ?? DUMMY_HASH));
+      } catch (err) {
+        if (err instanceof LimiterFull) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
+        throw err;
+      }
 
       if (!user || !ok) {
         return sendError(reply, 401, "auth.badCredentials", "Wrong username or password.");
