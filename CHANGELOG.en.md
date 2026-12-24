@@ -6,6 +6,16 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.120] – 2026-12-24
+
+### Security
+Hardening after a security audit (no exploitable vulnerability found, only availability and stability):
+- Folder listings on remote hosts are limited: at most 100,000 entries, a field at most 8 KiB, the answer at most 32 MiB. Beyond that the app reports "This folder has too many entries to list" instead of blocking the service.
+- Login checks at most 2 passwords at a time (6 wait, then 429 without counting as a failed attempt) and allows at most 30 attempts per address in 15 minutes. The lockout table is cleaned up and bounded.
+- Passkey login: at most 20 open challenges per address and 2000 in total; a login without a matching challenge does not count toward the lockout.
+- Terminals and shells reserve their slot before waiting for tmux or ssh and release it immediately on abort.
+- The host check cache uses one consistent host number.
+
 ## [1.1.111] – 2026-12-24
 
 ### Added
