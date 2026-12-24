@@ -15,6 +15,8 @@ import { LOCAL_HOST_NUM, localTarget, type RemoteSupport, type TargetResolver } 
 import { registerTmuxSessions, type SessionConfig } from "./tmuxSessions.js";
 import { dataDir, maxUploadBytes } from "./config.js";
 import { registerFiles } from "./filesRoutes.js";
+import { registerDocker } from "./docker.js";
+import type { DockerDriver } from "./dockerDriver.js";
 import { registerHosts } from "./hosts.js";
 import { liveLocalConfig } from "./localHost.js";
 import { realSshDeps, type SshDeps } from "./ssh.js";
@@ -41,6 +43,8 @@ export async function buildApp(opts: {
   shell?: ShellCommand;
   host?: HostDeps;
   ssh?: SshDeps;
+  /** Tests: ersetzt den Docker-Zugang aller Hosts (0 = dieser Pi; undefined = Host unbekannt), Docker gilt dann als nutzbar. */
+  docker?: (hostNum: number) => DockerDriver | undefined;
   // Datei für den Einrichtungscode der Ersteinrichtung im Browser (ohne Angabe nur im Speicher).
   setupCodeFile?: string;
   /** CSP-Modus (Vorgabe: Umgebungsvariable CSP_MODE): enforce | report-only | off. */
@@ -73,6 +77,12 @@ export async function buildApp(opts: {
   registerTmuxSessions(app, opts.db, sessions, hosts);
   registerBackup(app, opts.db, sessions, hosts);
   registerPalette(app, opts.db);
+  registerDocker(app, opts.db, {
+    resolve: opts.docker ?? hosts.resolveDocker,
+    problem: opts.docker ? async () => undefined : hosts.dockerProblem,
+    publicKey: hosts.publicKey,
+    onHostChanged: hosts.onHostChanged,
+  });
   const resolve: TargetResolver = (hostNum) =>
     hostNum === LOCAL_HOST_NUM ? localTarget(sessions) : hosts.resolve(hostNum);
   registerTerminal(app, opts.db, {

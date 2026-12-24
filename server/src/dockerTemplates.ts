@@ -145,7 +145,8 @@ export function cleanTemplates(input: unknown): DockerTemplate[] | Err {
 
 const KEY = "docker_templates";
 
-export function loadTemplates(db: DatabaseSync): DockerTemplate[] {
+/** Die eigene Liste; undefined, wenn keine (oder keine gültige) gespeichert ist. */
+function storedTemplates(db: DatabaseSync): DockerTemplate[] | undefined {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY) as { value: string } | undefined;
   if (row) {
     try {
@@ -155,7 +156,16 @@ export function loadTemplates(db: DatabaseSync): DockerTemplate[] {
       /* ungültig: Standard */
     }
   }
-  return structuredClone(DEFAULT_TEMPLATES);
+  return undefined;
+}
+
+export function loadTemplates(db: DatabaseSync): DockerTemplate[] {
+  return storedTemplates(db) ?? structuredClone(DEFAULT_TEMPLATES);
+}
+
+/** Falsch, solange die Standardvorlagen gelten. */
+export function hasStoredTemplates(db: DatabaseSync): boolean {
+  return storedTemplates(db) !== undefined;
 }
 
 export function saveTemplates(db: DatabaseSync, list: DockerTemplate[]): void {

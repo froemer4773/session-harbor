@@ -17,8 +17,9 @@ import {
   type SshDeps,
   type SshTarget,
 } from "./ssh.js";
+import { localDockerLow, makeDockerDriver, sshDockerLow, type DockerDriver } from "./dockerDriver.js";
 import { FILES_IDLE_MS } from "./filesPath.js";
-import { remoteTarget, type RemoteSupport, type RequirementProblem, type SessionTarget } from "./sessionTargets.js";
+import { LOCAL_HOST_NUM, remoteTarget, type RemoteSupport, type RequirementProblem, type SessionTarget } from "./sessionTargets.js";
 import { sendError } from "./errors.js";
 import type { ShellCommand } from "./shell.js";
 import { DEFAULT_LOCAL_NAME, getSetting, localName, setSetting } from "./localHost.js";
@@ -169,6 +170,12 @@ export interface HostsConfig {
 export interface HostsApi extends RemoteSupport {
   /** Shell-Befehl für einen Fremdhost; undefined, wenn es den Host nicht gibt. */
   resolveShell(hostId: string): Promise<ShellCommand | undefined>;
+  /** Docker-Zugang eines Hosts (0 = dieser Pi); undefined, wenn es den Host nicht gibt. */
+  resolveDocker(hostNum: number): DockerDriver | undefined;
+  /** Warum Docker auf dem Host nicht nutzbar ist (aus der zwischengespeicherten Prüfung); undefined = bereit. */
+  dockerProblem(hostNum: number): Promise<RequirementProblem | undefined>;
+  /** Öffentlicher SSH-Schlüssel der App. */
+  publicKey(): Promise<string>;
 }
 
 const SESSION_CMD_TIMEOUT_MS = 20_000;
@@ -261,6 +268,44 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     if (!c.tmux.installed) return problem("hosts.needTmux", "tmux is missing on the host. Install it in the Shell tab (e.g. sudo apt install tmux).");
     if (!c.claude.installed) return problem("hosts.needClaude", `Claude Code is missing on the host (expected at ${c.claude.path}). Install it in the Shell tab.`, { path: c.claude.path });
     return undefined;
+  }
+
+  const localCheck = () => cached(LOCAL_HOST_ID, async () => ({ connection: "ok", ...(await collectHostInfo(cfg.local)) }));
+
+  function resolveDocker(hostNum: number): DockerDriver | undefined {
+    if (hostNum === LOCAL_HOST_NUM) return makeDockerDriver(localDockerLow(cfg.local.findExecutable("docker") ?? "docker"));
+    const row = getRow(String(hostNum));
+    if (!row) return undefined;
+    return makeDockerDriver(
+      sshDockerLow(
+        async (command, input, timeout) => {
+          let args: string[];
+          try {
+            args = await connectArgs(row, { command: [command] });
+          } catch (err) {
+            app.log.error({ err, host: row.id }, "ssh für Docker konnte nicht vorbereitet werden");
+            return { stdout: "", stderr: "ssh not started", code: 255 }; // wie ein nicht erreichbarer Host
+          }
+          return ssh.run(args, { input, timeout: timeout ?? SESSION_CMD_TIMEOUT_MS });
+        },
+        (command, timeout) => lazySshProc(async () => ssh.spawn(await connectArgs(row, { command: [command] }), { timeout })),
+      ),
+    );
+  }
+
+  // Der Grund steht als Code in `reason` (dockerPermission, dockerDaemon, dockerOther, notInstalled), nie als Text des Hosts.
+  async function dockerProblem(hostNum: number): Promise<RequirementProblem | undefined> {
+    let c: HostCheck;
+    if (hostNum === LOCAL_HOST_NUM) c = await localCheck();
+    else {
+      const row = getRow(String(hostNum));
+      if (!row) return problem("hosts.notFound", "Host not found.");
+      c = await cached(String(row.id), () => check(row));
+    }
+    if (c.connection !== "ok") return unavailable(c.hintCode);
+    if (c.docker.usable) return undefined;
+    const reason = c.docker.installed ? (c.docker.hintCode ?? "dockerOther") : "notInstalled";
+    return problem("docker.notUsable", "Docker cannot be used on this host (see the host details).", { reason });
   }
 
   app.get("/api/hosts", async () => {
@@ -519,7 +564,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     const { id } = req.params as { id: string };
     reply.header("cache-control", "no-store");
     if (id === LOCAL_HOST_ID) {
-      return cached(id, async () => ({ connection: "ok", ...(await collectHostInfo(cfg.local)) }));
+      return localCheck();
     }
     const row = getRow(id);
     if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");
@@ -530,6 +575,9 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
   return {
     resolve: resolveTarget,
     requirements,
+    resolveDocker,
+    dockerProblem,
+    publicKey: async () => (await ssh.ensureKey()).publicKey,
     onHostChanged: (listener) => void changeListeners.push(listener),
     async resolveShell(hostId) {
       const row = getRow(hostId);

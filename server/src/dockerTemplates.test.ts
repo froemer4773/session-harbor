@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { openDb } from "./db.js";
 import { CLIENT_HOST_DOCKERFILE, DEFAULT_TEMPLATES, PI_OS_DOCKERFILE } from "./dockerDefaults.js";
-import { cleanTemplates, loadTemplates, resetTemplates, saveTemplates, type DockerTemplate } from "./dockerTemplates.js";
+import { cleanTemplates, hasStoredTemplates, loadTemplates, resetTemplates, saveTemplates, type DockerTemplate } from "./dockerTemplates.js";
 
 const root = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const base = (): DockerTemplate => ({
@@ -82,5 +82,16 @@ describe("Docker-Vorlagen", () => {
     saveTemplates(db, [base()]);
     resetTemplates(db);
     expect(loadTemplates(db)).toEqual(DEFAULT_TEMPLATES);
+  });
+
+  it("hasStoredTemplates: nur bei einer gültigen eigenen Liste, auch wenn sie leer ist", () => {
+    const db = openDb(":memory:");
+    expect(hasStoredTemplates(db)).toBe(false);
+    saveTemplates(db, []);
+    expect(hasStoredTemplates(db)).toBe(true);
+    db.prepare("UPDATE settings SET value = '{kaputt' WHERE key = 'docker_templates'").run();
+    expect(hasStoredTemplates(db)).toBe(false);
+    resetTemplates(db);
+    expect(hasStoredTemplates(db)).toBe(false);
   });
 });
