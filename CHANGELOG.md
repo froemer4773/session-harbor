@@ -6,6 +6,16 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.120] – 2026-12-24
+
+### Sicherheit
+Härtung nach einem Sicherheits-Audit (keine ausnutzbare Schwachstelle gefunden, nur Verfügbarkeit und Stabilität):
+- Fremdhost-Ordnerlisten sind begrenzt: höchstens 100 000 Einträge, ein Feld höchstens 8 KiB, die Antwort höchstens 32 MiB. Darüber meldet die App „Dieser Ordner hat zu viele Einträge zum Anzeigen“, statt den Dienst zu blockieren.
+- Die Anmeldung prüft höchstens 2 Passwörter gleichzeitig (6 warten, danach 429, ohne als Fehlversuch zu zählen) und lässt höchstens 30 Versuche je Adresse in 15 Minuten zu. Die Sperr-Tabelle wird bereinigt und ist begrenzt.
+- Passkey-Anmeldung: höchstens 20 offene Herausforderungen je Adresse und 2000 insgesamt; eine Anmeldung ohne passende Herausforderung zählt nicht in die Sperre.
+- Terminals und Shells belegen ihren Platz schon vor dem Warten auf tmux bzw. ssh und geben ihn bei Abbruch sofort frei.
+- Der Zwischenspeicher der Host-Prüfung nutzt eine einheitliche Host-Nummer.
+
 ## [1.1.111] – 2026-12-24
 
 ### Hinzugefügt
