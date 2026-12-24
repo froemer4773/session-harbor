@@ -41,7 +41,7 @@ function Home({ username, onLogout, onRenamed }: { username: string; onLogout: (
       screen = <TerminalScreen id={route.id} onUnauthorized={onLogout} />;
       break;
     case "einstellungen":
-      screen = <Settings />;
+      screen = <Settings onUnauthorized={onLogout} />;
       break;
     case "profil":
       screen = <Profile username={username} onLogout={() => void logout()} onUnauthorized={onLogout} onRenamed={onRenamed} />;

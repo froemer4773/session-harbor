@@ -16,6 +16,15 @@ describe("describeError", () => {
     expect(describeError(400, { error: "x", code: "i18n.probe", params: { name: "Ada" } }).text).toBe("Hallo Ada");
   });
 
+  it("nimmt bei params.reason den Text zum Grund, sonst den allgemeinen", () => {
+    setChoice("en");
+    const base = describeError(409, { code: "docker.notUsable", params: { reason: "unbekannt" } }).text;
+    const perm = describeError(409, { code: "docker.notUsable", params: { reason: "dockerPermission" } }).text;
+    expect(perm).not.toBe(base);
+    expect(perm).toMatch(/group "docker"/);
+    expect(describeError(409, { code: "docker.notUsable" }).text).toBe(base);
+  });
+
   it("nimmt bei unbekanntem Code den englischen error-Text, nie den Schlüsselnamen", () => {
     expect(describeError(500, { error: "Something broke.", code: "gibt.es.nicht" })).toEqual({
       code: "gibt.es.nicht",

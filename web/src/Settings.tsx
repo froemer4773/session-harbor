@@ -2,11 +2,12 @@ import { intlLocale } from "./i18n";
 import { useT } from "./LanguageContext";
 import { useInstall } from "./install";
 import { PaletteEditor } from "./PaletteEditor";
+import { DockerTemplates } from "./DockerTemplates";
 import { APP_VERSION, useServerVersion } from "./version";
 import { Ico } from "./BtnIcon";
 
 // Einstellungen der App (nicht eines Hosts, nicht der Person). Noch gibt es keine; Platz für spätere Optionen.
-export function Settings() {
+export function Settings({ onUnauthorized }: { onUnauthorized: () => void }) {
   const t = useT();
   const server = useServerVersion();
   const { state: installState, install } = useInstall();
@@ -41,6 +42,7 @@ export function Settings() {
         )}
       </section>
       <PaletteEditor />
+      <DockerTemplates onUnauthorized={onUnauthorized} />
       <section className="card glass" aria-label={t("settings.about")}>
         <h2>{t("settings.about")}</h2>
         <dl className="about-list">

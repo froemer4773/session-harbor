@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { call } from "./api";
+import { readError } from "./errors";
 import { describeWebAuthnError } from "./Passkeys";
 import { t } from "./i18n";
 
@@ -59,6 +60,30 @@ export async function withReauth(send: () => Promise<Response>, onUnauthorized: 
   if (!c.ok) {
     if (c.unauthorized) onUnauthorized();
     else setMsg(c.message);
+    return undefined;
+  }
+  res = await send();
+  return res;
+}
+
+// Gegenstück für den Modus mit Passwort-Anmeldung: Auf 403 „reauth“ fragt `askPassword` die Person nach dem Passwort
+// (undefined = abgebrochen), bestätigt es per `POST /api/auth/reauth` (gilt 5 Minuten) und wiederholt die Anfrage.
+// Andere 403 (z. B. „nicht von der App angelegt“) kommen unverändert zurück. undefined = abgebrochen oder abgelehnt.
+export async function withPasswordReauth(
+  send: () => Promise<Response>,
+  askPassword: () => Promise<string | undefined>,
+  onUnauthorized: () => void,
+  setMsg: (m: string) => void,
+) {
+  let res = await send();
+  if (res.status !== 403 || (await readError(res.clone())).code !== "common.reauth") return res;
+  const password = await askPassword();
+  if (password === undefined) return undefined;
+  const re = await call("POST", "/api/auth/reauth", { password });
+  if (!re.ok) {
+    const { code, text } = await readError(re);
+    if (re.status === 401 && code === "common.unauthorized") onUnauthorized();
+    else setMsg(re.status === 429 ? t("authConfig.tooManyAttempts") : text);
     return undefined;
   }
   res = await send();

@@ -93,6 +93,22 @@ describe("Fehlercodes des Servers", () => {
   });
 });
 
+describe("Docker-Fehlercodes", () => {
+  // Fängt auch Codes ab, die weder an sendError noch an problem() stehen: Vorlagenprüfung (`bad("docker.…")`), Auftragsfehler
+  // (`new JobError("docker.…")`, `new DockerError("docker.…")`) und Typangaben. Meldungen von docker.sock o. Ä. sind keine Codes.
+  const NO_CODE = new Set(["docker.sock", "docker.usable", "docker.hintCode", "docker.installed"]);
+  it("jeder Code \"docker.…\" in server/src/docker*.ts hat err.<code> in en und de", () => {
+    const dir = fileURLToPath(new URL("../../server/src/", import.meta.url));
+    const files = readdirSync(dir).filter((f) => /^docker.*\.ts$/.test(f) && !f.endsWith(".test.ts"));
+    expect(files).toContain("dockerTemplates.ts");
+    const codes = [...new Set(files.flatMap((f) => [...readFileSync(dir + f, "utf8").matchAll(/"(docker\.[A-Za-z]+(?:\.[A-Za-z]+)?)"/g)].map((m) => m[1] as string)))].filter(
+      (c) => !NO_CODE.has(c),
+    );
+    expect(codes.length).toBeGreaterThanOrEqual(30);
+    expect(missingCodes(codes)).toEqual([]);
+  });
+});
+
 describe("hintCodes der Host-Prüfung", () => {
   it("die Prüfung erkennt vorhandene und fehlende hintCodes", () => {
     const probe = `

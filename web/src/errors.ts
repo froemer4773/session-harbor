@@ -14,6 +14,9 @@ export function describeError(status: number, body: ErrorBody | undefined): Erro
   if (code !== undefined) {
     const key = "err." + code;
     const params = body?.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : undefined;
+    // Mit `params.reason` zuerst der Text zum Grund (z. B. err.docker.notUsable.dockerPermission), sonst der allgemeine.
+    const reasonKey = typeof params?.reason === "string" ? `${key}.${params.reason}` : undefined;
+    if (reasonKey !== undefined && isKnown(reasonKey)) return { code, text: t(reasonKey, params) };
     if (isKnown(key)) return { code, text: t(key, params) };
   }
   const message = body?.error;

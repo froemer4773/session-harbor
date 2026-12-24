@@ -1434,3 +1434,84 @@ code {
     margin-top: auto;
   }
 }
+
+/* Einstellungen: Docker-Vorlagen */
+.docker-list,
+.docker-form,
+.docker-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.docker-tpl {
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.docker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.docker-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.docker-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.docker-form {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.docker-form select.input,
+.docker-form textarea.input {
+  width: 100%;
+}
+.docker-dockerfile {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+}
+.docker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+.docker-group legend {
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.docker-port,
+.docker-env {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.docker-port .field,
+.docker-env .field {
+  flex: 1 1 140px;
+}
+.docker-warn {
+  color: var(--danger-text);
+}
+.docker-confirm {
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
