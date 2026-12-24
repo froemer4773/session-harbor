@@ -34,6 +34,8 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
   const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState("");
   const answer = useRef<((p: string | undefined) => void) | null>(null);
+  // Beim Verlassen der Seite ein offenes Passwort-Versprechen auflösen, sonst bliebe der Aufruf hängen.
+  useEffect(() => () => answer.current?.(undefined), []);
 
   useEffect(() => {
     let alive = true;
@@ -56,6 +58,13 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
 
   const changed = saved !== null && JSON.stringify(saved) !== JSON.stringify(draft);
   const listError = validateList(draft);
+  // Welcher Bestätigungsweg gilt, steht erst nach der Antwort von /api/auth/config fest.
+  const authKnown = () => {
+    if (passwordLogin !== null) return true;
+    setIsError(true);
+    setMsg(t("settings.docker.waitConfig"));
+    return false;
+  };
   const askPassword = () =>
     new Promise<string | undefined>((resolve) => {
       answer.current = resolve;
@@ -94,6 +103,7 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
   }
 
   async function save() {
+    if (!authKnown()) return;
     setBusy(true);
     setMsg("");
     const r = await saveTemplates(toPayload(draft), t("settings.docker.saveFailed"), hooks);
@@ -106,6 +116,7 @@ export function DockerTemplates({ onUnauthorized }: { onUnauthorized: () => void
   }
 
   async function reset() {
+    if (!authKnown()) return;
     setBusy(true);
     setMsg("");
     const r = await resetTemplates(t("settings.docker.resetFailed"), hooks);

@@ -46,6 +46,7 @@ export interface TemplateDraft {
 export type DraftError =
   | "docker.err.titleEmpty"
   | "docker.err.titleTooLong"
+  | "docker.err.titleInvalid"
   | "docker.err.idInvalid"
   | "docker.err.idDuplicate"
   | "docker.err.containerNameInvalid"
@@ -129,9 +130,9 @@ const isImageName = (s: string) => !s.startsWith("-") && !/[\s\x00-\x1f\x7f]/.te
  * Vorlage mit gleicher id ist ein Fehler.
  */
 export function validateDraft(d: TemplateDraft, all: TemplateDraft[] = []): DraftError | undefined {
-  const title = d.title.trim();
-  if (title === "" || CONTROL.test(d.title)) return "docker.err.titleEmpty";
-  if (title.length > TITLE_MAX) return "docker.err.titleTooLong";
+  if (d.title.trim() === "") return "docker.err.titleEmpty";
+  if (CONTROL.test(d.title)) return "docker.err.titleInvalid";
+  if (d.title.length > TITLE_MAX) return "docker.err.titleTooLong";
   if (!ID_RE.test(d.id)) return "docker.err.idInvalid";
   if (all.some((x) => x !== d && x.id === d.id)) return "docker.err.idDuplicate";
   if (!CONTAINER_RE.test(d.containerName)) return "docker.err.containerNameInvalid";

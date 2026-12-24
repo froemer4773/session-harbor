@@ -668,4 +668,6 @@ export const de: Record<Key, string> = {
   "settings.docker.sshPortNone": "Keiner",
   "settings.docker.sshPortOption": "Port {n}: {port}",
   "settings.docker.confirm": "Bestätigen",
+  "settings.docker.waitConfig": "Die Anmeldeeinstellungen werden noch geladen, bitte kurz warten und erneut versuchen.",
+  "docker.err.titleInvalid": "Der Titel darf keine Steuerzeichen enthalten.",
 };

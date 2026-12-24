@@ -52,10 +52,11 @@ export async function confirmWithPasskey(): Promise<ConfirmResult> {
 }
 
 // Im Modus „nur Passkey“ verlangt der Server vor dem Verwalten eine Passkey-Bestätigung (403 „reauth“).
-// Dann einmal bestätigen lassen und die Anfrage wiederholen. undefined = Person hat abgebrochen.
+// (Nur bei Code common.reauth.) Dann einmal bestätigen lassen und die Anfrage wiederholen. undefined = Person hat abgebrochen.
 export async function withReauth(send: () => Promise<Response>, onUnauthorized: () => void, setMsg: (m: string) => void) {
   let res = await send();
-  if (res.status !== 403) return res;
+  // Nur „bitte bestätigen“ (common.reauth) löst die Passkey-Abfrage aus; andere 403 (z. B. „nicht von der App angelegt“) gehen unverändert zurück.
+  if (res.status !== 403 || (await readError(res.clone())).code !== "common.reauth") return res;
   const c = await confirmWithPasskey();
   if (!c.ok) {
     if (c.unauthorized) onUnauthorized();

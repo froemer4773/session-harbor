@@ -23,6 +23,12 @@ describe("validateDraft", () => {
     expect(validateDraft(ok({ title: "   " }))).toBe("docker.err.titleEmpty");
     expect(validateDraft(ok({ title: "x".repeat(41) }))).toBe("docker.err.titleTooLong");
     expect(validateDraft(ok({ title: "x".repeat(40) }))).toBeUndefined();
+    // Länge wie der Server auf dem ungetrimmten Wert
+    expect(validateDraft(ok({ title: "x".repeat(40) + " " }))).toBe("docker.err.titleTooLong");
+  });
+
+  it("Titel mit Steuerzeichen ist ungültig, nicht leer", () => {
+    expect(validateDraft(ok({ title: "a\tb" }))).toBe("docker.err.titleInvalid");
   });
 
   it("id: Format und Doppelte in der Liste", () => {

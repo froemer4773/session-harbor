@@ -667,4 +667,6 @@ export const en = {
   "settings.docker.sshPortNone": "None",
   "settings.docker.sshPortOption": "Port {n}: {port}",
   "settings.docker.confirm": "Confirm",
+  "settings.docker.waitConfig": "The sign-in settings are still loading, please wait a moment and try again.",
+  "docker.err.titleInvalid": "The title must not contain control characters.",
 };
