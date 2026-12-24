@@ -110,7 +110,8 @@ function EditHost({ host, onClose, onUnauthorized }: { host: HostEntry; onClose:
     void guarded(async () => {
       if (!addressChanged) return save();
       // Neue Adresse oder neuer Port: erst den Fingerabdruck abrufen und zum Vergleichen zeigen.
-      const res = await call("POST", "/api/hosts/scan", { address: address.trim(), port: portNum });
+      const res = await withReauth(() => call("POST", "/api/hosts/scan", { address: address.trim(), port: portNum }), onUnauthorized, setMsg);
+      if (!res) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) return setMsg(await errorText(res));
       setKeys(((await res.json()) as { keys: ScanKey[] }).keys);

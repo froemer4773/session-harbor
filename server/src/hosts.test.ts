@@ -189,6 +189,27 @@ test("Host anlegen und ändern verlangen eine frische Bestätigung (403 reauth)"
   expect((await api("PATCH", "/api/hosts/pi", c, { name: "x", projectsDir: "~/tmux_projects", claudePath: "~/.local/bin/claude" })).statusCode).toBe(403);
 });
 
+test("Host scannen und löschen verlangen eine frische Bestätigung (403 reauth), der Host bleibt erhalten", async () => {
+  const c = await cookie(); // mit Bestätigung: Host anlegen
+  const id = (await api("POST", "/api/hosts", c, HOST)).json().id;
+  // Zweite Anmeldung ohne Bestätigung.
+  const login = await app.inject({ method: "POST", url: "/api/auth/login", headers: HEADERS, payload: { username: "alice", password: PASSWORD } });
+  const ohne = `sid=${login.cookies[0]!.value}`;
+
+  const scan = await api("POST", "/api/hosts/scan", ohne, { address: "192.0.2.9", port: 22 });
+  expect(scan.statusCode).toBe(403);
+  expect(scan.json()).toMatchObject({ code: "common.reauth" });
+  const del = await api("DELETE", `/api/hosts/${id}`, ohne);
+  expect(del.statusCode).toBe(403);
+  expect(del.json()).toMatchObject({ code: "common.reauth" });
+  expect((await api("GET", "/api/hosts", ohne)).json().map((h: { id: string }) => h.id)).toContain(id);
+
+  // Nach der Bestätigung gehen beide.
+  await app.inject({ method: "POST", url: "/api/auth/reauth", headers: { ...HEADERS, cookie: ohne }, payload: { password: PASSWORD } });
+  expect((await api("POST", "/api/hosts/scan", ohne, { address: "192.0.2.9", port: 22 })).statusCode).toBe(200);
+  expect((await api("DELETE", `/api/hosts/${id}`, ohne)).statusCode).toBe(200);
+});
+
 test("Host anlegen: gespeichert wird nur der bestätigte Schlüssel, nicht alles, was der Host anbietet", async () => {
   const c = await cookie();
   ssh.keys = [

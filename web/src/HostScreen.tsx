@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Backup } from "./Backup";
 import { call, errorText } from "./api";
+import { withReauth } from "./authConfig";
 import { HostConnection } from "./EditHost";
 import { Host, loadHost } from "./Host";
 import { HostDocker } from "./HostDocker";
@@ -32,7 +33,8 @@ function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized:
 
   async function remove() {
     if (!confirm(t("hostScreen.confirmRemove", { name: host.name }))) return;
-    const res = await call("DELETE", `/api/hosts/${host.id}`);
+    const res = await withReauth(() => call("DELETE", `/api/hosts/${host.id}`), onUnauthorized, setMsg);
+    if (!res) return;
     if (res.status === 401) return onUnauthorized();
     if (!res.ok) return setMsg(await errorText(res));
     await reload();
