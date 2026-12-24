@@ -6,6 +6,15 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.126] – 2026-12-24
+
+### Security
+More hardening after the security audit and an external assessment:
+- The app now sets security headers: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content-Security-Policy. Responses under `/api/` are `no-store`. The `CSP_MODE` setting (`enforce`, `report-only`, `off`) switches only the CSP.
+- Lockouts and counters per address merge IPv6 addresses into their /64 network and treat IPv4-mapped addresses like IPv4.
+- The passkey login options are limited to 30 requests per address per minute.
+- On start the app warns in the log if `TRUSTED_PROXIES` is not set and the app listens on the network.
+
 ## [1.1.120] – 2026-12-24
 
 ### Security
