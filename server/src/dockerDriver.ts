@@ -1,0 +1,312 @@
+import { execFile } from "node:child_process";
+import { shq, spawnWithIdleLimit, type RunResult, type SshProc } from "./ssh.js";
+import { MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
+
+// Schnittstelle zu Docker, unabhängig vom Transport. `DockerLow` führt `docker ARGUMENTE` aus (lokal per execFile,
+// auf Fremdhosts per ssh mit shq-gesicherten Argumenten, nie über eine Shell mit zusammengesetzten Zeichenketten).
+// `makeDockerDriver` baut daraus die Operationen der App. In Tests ersetzen `FakeDockerLow`/`FakeDocker` alles.
+
+export interface DockerLow {
+  /** Führt `docker ARGS` aus; `input` kommt über stdin (nie in die Argumente). */
+  run(args: string[], opts: { input?: string; timeout: number }): Promise<RunResult>;
+  /** Startet `docker ARGS` mit Strömen. `timeout`: Leerlauf in ms. */
+  spawn(args: string[], opts: { timeout: number }): SshProc;
+}
+
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: { container: number; host?: number; proto: string; bind?: string }[];
+  managed: boolean;
+  templateId?: string;
+}
+
+export type DockerErrorCode = "docker.unreachable" | "docker.failed" | "docker.timeout";
+
+/** `message` ist nur fürs Log (erste Zeile von stderr, höchstens 200 Zeichen), nie für den Browser; der sieht `code`. */
+export class DockerError extends Error {
+  constructor(readonly code: DockerErrorCode, message: string) {
+    super(message);
+    this.name = "DockerError";
+  }
+}
+
+export interface DockerDriver {
+  list(): Promise<DockerContainer[]>;
+  inspect(id: string): Promise<{ managed: boolean; templateId?: string; image: string } | undefined>;
+  nameTaken(name: string): Promise<boolean>;
+  build(tag: string, dockerfile: string, onLine: (line: string) => void): Promise<void>;
+  /** `args` beginnen mit `run` (siehe `buildRunArgs`); Rückgabe: die Container-ID. */
+  run(args: string[]): Promise<string>;
+  hostPorts(id: string): Promise<Map<number, number>>;
+  exec(id: string, argv: string[], opts?: { input?: string; user?: string }): Promise<void>;
+  stop(id: string): Promise<void>;
+  restart(id: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** Falsch, wenn Docker das Löschen ablehnt (z. B. Image in Benutzung); wirft nur bei Transportfehlern. */
+  removeImage(tag: string): Promise<boolean>;
+}
+
+const TIMEOUT_MS = 30_000;
+const BUILD_TIMEOUT_MS = 15 * 60_000;
+const MAX_NAME = 200;
+
+export const isContainerId = (s: string) => /^[0-9a-f]{12,64}$/.test(s);
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
+const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
+
+// docker expandiert `\t` in Go-Vorlagen selbst: hier stehen die zwei Zeichen Backslash und t, kein Tabulator.
+export const LIST_FORMAT =
+  `{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}\\t{{.Label "${MANAGED_LABEL}"}}\\t{{.Label "${TEMPLATE_LABEL}"}}`;
+const INSPECT_FORMAT =
+  `{{index .Config.Labels "${MANAGED_LABEL}"}}\\t{{index .Config.Labels "${TEMPLATE_LABEL}"}}\\t{{.Config.Image}}`;
+
+const firstLine = (s: string) => (s.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, MAX_NAME);
+
+function errorFor(what: string, r: { stderr: string; code: number | null }): DockerError {
+  const detail = firstLine(r.stderr);
+  if (r.code === null) return new DockerError("docker.timeout", detail || `${what}: timeout`);
+  if (r.code === 255) return new DockerError("docker.unreachable", detail || `${what}: unreachable`);
+  return new DockerError("docker.failed", detail || `${what}: exit code ${r.code}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ausgabe lesen (rein, ohne verschachtelte Wiederholungen, damit nichts ins Laufzeitchaos gerät)
+
+const PORT_ENTRY_MAX = 100;
+
+/** Liest die Spalte `{{.Ports}}`: `0.0.0.0:32768->22/tcp, :::32768->22/tcp, 3100/tcp`. Bereiche werden ignoriert. */
+export function parsePortLine(text: string): DockerContainer["ports"] {
+  const out: DockerContainer["ports"] = [];
+  const seen = new Set<string>();
+  const entries = text.length > 4000 ? [] : text.split(",");
+  for (const raw of entries.slice(0, PORT_ENTRY_MAX)) {
+    const entry = raw.trim();
+    const arrow = entry.indexOf("->");
+    const right = arrow < 0 ? entry : entry.slice(arrow + 2);
+    const m = /^(\d{1,5})\/([a-z]{1,10})$/.exec(right);
+    if (!m) continue;
+    const container = Number(m[1]);
+    if (container < 1 || container > 65535) continue;
+    const proto = m[2]!;
+    if (arrow < 0) {
+      const key = `${container}/${proto}/-`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ container, proto });
+      }
+      continue;
+    }
+    const left = entry.slice(0, arrow);
+    const colon = left.lastIndexOf(":");
+    if (colon < 0 || !/^\d{1,5}$/.test(left.slice(colon + 1))) continue;
+    const host = Number(left.slice(colon + 1));
+    if (host < 1 || host > 65535) continue;
+    let bind = left.slice(0, colon);
+    if (bind.startsWith("[") && bind.endsWith("]")) bind = bind.slice(1, -1);
+    const key = `${container}/${proto}/${host}`;
+    const existing = out.find((p) => p.container === container && p.proto === proto && p.host === host);
+    if (existing) {
+      // Dieselbe Abbildung auf IPv4 und IPv6: die IPv4-Zeile bleibt.
+      if (existing.bind?.includes(":") && !bind.includes(":")) existing.bind = bind;
+      continue;
+    }
+    seen.add(key);
+    out.push({ container, host, proto, bind: bind || undefined });
+  }
+  return out;
+}
+
+/** Liest die Ausgabe von `docker ps` (Format `LIST_FORMAT`, tabulatorgetrennt). Zeilen mit falscher Form entfallen. */
+export function parsePs(stdout: string): DockerContainer[] {
+  const out: DockerContainer[] = [];
+  for (const line of stdout.split("\n")) {
+    if (!line.trim()) continue;
+    const f = line.replace(/\r$/, "").split("\t");
+    if (f.length !== 8) continue;
+    const [id, name, image, state, status, ports, managed, template] = f as [string, string, string, string, string, string, string, string];
+    if (!isContainerId(id)) continue;
+    const c: DockerContainer = {
+      id,
+      name: name.slice(0, MAX_NAME),
+      image: image.slice(0, MAX_NAME),
+      state: state.slice(0, 40),
+      status: status.slice(0, MAX_NAME),
+      ports: parsePortLine(ports),
+      managed: managed === "true",
+    };
+    if (c.managed && template) c.templateId = template.slice(0, 64);
+    out.push(c);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transporte
+
+/** Lokales Docker: `execFile`, nie eine Shell. */
+export function localDockerLow(bin: string): DockerLow {
+  const env = (): NodeJS.ProcessEnv => {
+    const e: NodeJS.ProcessEnv = { PATH: process.env.PATH, LC_ALL: "C" };
+    for (const k of ["HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"]) if (process.env[k]) e[k] = process.env[k];
+    return e;
+  };
+  return {
+    run: (args, opts) =>
+      new Promise((resolve) => {
+        const child = execFile(bin, args, { timeout: opts.timeout, env: env(), maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
+          const code = !e ? 0 : e.killed ? null : typeof e.code === "number" ? e.code : 255;
+          resolve({ stdout: String(stdout), stderr: String(stderr), code });
+        });
+        child.stdin?.on("error", () => {}); // Prozess früh beendet (EPIPE): das Ergebnis kommt über den Callback
+        child.stdin?.end(opts.input ?? "");
+      }),
+    spawn: (args, opts) => spawnWithIdleLimit(bin, args, { timeout: opts.timeout, env: env() }),
+  };
+}
+
+/** Docker auf einem Fremdhost: der Befehl ist `docker ` plus jedes Argument in einfachen Anführungszeichen. */
+export function sshDockerLow(
+  exec: (command: string, input?: string, timeout?: number) => Promise<RunResult>,
+  spawn: (command: string, timeout: number) => SshProc,
+): DockerLow {
+  const command = (args: string[]) => `docker ${args.map(shq).join(" ")}`;
+  return {
+    run: (args, opts) => exec(command(args), opts.input, opts.timeout),
+    spawn: (args, opts) => spawn(command(args), opts.timeout),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+function readLines(stream: NodeJS.ReadableStream, onLine: (line: string) => void): Promise<void> {
+  return new Promise((resolve) => {
+    let buf = "";
+    const emit = (l: string) => {
+      const t = l.replace(/\r$/, "");
+      if (t) onLine(t.slice(0, 2000));
+    };
+    stream.on("data", (c: Buffer | string) => {
+      buf += c.toString();
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        emit(buf.slice(0, i));
+        buf = buf.slice(i + 1);
+      }
+      if (buf.length > 4000) {
+        emit(buf);
+        buf = "";
+      }
+    });
+    const done = () => {
+      emit(buf);
+      buf = "";
+      resolve();
+    };
+    stream.once("end", done);
+    stream.once("close", done);
+    stream.once("error", done);
+  });
+}
+
+export function makeDockerDriver(low: DockerLow): DockerDriver {
+  const run = async (what: string, args: string[], opts: { input?: string; timeout?: number } = {}) => {
+    const r = await low.run(args, { input: opts.input, timeout: opts.timeout ?? TIMEOUT_MS });
+    if (r.code !== 0) throw errorFor(what, r);
+    return r;
+  };
+  const needId = (id: string) => {
+    if (!isContainerId(id)) throw new DockerError("docker.failed", "invalid container id");
+  };
+
+  return {
+    async list() {
+      const r = await run("list", ["ps", "-a", "--no-trunc", "--format", LIST_FORMAT]);
+      return parsePs(r.stdout);
+    },
+    async inspect(id) {
+      needId(id);
+      const r = await low.run(["inspect", "--format", INSPECT_FORMAT, id], { timeout: TIMEOUT_MS });
+      if (r.code === 1 && /no such/i.test(r.stderr)) return undefined;
+      if (r.code !== 0) throw errorFor("inspect", r);
+      const f = r.stdout.replace(/\r?\n$/, "").split("\t");
+      if (f.length !== 3) throw new DockerError("docker.failed", "unexpected inspect output");
+      const templateId = f[0] === "true" && f[1] ? f[1].slice(0, 64) : undefined;
+      return { managed: f[0] === "true", ...(templateId ? { templateId } : {}), image: f[2]!.slice(0, MAX_NAME) };
+    },
+    async nameTaken(name) {
+      if (!NAME_RE.test(name)) throw new DockerError("docker.failed", "invalid container name");
+      const r = await run("nameTaken", ["ps", "-a", "--filter", `name=^/${name}$`, "--format", "{{.ID}}"]);
+      return r.stdout.trim().length > 0;
+    },
+    async build(tag, dockerfile, onLine) {
+      const proc = low.spawn(["build", "-t", tag, "-"], { timeout: BUILD_TIMEOUT_MS });
+      let last = "";
+      const lines = readLines(proc.stdout, (l) => {
+        last = l;
+        try {
+          onLine(l);
+        } catch {
+          /* Anzeige darf den Bau nicht abbrechen */
+        }
+      });
+      proc.stdin.on("error", () => {});
+      proc.stdin.end(dockerfile);
+      const [code, stderr] = await Promise.all([proc.exit, proc.stderr, lines]);
+      // Fehler und Warnungen stehen auf stderr; die ersten 4 KB reichen wir nach dem Ende an die Anzeige weiter.
+      for (const l of stderr.split("\n")) {
+        const t = l.replace(/\r$/, "");
+        if (!t) continue;
+        try {
+          onLine(t.slice(0, 2000));
+        } catch {
+          /* siehe oben */
+        }
+      }
+      if (code !== 0) throw errorFor("build", { stderr: stderr || last, code });
+    },
+    async run(args) {
+      const r = await run("run", args);
+      const id = firstLine(r.stdout);
+      if (!isContainerId(id)) throw new DockerError("docker.failed", "docker run returned no container id");
+      return id;
+    },
+    async hostPorts(id) {
+      needId(id);
+      const r = await run("hostPorts", ["port", id]);
+      const map = new Map<number, number>();
+      for (const line of r.stdout.split("\n").slice(0, 200)) {
+        const m = /^(\d{1,5})\/[a-z]{1,10} -> (.{1,60}):(\d{1,5})$/.exec(line.trim());
+        if (m && !map.has(Number(m[1]))) map.set(Number(m[1]), Number(m[3]));
+      }
+      return map;
+    },
+    async exec(id, argv, opts = {}) {
+      needId(id);
+      if (opts.user !== undefined && !USER_RE.test(opts.user)) throw new DockerError("docker.failed", "invalid user");
+      await run("exec", ["exec", "-i", ...(opts.user ? ["-u", opts.user] : []), id, ...argv], { input: opts.input });
+    },
+    async stop(id) {
+      needId(id);
+      await run("stop", ["stop", id]);
+    },
+    async restart(id) {
+      needId(id);
+      await run("restart", ["restart", id]);
+    },
+    async remove(id) {
+      needId(id);
+      await run("remove", ["rm", "-f", id]);
+    },
+    async removeImage(tag) {
+      const r = await low.run(["rmi", tag], { timeout: TIMEOUT_MS });
+      if (r.code === 0) return true;
+      if (r.code === 255 || r.code === null) throw errorFor("removeImage", r);
+      return false;
+    },
+  };
+}

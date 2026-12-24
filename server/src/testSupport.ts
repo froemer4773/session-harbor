@@ -7,6 +7,7 @@ import { TmuxDuplicateError, type TmuxDriver } from "./tmux.js";
 import type { PtyProcess } from "./terminal.js";
 import { execFile } from "node:child_process";
 import { spawnWithIdleLimit, type HostKey, type RunResult, type SshDeps, type SshProc } from "./ssh.js";
+import { DockerError, type DockerContainer, type DockerDriver, type DockerLow } from "./dockerDriver.js";
 
 // tmux-Attrappe: merkt sich Sessions im Speicher und protokolliert die Aufrufe.
 export class FakeTmux implements TmuxDriver {
@@ -215,4 +216,166 @@ export function readZip(zip: Buffer): { name: string; flags: number; time: numbe
   }
   must(pos === end && expected === start, "Länge");
   return entries;
+}
+
+/**
+ * Attrappe für `DockerLow` (Transport). `runs`/`spawns` zeichnen jeden Aufruf auf (`args`, `input` bzw. `stdin`,
+ * `timeout`). Antworten: `handler(args, input)` oder sonst `result` (run) bzw. `spawnResult` (spawn).
+ */
+export class FakeDockerLow implements DockerLow {
+  runs: { args: string[]; input?: string; timeout: number }[] = [];
+  spawns: { args: string[]; stdin: string; timeout: number }[] = [];
+  result: RunResult = { stdout: "", stderr: "", code: 0 };
+  spawnResult: RunResult = { stdout: "", stderr: "", code: 0 };
+  handler?: (args: string[], input?: string) => RunResult;
+  async run(args: string[], opts: { input?: string; timeout: number }) {
+    this.runs.push({ args, input: opts.input, timeout: opts.timeout });
+    return this.handler ? this.handler(args, opts.input) : this.result;
+  }
+  spawn(args: string[], opts: { timeout: number }): SshProc {
+    const entry = { args, stdin: "", timeout: opts.timeout };
+    this.spawns.push(entry);
+    const r = this.spawnResult;
+    return {
+      stdin: new Writable({
+        write(chunk, _e, cb) {
+          entry.stdin += chunk.toString();
+          cb();
+        },
+      }),
+      stdout: Readable.from(r.stdout ? [Buffer.from(r.stdout)] : []),
+      stderr: Promise.resolve(r.stderr),
+      exit: Promise.resolve(r.code),
+      kill() {},
+    };
+  }
+}
+
+/**
+ * Gedächtnis-Attrappe für `DockerDriver`.
+ * - `containers`: alle Container (fremde mit `seed({name, ...})` vorbereiten; `run` legt Name und Labels aus
+ *   `--name`/`--label`, Ports aus `-p`, das Image aus dem letzten Argument an).
+ * - `calls`: jeder Aufruf als `"<Methode>"` oder `"<Methode>:<erstes Argument>"`, z. B. `"nameTaken:sh-pi-os"`,
+ *   `"build:sessionharbor/pi-os:latest"`, `"run"`, `"hostPorts:ID"`, `"exec:ID"`, `"stop:ID"`, `"remove:ID"`.
+ * - `inputs`: jeder `exec` mit ID, Argumenten, Benutzer und stdin. `builds`: Tag und Dockerfile je `build`.
+ * - `failAt`: lässt die genannte Methode mit `DockerError("docker.failed")` scheitern.
+ * - `gate`: ein Promise; `build` und `run` warten darauf (Test für gleichzeitige Aufgaben, Aufruf von `hold()`/`release()`).
+ * - `images`: gebaute Tags; `removeImage` ist wahr, wenn der Tag dort stand.
+ */
+export class FakeDocker implements DockerDriver {
+  containers: DockerContainer[] = [];
+  calls: string[] = [];
+  inputs: { id: string; argv: string[]; user?: string; input?: string }[] = [];
+  builds: { tag: string; dockerfile: string }[] = [];
+  images = new Set<string>();
+  failAt?: "build" | "run" | "exec" | "hostPorts";
+  gate?: Promise<void>;
+  private open?: () => void;
+  private counter = 0;
+  private ports = new Map<string, Map<number, number>>();
+
+  /** Hält `build` und `run` an, bis `release()` gerufen wird. */
+  hold() {
+    this.gate = new Promise<void>((r) => (this.open = r));
+  }
+  release() {
+    this.open?.();
+    this.gate = undefined;
+  }
+  /** Legt einen (fremden) Container an. */
+  seed(c: Partial<DockerContainer> & { name: string }): DockerContainer {
+    const full: DockerContainer = {
+      id: this.nextId(), image: "img:1", state: "running", status: "Up 1 minute", ports: [], managed: false, ...c,
+    };
+    this.containers.push(full);
+    return full;
+  }
+  private nextId() {
+    return (++this.counter).toString(16).padStart(64, "0");
+  }
+  private fail(m: NonNullable<FakeDocker["failAt"]>) {
+    if (this.failAt === m) throw new DockerError("docker.failed", `fake ${m} failed`);
+  }
+  private find(id: string) {
+    const c = this.containers.find((x) => x.id === id || (id.length >= 12 && x.id.startsWith(id)));
+    if (!c) throw new DockerError("docker.failed", "No such container");
+    return c;
+  }
+  async list() {
+    this.calls.push("list");
+    return this.containers.map((c) => ({ ...c, ports: c.ports.map((p) => ({ ...p })) }));
+  }
+  async inspect(id: string) {
+    this.calls.push(`inspect:${id}`);
+    const c = this.containers.find((x) => x.id === id || (id.length >= 12 && x.id.startsWith(id)));
+    if (!c) return undefined;
+    return { managed: c.managed, ...(c.templateId ? { templateId: c.templateId } : {}), image: c.image };
+  }
+  async nameTaken(name: string) {
+    this.calls.push(`nameTaken:${name}`);
+    return this.containers.some((c) => c.name === name);
+  }
+  async build(tag: string, dockerfile: string, onLine: (line: string) => void) {
+    this.calls.push(`build:${tag}`);
+    await this.gate;
+    this.fail("build");
+    this.builds.push({ tag, dockerfile });
+    onLine(`Step 1/1 : fake build of ${tag}`);
+    this.images.add(tag);
+  }
+  async run(args: string[]) {
+    this.calls.push("run");
+    await this.gate;
+    this.fail("run");
+    const val = (flag: string) => args.flatMap((a, i) => (a === flag && args[i + 1] !== undefined ? [args[i + 1]!] : []));
+    const name = val("--name")[0] ?? `fake-${this.counter + 1}`;
+    if (this.containers.some((c) => c.name === name)) throw new DockerError("docker.failed", "Conflict. The container name is already in use");
+    const labels = new Map(val("--label").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)] as const));
+    const id = this.nextId();
+    const hostMap = new Map<number, number>();
+    const ports: DockerContainer["ports"] = [];
+    for (const spec of val("-p")) {
+      const container = Number(spec.slice(spec.lastIndexOf(":") + 1));
+      const local = spec.startsWith("127.0.0.1:");
+      const host = 32768 + this.counter * 10 + hostMap.size;
+      hostMap.set(container, host);
+      ports.push({ container, host, proto: "tcp", bind: local ? "127.0.0.1" : "0.0.0.0" });
+    }
+    this.ports.set(id, hostMap);
+    const templateId = labels.get("com.sessionharbor.template");
+    this.containers.push({
+      id, name, image: args[args.length - 1] ?? "", state: "running", status: "Up 1 second", ports,
+      managed: labels.get("com.sessionharbor.managed") === "true", ...(templateId ? { templateId } : {}),
+    });
+    return id;
+  }
+  async hostPorts(id: string) {
+    this.calls.push(`hostPorts:${id}`);
+    this.fail("hostPorts");
+    const c = this.find(id);
+    return new Map(this.ports.get(c.id) ?? c.ports.flatMap((p) => (p.host ? [[p.container, p.host] as [number, number]] : [])));
+  }
+  async exec(id: string, argv: string[], opts: { input?: string; user?: string } = {}) {
+    this.calls.push(`exec:${id}`);
+    this.fail("exec");
+    this.find(id);
+    this.inputs.push({ id, argv, user: opts.user, input: opts.input });
+  }
+  async stop(id: string) {
+    this.calls.push(`stop:${id}`);
+    this.find(id).state = "exited";
+  }
+  async restart(id: string) {
+    this.calls.push(`restart:${id}`);
+    this.find(id).state = "running";
+  }
+  async remove(id: string) {
+    this.calls.push(`remove:${id}`);
+    const c = this.find(id);
+    this.containers = this.containers.filter((x) => x !== c);
+  }
+  async removeImage(tag: string) {
+    this.calls.push(`removeImage:${tag}`);
+    return this.images.delete(tag);
+  }
 }
