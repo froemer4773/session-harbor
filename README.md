@@ -176,16 +176,7 @@ Es gibt weitere kleine Projekte, die tmux mit einer Weboberfläche für Claude C
 
 ## Sicherheitsprüfungen
 
-Weil die App eine Shell im Browser anbietet, wurde sie mehrfach auf Sicherheit geprüft, mit Werkzeugen und nicht mit einem Menschen als Prüfer. Der Stand (Dezember 2026):
-
-| Prüfung | Was geprüft wurde | Ergebnis |
-| --- | --- | --- |
-| **Security-Audit-Skill von Cloudflare**, drei Läufe (zuletzt als Voll-Lauf mit zehn parallelen Prüfern und vier unabhängigen Gegenprüfern) | Quelltext der ganzen App: Anmeldung, Passkeys, Sitzungen, Terminal und Shell, SSH und Hosts, Datei-Explorer (lokal und auf Fremdhosts), Sicherung, Frontend, Skripte, Git-Historie | Keine Schwachstelle ab „hoch“, keine Umgehung der Anmeldung. Der Voll-Lauf fand fünf kleinere Punkte (einer „mittel“, zwei „niedrig“, zwei „informativ“; alle betrafen nur Verfügbarkeit und Stabilität). **Alle behoben** (Version 1.1.120) |
-| **Strix** (externer Test von außen gegen die laufende Instanz, Version 1.1.111) | Anmeldung, Sitzungen, Weiterleitungen, HTTP-Verhalten am Proxy | Gesamtrisiko niedrig, **keine ausnutzbare Schwachstelle**. Hinweis auf fehlende Sicherheits-Kopfzeilen, seit 1.1.126 gesetzt |
-| **Claude Code Security Review** (ganze App, nicht nur ein Diff) | Quelltext von Server und Frontend, Skripte | **Kein Befund** mit hoher Sicherheit; zwei Designhinweise, die in [SECURITY.md](SECURITY.md) offen stehen |
-| `npm audit --omit=dev` | Abhängigkeiten | 0 bekannte Schwachstellen |
-
-Das heißt nicht, dass die App fehlerfrei oder „sicher“ ist. Es sind automatisierte Prüfungen, kein unabhängiger Penetrationstest durch Fachleute, und sie finden nicht alles. Die Details, was nicht geprüft wurde, und die bewussten Abwägungen stehen in [SECURITY.md](SECURITY.md). Fehler bitte privat melden (siehe dort).
+Die App wurde mehrfach auf Sicherheit geprüft: mit einem Security-Audit-Skill (drei Läufe), mit einem externen Test von außen (Strix) und mit einem Claude Code Security Review. Dabei wurde keine Schwachstelle gefunden, die sich ausnutzen ließ. Kleinere Hinweise wurden behoben. Das sind automatisierte Prüfungen, kein Test durch Fachleute, und sie finden nicht alles. Wer eine Lücke findet, meldet sie bitte privat (siehe [SECURITY.md](SECURITY.md)).
 
 ## Lizenz
 

@@ -34,16 +34,9 @@ Solange es noch keinen Benutzer gibt, verlangt die Einrichtung im Browser einen 
 - **Palette:** Die Texte der Palette liegen unverschlüsselt in der Datenbank. Keine Schlüssel oder Passwörter dort speichern.
 - **Client-Adresse:** Hinter einem Reverse Proxy vertraut die App `X-Forwarded-For` nur von Adressen im lokalen Netz (`TRUSTED_PROXIES`). Den App-Port nicht ins Internet öffnen.
 
-## Was geprüft wurde, und was das nicht heißt
+## Sicherheitsprüfungen
 
-Stand Dezember 2026, alles mit Werkzeugen (KI-gestützt), kein Penetrationstest durch Fachleute:
-
-- **Security-Audit-Skill von Cloudflare, drei Läufe.** Lauf 1 (Gesamtüberblick, Commit `b77c305`): kein Befund ab „mittel“. Lauf 2: die Dateischicht für Fremdhosts (alle Shell-Skripte, Tar-Leser, ZIP) und die Git-Historie auf Zugangsdaten und persönliche Angaben, keine Schwachstelle. Lauf 3 (Voll-Lauf, zehn Prüfer je Teilsystem, vier Gegenprüfer): fünf Befunde, keiner ab „hoch“, einer „mittel“ (Fremdhost-Ordnerliste ohne Grenze), zwei „niedrig“ (Anmelde-Last ohne Konto, Passkey-Herausforderungen), zwei „informativ“. Alle in Version 1.1.120 behoben. Nach den Korrekturen wurde der Lauf nicht wiederholt.
-- **Strix, externer Test gegen die laufende Instanz (Version 1.1.111).** Gesamtrisiko niedrig, keine ausnutzbare Schwachstelle. Hinweis auf fehlende Sicherheits-Kopfzeilen und eine Begrenzung für `POST /api/auth/passkey/login/options`: beides seit 1.1.126 umgesetzt. Nicht getestet wurden die Schreibwege hinter der erneuten Bestätigung.
-- **Claude Code Security Review über die ganze App** (nicht nur über einen Diff): kein Befund mit hoher Sicherheit. Gelesen wurden Server, Anmeldung, Passkeys, SSH, Datei-Explorer, Skripte und die Muster im Frontend; `remoteFiles.ts` nur bis Zeile 600 und `zip.ts` nicht (beide sind durch Lauf 2 geprüft). Zwei Hinweise unterhalb der Meldeschwelle stehen schon oben unter „Bewusste Abwägungen“: Passkeys verwalten im Modus „Passwort“ ohne frische Bestätigung, und das Terminal einer Claude Code Session (und der Datei-Explorer) ohne erneute Bestätigung.
-- **Abhängigkeiten:** `npm audit --omit=dev` meldet 0 Schwachstellen.
-
-**Nicht geprüft** wurden das Verhalten hinter einem echten Reverse Proxy und CDN (außer dem Strix-Test), echte Passkey-Geräte, die Sicherheit der Fremdhosts selbst und alles, was nur durch menschliche Penetrationstester auffällt. Solche Prüfungen sind kein Beweis für Fehlerfreiheit.
+Die App wurde mehrfach geprüft (Security-Audit-Skill, externer Test von außen, Claude Code Security Review), zuletzt im Dezember 2026. Dabei wurde keine ausnutzbare Schwachstelle gefunden; kleinere Hinweise wurden behoben. Das sind automatisierte Prüfungen, kein Test durch Fachleute, und sie sind kein Beweis für Fehlerfreiheit. Die bewussten Abwägungen stehen oben.
 
 ## Eine Sicherheitslücke melden## Eine Sicherheitslücke melden
 
