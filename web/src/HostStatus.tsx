@@ -35,6 +35,10 @@ function infoChips(info: HostInfo, t: Translate): Chip[] {
     // tmux erscheint hier nur, wenn es fehlt (die Details zeigen es immer).
     ...(info.tmux.installed ? [] : [{ label: t("hostStatus.tmuxMissing"), tone: "bad" as const }]),
     { label: info.claude.installed ? t("hostStatus.claudeOk") : t("hostStatus.claudeMissing"), tone: info.claude.installed ? "ok" : "bad" },
+    // Docker erscheint nur, wenn es installiert ist (nutzbar = grün, sonst rot).
+    ...(info.docker.installed
+      ? [{ label: info.docker.usable ? t("hostStatus.dockerOk") : t("hostStatus.dockerUnusable"), tone: info.docker.usable ? ("ok" as const) : ("bad" as const) }]
+      : []),
     loginChip,
   ];
 }
