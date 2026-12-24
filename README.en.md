@@ -172,6 +172,19 @@ There are further small projects that combine tmux with a web interface for Clau
 
 *State of the statements about other tools: December 2026, according to their own documentation ([Remote Control](https://code.claude.com/docs/en/remote-control), [SSH in Claude Desktop](https://code.claude.com/docs/en/desktop-ssh), [Happy](https://happy.engineering/docs/), [CloudCLI](https://github.com/siteboon/claudecodeui)). The tools develop quickly. If something is no longer correct, please say so in an issue.*
 
+## Security reviews
+
+Because the app offers a shell in the browser, it was reviewed for security several times, with tools and not with a human as reviewer. State as of December 2026:
+
+| Review | What was checked | Result |
+| --- | --- | --- |
+| **Security audit skill by Cloudflare**, three runs (the last one a full run with ten parallel hunters and four independent validators) | Source code of the whole app: sign-in, passkeys, sessions, terminal and shell, SSH and hosts, file explorer (local and on remote hosts), backup, frontend, scripts, Git history | No vulnerability rated high or above, no sign-in bypass. The full run found five smaller items (one medium, two low, two informational; all concerned only availability and stability). **All fixed** (version 1.1.120) |
+| **Strix** (external test from outside against the running instance, version 1.1.111) | Sign-in, sessions, redirects, HTTP behavior at the proxy | Overall risk low, **no exploitable vulnerability**. Note about missing security headers, set since 1.1.126 |
+| **Claude Code Security Review** (whole app, not only a diff) | Source code of server and frontend, scripts | **No finding** with high confidence; two design notes that are stated openly in [SECURITY.en.md](SECURITY.en.md) |
+| `npm audit --omit=dev` | Dependencies | 0 known vulnerabilities |
+
+That does not mean the app is free of errors or "secure". These are automated reviews, not an independent penetration test by specialists, and they do not find everything. The details, what was not checked, and the deliberate trade-offs are in [SECURITY.en.md](SECURITY.en.md). Please report problems privately (see there).
+
 ## License
 
 [PolyForm Shield 1.0.0](LICENSE). You may use, change and pass on the software for any purpose (private, in a company, internal), **except** to offer a product or service that competes with SessionHarbor. This is **not** an open-source license in the sense of the OSI but a "source-available" license; the source code is open, selling it as your own product is not. The license text in [LICENSE](LICENSE) is what counts. This is not legal advice. Third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Contributions: [CONTRIBUTING.en.md](CONTRIBUTING.en.md).

@@ -34,7 +34,18 @@ As long as there is no user yet, the setup in the browser asks for a **setup cod
 - **Palette:** The palette texts are stored unencrypted in the database. Do not store keys or passwords there.
 - **Client address:** Behind a reverse proxy the app trusts `X-Forwarded-For` only from addresses in the local network (`TRUSTED_PROXIES`). Do not open the app port to the internet.
 
-## Reporting a vulnerability
+## What was reviewed, and what that does not mean
+
+State as of December 2026, all with tools (AI-assisted), not a penetration test by specialists:
+
+- **Security audit skill by Cloudflare, three runs.** Run 1 (overview, commit `b77c305`): no finding rated medium or above. Run 2: the file layer for remote hosts (all shell scripts, tar reader, ZIP) and the Git history for credentials and personal details, no vulnerability. Run 3 (full run, ten hunters, one per subsystem, four validators): five findings, none rated high or above, one medium (remote folder list without a limit), two low (sign-in load without an account, passkey challenges), two informational. All fixed in version 1.1.120. The run was not repeated after the fixes.
+- **Strix, external test against the running instance (version 1.1.111).** Overall risk low, no exploitable vulnerability. Notes about missing security headers and a limit for `POST /api/auth/passkey/login/options`: both implemented since 1.1.126. The write paths behind the fresh confirmation were not tested.
+- **Claude Code Security Review of the whole app** (not only a diff): no finding with high confidence. Read: server, sign-in, passkeys, SSH, file explorer, scripts and the patterns in the frontend; `remoteFiles.ts` only up to line 600 and `zip.ts` not (both are covered by run 2). Two notes below the reporting threshold are already stated above under "Deliberate trade-offs": managing passkeys in "password" mode without a fresh confirmation, and the terminal of a Claude Code session (and the file explorer) without a repeated confirmation.
+- **Dependencies:** `npm audit --omit=dev` reports 0 vulnerabilities.
+
+**Not reviewed** were the behavior behind a real reverse proxy and CDN (except the Strix test), real passkey devices, the security of the remote hosts themselves, and anything only human penetration testers notice. Such reviews are no proof of freedom from errors.
+
+## Reporting a vulnerability## Reporting a vulnerability
 
 Please **do not** open a public issue. Use "Report a vulnerability" under the *Security* tab of the GitHub repository (private report). Describe what you found, how to reproduce it and which version is affected. A reply can take a few days; there is no commitment to deadlines or rewards.
 
