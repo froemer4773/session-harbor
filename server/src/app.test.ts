@@ -532,6 +532,46 @@ test("Terminal ohne Sitzung oder mit fremdem Origin wird abgelehnt", async () =>
   expect(ptys).toHaveLength(0);
 });
 
+test("Terminal: bei gleichzeitigem Aufbau gilt die Obergrenze auch während des Wartens auf tmux", async () => {
+  const cookie = await loginCookie();
+  const id = await runningSession(cookie);
+  const echt = tmux.listNames.bind(tmux);
+  tmux.listNames = async () => {
+    await new Promise((r) => setTimeout(r, 50));
+    return echt();
+  };
+  const alle = await Promise.all(Array.from({ length: 6 }, () => openTerminal(id, cookie)));
+  await until(() => alle.filter((t) => t.closed()).length === 4);
+  await until(() => ptys.length === 2);
+  await new Promise((r) => setTimeout(r, 100)); // nachzügler würden jetzt noch starten
+  expect(ptys).toHaveLength(2); // maxTerminals: 2
+  expect(alle.filter((t) => t.closed()).every((t) => t.closed()!.code === 4429)).toBe(true);
+});
+
+test("Terminal: Zähler geht nach Abbruch zurück, auch wenn tmux beim Prüfen ausfällt", async () => {
+  const cookie = await loginCookie();
+  const id = await runningSession(cookie);
+  const echt = tmux.listNames.bind(tmux);
+  tmux.listNames = async () => {
+    throw new Error("tmux weg");
+  };
+  const kaputt = await Promise.all(Array.from({ length: 4 }, () => openTerminal(id, cookie)));
+  await until(() => kaputt.every((t) => t.closed() !== undefined));
+  expect(ptys).toHaveLength(0);
+  tmux.listNames = echt;
+  // Beide Plätze sind wieder frei.
+  const a = await openTerminal(id, cookie);
+  const b = await openTerminal(id, cookie);
+  await until(() => ptys.length === 2);
+  expect([a.closed(), b.closed()]).toEqual([undefined, undefined]);
+  a.ws.terminate();
+  b.ws.terminate();
+  await until(() => ptys.every((p) => p.killed));
+  const c = await openTerminal(id, cookie);
+  await until(() => ptys.length === 3);
+  expect(c.closed()).toBeUndefined();
+});
+
 test("Terminal und Shell schließen, sobald die Sitzung beendet wird (Abmelden)", async () => {
   setSessionCheckMs(30);
   try {
