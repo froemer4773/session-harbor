@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { addressKey } from "./address.js";
 import fastifyCookie from "@fastify/cookie";
 import type { DatabaseSync } from "node:sqlite";
 import { Limiter, LimiterFull } from "./limiter.js";
@@ -173,9 +174,9 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       // Im Modus „passkey“ gibt es diesen Weg nicht (kein Brute-Force-Ziel).
       if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { username, password } = req.body as { username: string; password: string };
-      const key = `${req.ip}|${username.toLowerCase()}`;
+      const key = `${addressKey(req.ip)}|${username.toLowerCase()}`;
       const userKey = `user|${username.toLowerCase()}`;
-      const ipKey = `${req.ip}|*`;
+      const ipKey = `${addressKey(req.ip)}|*`;
       if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER) || lockout.isLocked(ipKey, MAX_ATTEMPTS_PER_IP)) {
         return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
@@ -241,7 +242,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { current, next } = req.body as { current: string; next: string };
       const user = req.user!;
-      const key = `${req.ip}|${user.username.toLowerCase()}`;
+      const key = `${addressKey(req.ip)}|${user.username.toLowerCase()}`;
       if (lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
 
       const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
@@ -282,7 +283,7 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       if (passkeyOnly()) return sendError(reply, 404, "common.notFound", "Not found.");
       const { password } = req.body as { password: string };
       const user = req.user!;
-      const key = `${req.ip}|${user.username.toLowerCase()}`;
+      const key = `${addressKey(req.ip)}|${user.username.toLowerCase()}`;
       if (lockout.isLocked(key)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id) as
         | { password_hash: string }

@@ -70,3 +70,10 @@ test("Abgewiesene Anfragen (Limiter voll) zählen nicht als Fehlversuche des Zie
   // Gezählt sind höchstens die 8 geprüften Versuche (Grenze je Name: 20), die Person kommt hinein.
   expect((await login("alice", "192.0.2.50", PASSWORD)).statusCode).toBe(200);
 });
+
+test("Zähler je Adresse fasst IPv6 auf das /64-Netz zusammen", { timeout: 30_000 }, async () => {
+  for (let i = 0; i < 30; i++) expect((await login(`v${i}`, `2001:db8:0:1::${(i + 1).toString(16)}`)).statusCode, `Versuch ${i}`).toBe(401);
+  // Andere Adresse im selben /64: gesperrt. Anderes /64: nicht.
+  expect((await login("v30", "2001:db8:0:1:ffff::9")).statusCode).toBe(429);
+  expect((await login("v30", "2001:db8:0:2::1")).statusCode).toBe(401);
+});
