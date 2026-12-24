@@ -4,6 +4,7 @@ import { call, errorText } from "./api";
 import { withReauth } from "./authConfig";
 import { HostConnection } from "./EditHost";
 import { Host, loadHost } from "./Host";
+import { forgetHost } from "./dockerJobsStore";
 import { HostDocker } from "./HostDocker";
 import { HostSessions } from "./HostSessions";
 import { HostShell } from "./HostShell";
@@ -37,6 +38,7 @@ function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized:
     if (!res) return;
     if (res.status === 401) return onUnauthorized();
     if (!res.ok) return setMsg(await errorText(res));
+    forgetHost(host.id);
     await reload();
     goto("#/hosts");
   }

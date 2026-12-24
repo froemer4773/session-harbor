@@ -1,3 +1,4 @@
+import { clearAll } from "./dockerJobsStore";
 import "@fontsource/manrope/latin-400.css";
 import "@fontsource/manrope/latin-600.css";
 import "@fontsource/manrope/latin-700.css";
@@ -76,7 +77,11 @@ function App() {
 
   if (auth === "laden") return <p className="boot muted">{t("boot.loading")}</p>;
   if (auth === "abgemeldet") return <Login onLogin={(username) => setAuth({ username })} />;
-  return <Home username={auth.username} onLogout={() => setAuth("abgemeldet")} onRenamed={(username) => setAuth({ username })} />;
+  return <Home username={auth.username} onLogout={() => {
+    // Der eine Ort, an dem der angemeldete Zustand endet (Abmelden und 401): Einmal-Passwörter und Aufträge verwerfen.
+    clearAll();
+    setAuth("abgemeldet");
+  }} onRenamed={(username) => setAuth({ username })} />;
 }
 
 guardSheetHistory();

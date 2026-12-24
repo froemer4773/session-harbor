@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createAnswerSlot } from "./answerSlot";
-import { JOBS_MAX, addSecret, nextSecret, parseJobs, removeSecret, serializeJobs, SECRETS_MAX, type PendingSecret, type StoredJob } from "./dockerJobsStore";
+import { clearAll, forgetHost, generation, pendingSecrets, JOBS_MAX, addSecret, nextSecret, parseJobs, removeSecret, serializeJobs, SECRETS_MAX, type PendingSecret, type StoredJob } from "./dockerJobsStore";
 
 const ID = "123e4567-e89b-42d3-a456-426614174000";
 const job = (patch: Partial<StoredJob> = {}): StoredJob => ({ hostId: "pi", jobId: ID, templateId: "pi-os", ...patch });
-const sec = (n: number, hostId = "pi"): PendingSecret => ({ hostId, templateId: "t", user: "u" + n, password: "p" + n });
+const sec = (n: number, hostId = "pi"): PendingSecret => ({ hostId, jobId: "j" + n, templateId: "t", user: "u" + n, password: "p" + n });
 
 describe("parseJobs", () => {
   it("liest gültige Einträge", () => {
@@ -60,5 +60,42 @@ describe("createAnswerSlot", () => {
     expect(await p).toBeUndefined();
     expect(slot.pending()).toBe(false);
     slot.resolve("spät");
+  });
+});
+
+describe("Abmelden und Host entfernen", () => {
+  it("clearAll leert Warteschlange und Storage-Schlüssel", () => {
+    const store = new Map<string, string>([["sh.dockerJobs", serializeJobs([job()])]]);
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    pendingSecrets.add(sec(1));
+    clearAll();
+    expect(pendingSecrets.snapshot()).toEqual([]);
+    expect(store.has("sh.dockerJobs")).toBe(false);
+  });
+  it("verwirft Einträge aus Abfragen mit alter Generation", () => {
+    const old = generation();
+    clearAll();
+    expect(pendingSecrets.addIf(old, sec(1))).toBe(false);
+    expect(pendingSecrets.snapshot()).toEqual([]);
+    expect(pendingSecrets.addIf(generation(), sec(2))).toBe(true);
+    clearAll();
+  });
+  it("forgetHost entfernt nur diesen Host", () => {
+    const store = new Map<string, string>([["sh.dockerJobs", serializeJobs([job(), job({ hostId: "7" })])]]);
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    pendingSecrets.add(sec(1, "pi"));
+    pendingSecrets.add(sec(2, "7"));
+    forgetHost("7");
+    expect(pendingSecrets.snapshot().map((x) => x.hostId)).toEqual(["pi"]);
+    expect(parseJobs(store.get("sh.dockerJobs") ?? null).map((j) => j.hostId)).toEqual(["pi"]);
+    clearAll();
   });
 });

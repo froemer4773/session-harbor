@@ -9,6 +9,7 @@ export interface StoredJob {
 
 export interface PendingSecret {
   hostId: string;
+  jobId: string;
   templateId: string;
   user: string;
   password: string;
@@ -72,10 +73,20 @@ let queue: PendingSecret[] = [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+// Erzeugungszähler: `clearAll` erhöht ihn. Eine Abfrage merkt sich den Stand beim Start und trägt nur ein, wenn er gleich ist.
+let gen = 0;
+export const generation = () => gen;
+
 export const pendingSecrets = {
   add(s: PendingSecret) {
     queue = addSecret(queue, s);
     emit();
+  },
+  /** Trägt nur ein, wenn seit dem Start der Abfrage nicht abgemeldet wurde. */
+  addIf(startedAt: number, s: PendingSecret): boolean {
+    if (startedAt !== gen) return false;
+    this.add(s);
+    return true;
   },
   remove(s: PendingSecret) {
     queue = removeSecret(queue, s);
@@ -90,3 +101,23 @@ export const pendingSecrets = {
 
 // Laufende Abfragen je Auftrag: ein neuer Abfrager wartet auf die alte Anfrage, damit es nie zwei gleichzeitig gibt.
 export const jobRequests = new Map<string, Promise<unknown>>();
+
+/** Abmelden/401: alles verwerfen (Passwörter, Aufträge, laufende Anfragen) und spätere Ergebnisse alter Abfragen ignorieren. */
+export function clearAll(): void {
+  gen++;
+  queue = [];
+  jobRequests.clear();
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage nicht verfügbar
+  }
+  emit();
+}
+
+/** Host entfernt: seine Passwörter und Aufträge vergessen. */
+export function forgetHost(hostId: string): void {
+  queue = queue.filter((s) => s.hostId !== hostId);
+  saveJobs(hostId, []);
+  emit();
+}

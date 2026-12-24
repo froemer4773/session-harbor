@@ -15,7 +15,7 @@ import {
   type DockerTemplate,
   type JobView,
 } from "./dockerApi";
-import { jobRequests, loadJobs, nextSecret, pendingSecrets, saveJobs } from "./dockerJobsStore";
+import { generation, jobRequests, loadJobs, nextSecret, pendingSecrets, saveJobs } from "./dockerJobsStore";
 import { canManage, describePorts, sshTarget } from "./dockerView";
 import { useT } from "./LanguageContext";
 import { LogoTile } from "./LogoTile";
@@ -82,6 +82,13 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
   // Liste alle 5 s, nur bei sichtbarem Tab; die Komponente gibt es nur bei offenem Reiter. Bei einem Fehler bleibt die letzte Liste stehen.
   const inflight = useRef(false);
   const again = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const reload = useCallback(async () => {
     // Läuft gerade der Abruf, wird nach seinem Ende sofort noch einmal geladen (z. B. nach einer Aktion).
     if (inflight.current) {
@@ -98,7 +105,7 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
       else setListError(r.message);
     } finally {
       inflight.current = false;
-      if (again.current) {
+      if (again.current && mounted.current) {
         again.current = false;
         void reload();
       }
@@ -321,7 +328,7 @@ export function HostDocker({ host, onUnauthorized }: { host: HostEntry; onUnauth
         />
       )}
 
-      {secret && <SecretDialog key={secret.password} secret={secret} onClose={() => pendingSecrets.remove(secret)} />}
+      {secret && <SecretDialog key={secret.jobId} secret={secret} onClose={() => pendingSecrets.remove(secret)} />}
 
       {adding && (
         <Sheet label={t("hostDocker.addAsHost")} className="docker-add-sheet">
@@ -555,12 +562,13 @@ function JobRow({
       // Nie zwei Abfragen für denselben Auftrag gleichzeitig: erst eine noch laufende alte Anfrage abwarten.
       await jobRequests.get(job.jobId);
       if (!alive) return;
+      const startedAt = generation();
       const request = jobStatus(hostId, job.jobId, failedText.current);
       jobRequests.set(job.jobId, request);
       const r = await request;
       if (jobRequests.get(job.jobId) === request) jobRequests.delete(job.jobId);
       // Das Einmal-Passwort kommt nur beim ersten Abruf: es geht immer in den Modulspeicher, auch wenn der Reiter inzwischen verlassen wurde.
-      if (r.ok && r.job.secret) pendingSecrets.add({ hostId, templateId: job.templateId, user: r.job.secret.user, password: r.job.secret.password });
+      if (r.ok && r.job.secret) pendingSecrets.addIf(startedAt, { hostId, jobId: job.jobId, templateId: job.templateId, user: r.job.secret.user, password: r.job.secret.password });
       if (!alive) return;
       let again = true;
       if (r.ok) {
