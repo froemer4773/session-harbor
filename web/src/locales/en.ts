@@ -101,6 +101,7 @@ export const en = {
   "err.files.invalidName": "The name or path is not allowed.",
   "err.files.rootForbidden": "This is not possible for the project folder itself.",
   "err.files.tooLarge": "Too large: the limit for one transfer has been exceeded.",
+  "err.files.tooManyEntries": "This folder has too many entries to list (more than 100,000).",
   "err.files.notADirectory": "This is not a folder.",
   "err.files.isDirectory": "This is a folder, not a file.",
   "err.files.intoItself": "A folder cannot be moved into itself.",

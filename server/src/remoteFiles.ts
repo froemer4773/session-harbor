@@ -470,6 +470,14 @@ const MAX_LIST_BYTES = 64 * 1024 * 1024;
 // auch übersprungene, bis 4 × 65535. Insgesamt höchstens 64 MiB (MAX_LIST_BYTES), das deckt 65535 Funde mit 1 KiB Pfad.
 // Wer darüber liegt, bekommt `tooLarge`.
 const MAX_LIST_FIELD = 8 * 1024;
+// Auflistung eines Ordners (`list`): höchstens 100 000 Einträge zu je 4 Feldern (Art, Größe, Zeit, Name), ein Feld höchstens
+// MAX_LIST_FIELD, insgesamt 32 MiB (100 000 Einträge mit Namen bis 255 Byte). Gezählt wird beim Lesen: ein Host, der Millionen
+// leerer Felder schickt, bindet so keinen Speicher. Wer darüber liegt, bekommt `tooManyEntries`.
+const MAX_DIR_ENTRIES = 100_000;
+const MAX_DIR_FIELDS = 4 * MAX_DIR_ENTRIES;
+const MAX_DIR_LIST_BYTES = 32 * 1024 * 1024;
+// Die Zerlegung gibt nach so vielen Feldern den Event-Loop frei.
+const PARSE_SLICE = 50_000;
 const MAX_LIST_RECORDS = 4 * ZIP_MAX_ENTRIES;
 /** Wie `Promise.race` mit einer Frist, aber der Zeitgeber bleibt nicht zurück, wenn `p` früher fertig ist. */
 function withTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
@@ -555,16 +563,34 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
   }
 
   /** Liest stdout ganz und wartet auf das Ende des Prozesses. */
-  async function collect(proc: SshProc): Promise<Buffer> {
+  async function collect(proc: SshProc, limits?: { maxBytes: number; maxFields: number; maxField: number }): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let size = 0;
+    let fields = 0;
+    let fieldLen = 0; // Länge des laufenden Feldes (kann über Chunk-Grenzen gehen)
     try {
       await guard(
         (async () => {
           for await (const c of proc.stdout) {
-            size += (c as Buffer).length;
-            if (size > MAX_LIST_BYTES) throw new FilesError("tooLarge", "output is too large");
-            chunks.push(c as Buffer);
+            const buf = c as Buffer;
+            size += buf.length;
+            if (size > (limits?.maxBytes ?? MAX_LIST_BYTES)) throw new FilesError(limits ? "tooManyEntries" : "tooLarge", "output is too large");
+            if (limits) {
+              // Felder zählen, ohne Objekte je Feld anzulegen.
+              for (let from = 0; ; ) {
+                const nul = buf.indexOf(0, from);
+                if (nul < 0) {
+                  fieldLen += buf.length - from;
+                  break;
+                }
+                fieldLen += nul - from;
+                if (fieldLen > limits.maxField || ++fields > limits.maxFields) throw new FilesError("tooManyEntries", "too many entries");
+                fieldLen = 0;
+                from = nul + 1;
+              }
+              if (fieldLen > limits.maxField) throw new FilesError("tooManyEntries", "field too long");
+            }
+            chunks.push(buf);
           }
         })(),
       );
@@ -934,13 +960,14 @@ export function remoteFiles(deps: RemoteFilesDeps): SessionFiles {
     list: (rel) =>
       translated(async () => {
         rel.forEach(parseName);
-        const out = await collect(await start(LIST, joinRel(rel)));
+        const out = await collect(await start(LIST, joinRel(rel)), { maxBytes: MAX_DIR_LIST_BYTES, maxFields: MAX_DIR_FIELDS, maxField: MAX_LIST_FIELD });
         const f: Buffer[] = [];
         for (let from = 0; from < out.length; ) {
           const end = out.indexOf(0, from);
           if (end < 0) throw new FilesError("ioError", "unexpected answer");
           f.push(out.subarray(from, end));
           from = end + 1;
+          if (f.length % PARSE_SLICE === 0) await new Promise<void>((r) => setImmediate(r));
         }
         if (f.length % 4 !== 0) throw new FilesError("ioError", "unexpected answer");
         const names: string[] = [];
