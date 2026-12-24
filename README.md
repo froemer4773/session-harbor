@@ -174,6 +174,19 @@ Es gibt weitere kleine Projekte, die tmux mit einer Weboberfläche für Claude C
 
 *Stand der Angaben zu anderen Werkzeugen: Dezember 2026, nach deren eigener Dokumentation ([Remote Control](https://code.claude.com/docs/en/remote-control), [SSH in Claude Desktop](https://code.claude.com/docs/en/desktop-ssh), [Happy](https://happy.engineering/docs/), [CloudCLI](https://github.com/siteboon/claudecodeui)). Die Werkzeuge entwickeln sich schnell. Stimmt etwas nicht mehr, sag es bitte in einem Issue.*
 
+## Sicherheitsprüfungen
+
+Weil die App eine Shell im Browser anbietet, wurde sie mehrfach auf Sicherheit geprüft, mit Werkzeugen und nicht mit einem Menschen als Prüfer. Der Stand (Dezember 2026):
+
+| Prüfung | Was geprüft wurde | Ergebnis |
+| --- | --- | --- |
+| **Security-Audit-Skill von Cloudflare**, drei Läufe (zuletzt als Voll-Lauf mit zehn parallelen Prüfern und vier unabhängigen Gegenprüfern) | Quelltext der ganzen App: Anmeldung, Passkeys, Sitzungen, Terminal und Shell, SSH und Hosts, Datei-Explorer (lokal und auf Fremdhosts), Sicherung, Frontend, Skripte, Git-Historie | Keine Schwachstelle ab „hoch“, keine Umgehung der Anmeldung. Der Voll-Lauf fand fünf kleinere Punkte (einer „mittel“, zwei „niedrig“, zwei „informativ“; alle betrafen nur Verfügbarkeit und Stabilität). **Alle behoben** (Version 1.1.120) |
+| **Strix** (externer Test von außen gegen die laufende Instanz, Version 1.1.111) | Anmeldung, Sitzungen, Weiterleitungen, HTTP-Verhalten am Proxy | Gesamtrisiko niedrig, **keine ausnutzbare Schwachstelle**. Hinweis auf fehlende Sicherheits-Kopfzeilen, seit 1.1.126 gesetzt |
+| **Claude Code Security Review** (ganze App, nicht nur ein Diff) | Quelltext von Server und Frontend, Skripte | **Kein Befund** mit hoher Sicherheit; zwei Designhinweise, die in [SECURITY.md](SECURITY.md) offen stehen |
+| `npm audit --omit=dev` | Abhängigkeiten | 0 bekannte Schwachstellen |
+
+Das heißt nicht, dass die App fehlerfrei oder „sicher“ ist. Es sind automatisierte Prüfungen, kein unabhängiger Penetrationstest durch Fachleute, und sie finden nicht alles. Die Details, was nicht geprüft wurde, und die bewussten Abwägungen stehen in [SECURITY.md](SECURITY.md). Fehler bitte privat melden (siehe dort).
+
 ## Lizenz
 
 [PolyForm Shield 1.0.0](LICENSE). Du darfst die Software für jeden Zweck nutzen, ändern und weitergeben (privat, im Unternehmen, intern), **außer** um damit ein Produkt oder einen Dienst anzubieten, der mit SessionHarbor konkurriert. Das ist **keine** Open-Source-Lizenz im Sinne der OSI, sondern eine „source-available“-Lizenz; der Quelltext ist offen, das Verkaufen als eigenes Produkt nicht. Maßgeblich ist der Lizenztext in [LICENSE](LICENSE). Das ist keine Rechtsberatung. Drittanbieter-Lizenzen: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Beiträge: [CONTRIBUTING.md](CONTRIBUTING.md).
