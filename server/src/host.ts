@@ -10,6 +10,7 @@ const execFileAsync = promisify(execFile);
 const CACHE_MS = 5_000;
 const VERSION_TIMEOUT_MS = 5_000;
 const LOGIN_TIMEOUT_MS = 10_000;
+const DOCKER_TIMEOUT_MS = 10_000;
 
 export type RunResult = { stdout: string };
 // Führt eine Datei mit Argumenten aus (nie über eine Shell). Schlägt bei Exit-Code != 0 fehl;
@@ -25,11 +26,15 @@ export interface HostDeps {
   user(): { name: string; home: string };
 }
 
+export type DockerHint = "dockerPermission" | "dockerDaemon" | "dockerOther";
+
 export type LoginState = "angemeldet" | "nicht angemeldet" | "nicht prüfbar" | "nicht installiert";
 
 export interface HostInfo {
   tmux: { installed: boolean; version?: string; path?: string };
   claude: { installed: boolean; version?: string; path: string };
+  /** usable = `docker info` läuft mit dem Benutzer der App; hintCode nur bei installiert und nicht nutzbar. */
+  docker: { installed: boolean; version?: string; path?: string; usable: boolean; hintCode?: DockerHint };
   login: { state: LoginState; expiresAt?: string; expired?: boolean; hint?: string; hintCode?: string };
   user: { name: string; home: string; projectsDir: string; projectsDirExists: boolean };
 }
@@ -140,22 +145,47 @@ export function parseLogin(stdout: string): HostInfo["login"] {
   return login;
 }
 
+// Ordnet die Fehlermeldung von `docker info` einem Code zu. Der Text selbst wird nie weitergegeben.
+export function classifyDockerError(text: string): DockerHint {
+  if (/permission denied/i.test(text)) return "dockerPermission";
+  if (/cannot connect|is the docker daemon running|connection refused|no such file or directory/i.test(text)) return "dockerDaemon";
+  return "dockerOther";
+}
+
+async function dockerUsable(deps: HostDeps, file: string): Promise<{ usable: true } | { usable: false; hintCode: DockerHint }> {
+  try {
+    await deps.run(file, ["info", "--format", "{{.ServerVersion}}"], { timeout: DOCKER_TIMEOUT_MS });
+    return { usable: true };
+  } catch (err) {
+    const e = err as { killed?: boolean; code?: unknown; stderr?: unknown; message?: unknown };
+    if (e.killed || e.code === "ETIMEDOUT") return { usable: false, hintCode: "dockerDaemon" };
+    const text = typeof e.stderr === "string" && e.stderr ? e.stderr : String(e.message ?? "");
+    return { usable: false, hintCode: classifyDockerError(text) };
+  }
+}
+
 export async function collectHostInfo(deps: HostDeps): Promise<HostInfo> {
   const tmuxPath = deps.findExecutable("tmux");
   const claudeInstalled = isExecutable(deps.claudeBin);
+  const dockerPath = deps.findExecutable("docker");
 
-  const [tmuxVersion, claudeVersion, login] = await Promise.all([
+  const [tmuxVersion, claudeVersion, login, dockerVersion, dockerState] = await Promise.all([
     tmuxPath ? version(deps, tmuxPath, ["-V"]) : Promise.resolve(undefined),
     claudeInstalled ? version(deps, deps.claudeBin, ["--version"]) : Promise.resolve(undefined),
     claudeInstalled
       ? loginStatus(deps)
       : Promise.resolve<HostInfo["login"]>({ state: "nicht installiert" }),
+    dockerPath ? version(deps, dockerPath, ["--version"]) : Promise.resolve(undefined),
+    dockerPath ? dockerUsable(deps, dockerPath) : Promise.resolve(undefined),
   ]);
 
   const u = deps.user();
   return {
     tmux: { installed: !!tmuxPath, ...(tmuxVersion ? { version: tmuxVersion } : {}), ...(tmuxPath ? { path: tmuxPath } : {}) },
     claude: { installed: claudeInstalled, ...(claudeVersion ? { version: claudeVersion } : {}), path: deps.claudeBin },
+    docker: dockerPath
+      ? { installed: true, ...(dockerVersion ? { version: dockerVersion } : {}), path: dockerPath, ...dockerState! }
+      : { installed: false, usable: false },
     login,
     user: { name: u.name, home: u.home, projectsDir: deps.projectsDir, projectsDirExists: existsSync(deps.projectsDir) },
   };
