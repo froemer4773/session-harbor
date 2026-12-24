@@ -12,6 +12,7 @@
     "terminal-check": "node dist/tools/terminal-check.js",
     "tmux-check": "node dist/tools/tmux-check.js",
     "ssh-check": "node dist/tools/ssh-check.js",
+    "docker-check": "node dist/tools/docker-check.js",
     "create-admin": "node dist/tools/create-admin.js",
     "login-mode": "node dist/tools/login-mode.js"
   },
