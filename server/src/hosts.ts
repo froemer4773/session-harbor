@@ -489,7 +489,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
         throw err;
       }
       // Gemerkter Stand (Prüfung, Home-Ordner, ssh-Ziel mit alter Adresse) gilt nicht mehr.
-      cache.delete(id);
+      cache.delete(String(row.id));
       targets.delete(row.id);
       for (const l of changeListeners) l(row.id);
       app.log.info({ host: row.id, address: b.address, user: req.user?.username }, "Host geändert");
@@ -505,7 +505,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     db.prepare("DELETE FROM tmux_sessions WHERE host_id = ?").run(row.id);
     db.prepare("DELETE FROM hosts WHERE id = ?").run(row.id);
     ssh.removeKnownHosts(row.id);
-    cache.delete(id);
+    cache.delete(String(row.id));
     targets.delete(row.id);
     for (const l of changeListeners) l(row.id);
     app.log.info({ host: row.id, user: req.user?.username }, "Host entfernt");
@@ -520,7 +520,8 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
     }
     const row = getRow(id);
     if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");
-    return cached(id, () => check(row));
+    // Schlüssel ist die normalisierte Nummer: „1“, „01“ und „001“ meinen denselben Host.
+    return cached(String(row.id), () => check(row));
   });
 
   return {
