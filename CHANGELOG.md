@@ -6,6 +6,15 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.126] – 2026-12-24
+
+### Sicherheit
+Weitere Härtung nach dem Sicherheits-Audit und einem externen Prüfbericht:
+- Die App setzt jetzt Sicherheits-Kopfzeilen: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` und eine Content-Security-Policy. Antworten unter `/api/` sind `no-store`. Die Einstellung `CSP_MODE` (`enforce`, `report-only`, `off`) schaltet nur die CSP um.
+- Sperren und Zähler je Adresse fassen IPv6-Adressen auf ihr /64-Netz zusammen und behandeln IPv4-gemappte Adressen wie IPv4.
+- Die Anmelde-Optionen für Passkeys sind auf 30 Anfragen je Adresse und Minute begrenzt.
+- Der Start warnt im Log, wenn `TRUSTED_PROXIES` nicht gesetzt ist und die App im Netz lauscht.
+
 ## [1.1.120] – 2026-12-24
 
 ### Sicherheit
