@@ -10,3 +10,7 @@ version.json
 # Persönlich, nicht veröffentlichen
 CLAUDE.local.md
 design-referenz/
+
+# Entwicklungsablauf (Pläne, Entwürfe, Arbeitsordner der Assistenten), nicht veröffentlichen
+docs/superpowers/
+.superpowers/

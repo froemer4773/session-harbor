@@ -10,7 +10,6 @@ Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PA
 
 ### Geändert
 - Die Einleitung der Einstellungen nennt jetzt die Palette und die App-Installation statt „folgt später“.
-- Dokumentation: Plan und Entwurf der Zweisprachigkeit liegen im Repository (`docs/superpowers/`).
 
 ## [1.1.100] – 2026-12-23
 

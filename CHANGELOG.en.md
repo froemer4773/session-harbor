@@ -10,7 +10,6 @@ Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATC
 
 ### Changed
 - The introduction on the settings page now mentions the palette and installing the app instead of "coming later".
-- Documentation: the plan and design of the bilingual interface are in the repository (`docs/superpowers/`).
 
 ## [1.1.100] – 2026-12-23
 
