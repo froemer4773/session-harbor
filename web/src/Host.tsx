@@ -14,9 +14,12 @@ export type Login = {
   hintCode?: string;
 };
 
+export type DockerInfo = { installed: boolean; version?: string; path?: string; usable: boolean; hintCode?: string };
+
 export type HostInfo = {
   tmux: { installed: boolean; version?: string; path?: string };
   claude: { installed: boolean; version?: string; path: string };
+  docker: DockerInfo;
   login: Login;
   user: { name: string; home: string; projectsDir: string; projectsDirExists: boolean };
 };
@@ -42,6 +45,13 @@ export async function loadHost(hostId: string): Promise<HostResult> {
 // Die Sprache wird beim Aufruf gelesen, nicht beim Laden des Moduls.
 export const dateOnly = (iso: string) => new Date(iso).toLocaleDateString(intlLocale(), { dateStyle: "medium" });
 
+
+function dockerText(d: DockerInfo, t: Translate): string {
+  if (!d.installed) return t("hostDetails.dockerNotFound");
+  const extra = `${d.version ? `, ${d.version}` : ""}${d.path ? ` (${d.path})` : ""}`;
+  if (d.usable) return t("hostDetails.dockerUsable") + extra;
+  return t("hostDetails.dockerUnusable", { hint: hintText(d.hintCode, undefined) ?? "?" }) + extra;
+}
 
 // Die Werte von `login.state` kommen so von der Schnittstelle; angezeigt wird der Text aus dem Wörterbuch.
 function loginText(login: Login, t: Translate): string {
@@ -108,6 +118,9 @@ export function Host({ host, onUnauthorized }: { host: HostEntry; onUnauthorized
             {info.claude.installed
               ? `${t("hostDetails.installed")}${info.claude.version ? `, ${info.claude.version}` : ""} (${info.claude.path})`
               : t("hostDetails.claudeNotFound", { path: info.claude.path })}
+          </li>
+          <li>
+            <strong>Docker:</strong> {dockerText(info.docker, t)}
           </li>
           <li>
             <strong>{t("hostDetails.loginLabel")}</strong> {loginText(info.login, t)}

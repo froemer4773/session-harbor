@@ -97,6 +97,17 @@ describe("hintText", () => {
     expect(hintText("hostkey", "Alt")).toMatch(/^Der Host-Schlüssel stimmt nicht/);
   });
 
+  it("übersetzt die Docker-Hinweise in beiden Sprachen", () => {
+    for (const code of ["dockerPermission", "dockerDaemon", "dockerOther"]) {
+      for (const lang of ["en", "de"] as const) {
+        setChoice(lang);
+        const text = hintText(code, "Fallback");
+        expect(text).not.toBe("Fallback");
+        expect(text).toMatch(/docker/i);
+      }
+    }
+  });
+
   it("fällt bei unbekanntem oder fehlendem Code auf hint zurück", () => {
     expect(hintText("gibt.es.nicht", "Fallback")).toBe("Fallback");
     expect(hintText(undefined, "Nur Hinweis")).toBe("Nur Hinweis");
