@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { isoBase64URL, isoCBOR } from "@simplewebauthn/server/helpers";
 import { buildApp } from "./app.js";
@@ -536,9 +536,31 @@ test("Anmelde-Herausforderungen sind je Adresse begrenzt: die 21. derselben Adre
 test("Eine andere Adresse kann die Herausforderung der Person nicht verdrängen", async () => {
   const auth = await registerPasskey(await passwordCookie());
   const { challengeId, options } = await loginOptions(); // Adresse der Person
-  for (let i = 0; i < 300; i++) expect((await post("/api/auth/passkey/login/options", {}, undefined, VON("203.0.113.9"))).statusCode).toBe(200);
+  // 300 Anfragen aus 10 fremden Adressen (je 30, das ist das Limit je Minute; jede Adresse verdrängt nur ihre eigenen).
+  for (let i = 0; i < 300; i++) expect((await post("/api/auth/passkey/login/options", {}, undefined, VON(`203.0.113.${(i % 10) + 1}`))).statusCode).toBe(200);
   const res = await post("/api/auth/passkey/login/verify", { challengeId, response: auth.get(options.challenge) });
   expect(res.statusCode).toBe(200);
+});
+
+test("Anmelde-Optionen: 30 Anfragen je Adresse und Minute, die 31. gibt 429, andere Adressen nicht, nach einer Minute wieder frei", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const db2 = openDb(":memory:");
+    await upsertUser(db2, "bob", PASSWORD);
+    const app2 = await buildApp({ db: db2, sessions: { tmux: new FakeTmux(), projectsDir: tempProjectsDir(), claudeBin: "/opt/claude", claudeConfigFile: tempClaudeConfig() } });
+    await app2.ready();
+    const options = (ip: string) => app2.inject({ method: "POST", url: "/api/auth/passkey/login/options", headers: VON(ip), payload: {} });
+    for (let i = 0; i < 30; i++) expect((await options("203.0.113.7")).statusCode, `Anfrage ${i}`).toBe(200);
+    const gesperrt = await options("203.0.113.7");
+    expect(gesperrt.statusCode).toBe(429);
+    expect(gesperrt.json().code).toBe("common.tooManyAttempts");
+    expect((await options("203.0.113.8")).statusCode).toBe(200);
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await options("203.0.113.7")).statusCode).toBe(200);
+    await app2.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("Gesamtgrenze der Anmelde-Herausforderungen: voll verdrängt die Adresse mit den meisten, die Person bleibt unberührt", async () => {

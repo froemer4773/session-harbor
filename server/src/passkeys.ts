@@ -33,6 +33,11 @@ export interface PasskeyDeps {
     recordFailure(key: string): void;
     clear(key: string): void;
   };
+  /** Zähler für die Anmelde-Optionen (30 je Adresse und Minute); jede Anfrage zählt. */
+  optionsLimit: {
+    isLocked(key: string): boolean;
+    recordFailure(key: string): void;
+  };
 }
 
 type Challenge = { challenge: string; kind: "login" | "register" | "reauth"; userId?: number; ip?: string; expires: number };
@@ -121,6 +126,10 @@ export async function registerPasskeys(
   // --- Anmelden (ohne Sitzung) ---
 
   app.post("/api/auth/passkey/login/options", async (req, reply) => {
+    // Jede Anfrage zählt (auch gültige): der Weg ist ohne Anmeldung offen und erzeugt Zustand im Speicher.
+    const limitKey = `options|${addressKey(req.ip)}`;
+    if (deps.optionsLimit.isLocked(limitKey)) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
+    deps.optionsLimit.recordFailure(limitKey);
     const { rpID } = originInfo(req);
     const options = await generateAuthenticationOptions({
       rpID,

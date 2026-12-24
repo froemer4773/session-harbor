@@ -338,6 +338,6 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
     },
   );
 
-  await registerPasskeys(app, db, { startSession, lockout, markReauthed, passkeyOnly });
+  await registerPasskeys(app, db, { startSession, lockout, optionsLimit: createLockout(Date.now, 60_000, 30), markReauthed, passkeyOnly });
   await registerSetup(app, db, { startSession, lockout, codeFile: opts.setupCodeFile });
 }
