@@ -131,6 +131,31 @@ test("Host ohne tmux und ohne Claude", () => {
   expect(info.user.projectsDirExists).toBe(false);
 });
 
+test("Prüfskript-Ausgabe ohne Docker", () => {
+  expect(parseRemoteOutput("USER=pi\nHOME=/home/pi\n").docker).toEqual({ installed: false, usable: false });
+});
+
+test("Prüfskript-Ausgabe: Docker nutzbar", () => {
+  const info = parseRemoteOutput("USER=pi\nHOME=/home/pi\nDOCKER_PATH=/usr/bin/docker\nDOCKER_V=Docker version 27.0.1, build abc\nDOCKER_RC=0\nDOCKER_ERR=27.0.1\n");
+  expect(info.docker).toEqual({ installed: true, version: "Docker version 27.0.1, build abc", path: "/usr/bin/docker", usable: true });
+});
+
+test("Prüfskript-Ausgabe: Docker nicht nutzbar, nur der Code gelangt nach außen", () => {
+  const base = "USER=pi\nHOME=/home/pi\nDOCKER_PATH=/usr/bin/docker\n";
+  expect(parseRemoteOutput(base + "DOCKER_RC=1\nDOCKER_ERR=permission denied while trying to connect\n").docker).toMatchObject({ usable: false, hintCode: "dockerPermission" });
+  expect(parseRemoteOutput(base + "DOCKER_RC=124\nDOCKER_ERR=\n").docker).toMatchObject({ usable: false, hintCode: "dockerDaemon" });
+  const other = parseRemoteOutput(base + "DOCKER_RC=1\nDOCKER_ERR=zufällig geheim\n");
+  expect(other.docker).toMatchObject({ usable: false, hintCode: "dockerOther" });
+  expect(JSON.stringify(other)).not.toContain("geheim");
+});
+
+test("Prüfskript ruft docker nur mit Zeitlimit und ohne stdin auf", () => {
+  const script = remoteScript();
+  expect(script).toContain("command -v docker");
+  expect(script).toContain("info --format '{{.ServerVersion}}'");
+  for (const line of script.split("\n").filter((l) => /"\$D" (--version|info)/.test(l))) expect(line).toContain("</dev/null");
+});
+
 // --- API ---
 
 test("Hosts: ohne Anmeldung nicht erreichbar, Liste enthält den lokalen Pi", async () => {
