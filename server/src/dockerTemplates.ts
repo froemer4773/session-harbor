@@ -41,6 +41,9 @@ const CONTAINER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const CONTROL = /[\x00-\x1f\x7f]/;
 
+/** Name eines Images aus einer Registry: kein führendes `-` (sonst läse Docker eine Option), kein Leerraum, keine Steuerzeichen. */
+export const isImageName = (s: string) => s !== "" && s.length <= IMAGE_MAX && !s.startsWith("-") && !/[\s\x00-\x1f\x7f]/.test(s);
+
 type Err = { error: string; params?: Record<string, string | number> };
 const bad = (error: string, params?: Err["params"]): Err => ({ error, ...(params ? { params } : {}) });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -61,7 +64,7 @@ function cleanOne(raw: unknown, n: number): DockerTemplate | Err {
   if (!isObj(source)) return bad("docker.template.source", at);
   if (source.kind === "image") {
     const image = source.image;
-    if (typeof image !== "string" || image === "" || image.length > IMAGE_MAX || image.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(image)) {
+    if (typeof image !== "string" || !isImageName(image)) {
       return bad("docker.template.image", at);
     }
     src = { kind: "image", image };

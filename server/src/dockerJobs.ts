@@ -4,7 +4,7 @@ import type { DockerTemplate } from "./dockerTemplates.js";
 import { buildRunArgs, generatePassword, imageTagOf } from "./dockerRun.js";
 import { Limiter, LimiterFull } from "./limiter.js";
 
-// Deploy-Aufträge: Ein Container aus einer Vorlage wird im Hintergrund angelegt (Name prüfen, bauen, starten,
+// Deploy-Aufträge: Ein Container aus einer Vorlage wird im Hintergrund angelegt (Name prüfen, Image bauen oder laden, starten,
 // Anmeldung einrichten). Der Browser fragt den Stand ab. Das Einmal-Passwort liegt nur bis zum ersten Abruf
 // des fertigen Auftrags im Speicher und steht nie in Log, Argumenten oder Aufrufen von `docker`.
 export type JobState = "building" | "starting" | "configuring" | "done" | "error";
@@ -98,6 +98,14 @@ export class DockerJobs {
     return job ? { state: job.view.state } : undefined;
   }
 
+  /**
+   * Vergisst alle Aufträge eines Hosts (Host entfernt; seine Nummer kann neu vergeben werden). Laufende enden im
+   * Hintergrund und geben erst dann ihre Sperre in `running` frei.
+   */
+  dropHost(hostKey: string): void {
+    for (const [id, j] of this.jobs) if (j.hostKey === hostKey) this.jobs.delete(id);
+  }
+
   private find(hostKey: string, jobId: string): Job | undefined {
     this.sweep();
     const job = this.jobs.get(jobId);
@@ -127,17 +135,17 @@ export class DockerJobs {
     try {
       if (await driver.nameTaken(t.containerName)) throw new JobError("docker.nameTaken");
 
-      if (t.source.kind === "dockerfile") {
-        view.state = "building";
-        const df = t.source.dockerfile;
-        await this.builds.run(() =>
-          driver.build(imageTagOf(t), df, (line) => {
-            view.lines.push(line);
-            if (view.lines.length > MAX_LINES) view.lines.splice(0, view.lines.length - MAX_LINES);
-          }),
-        );
-        log("docker deploy: build ok", base);
-      }
+      // Bauen oder Laden: beides kann Minuten dauern und teilt sich die Obergrenze gleichzeitiger Aufgaben.
+      view.state = "building";
+      const src = t.source;
+      const onLine = (line: string) => {
+        view.lines.push(line);
+        if (view.lines.length > MAX_LINES) view.lines.splice(0, view.lines.length - MAX_LINES);
+      };
+      await this.builds.run(() =>
+        src.kind === "dockerfile" ? driver.build(imageTagOf(t), src.dockerfile, onLine) : driver.pull(src.image, onLine),
+      );
+      log(`docker deploy: ${src.kind === "dockerfile" ? "build" : "pull"} ok`, base);
 
       view.state = "starting";
       containerId = await driver.run(buildRunArgs(t));

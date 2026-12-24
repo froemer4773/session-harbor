@@ -2,6 +2,7 @@ import { execFile, spawn as spawnProcess } from "node:child_process";
 import { PassThrough, Writable } from "node:stream";
 import { shq, spawnWithIdleLimit, type RunResult, type SshProc } from "./ssh.js";
 import { MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
+import { isImageName } from "./dockerTemplates.js";
 
 // Schnittstelle zu Docker, unabhängig vom Transport. `DockerLow` führt `docker ARGUMENTE` aus (lokal per execFile,
 // auf Fremdhosts per ssh mit shq-gesicherten Argumenten, nie über eine Shell mit zusammengesetzten Zeichenketten).
@@ -40,8 +41,11 @@ export class DockerError extends Error {
 
 export interface DockerDriver {
   list(): Promise<DockerContainer[]>;
-  inspect(id: string): Promise<{ managed: boolean; templateId?: string; image: string } | undefined>;
+  /** Nur Container (kein Image, kein Volume); `id` ist die volle ID, auf der die Aktionen laufen sollen. */
+  inspect(id: string): Promise<{ id: string; managed: boolean; templateId?: string; image: string } | undefined>;
   nameTaken(name: string): Promise<boolean>;
+  /** Lädt ein Image; eigener Schritt, weil der Download innerhalb von `docker run` dessen Zeitlimit sprengen würde. */
+  pull(image: string, onLine: (line: string) => void): Promise<void>;
   build(tag: string, dockerfile: string, onLine: (line: string) => void): Promise<void>;
   /** `args` beginnen mit `run` (siehe `buildRunArgs`); Rückgabe: die Container-ID. */
   run(args: string[]): Promise<string>;
@@ -67,7 +71,7 @@ const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 export const LIST_FORMAT =
   `{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}\\t{{.Label "${MANAGED_LABEL}"}}\\t{{.Label "${TEMPLATE_LABEL}"}}`;
 const INSPECT_FORMAT =
-  `{{index .Config.Labels "${MANAGED_LABEL}"}}\\t{{index .Config.Labels "${TEMPLATE_LABEL}"}}\\t{{.Config.Image}}`;
+  `{{.Id}}\\t{{index .Config.Labels "${MANAGED_LABEL}"}}\\t{{index .Config.Labels "${TEMPLATE_LABEL}"}}\\t{{.Config.Image}}`;
 
 const firstLine = (s: string) => (s.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, MAX_NAME);
 
@@ -292,6 +296,25 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     if (!isContainerId(id)) throw new DockerError("docker.failed", "invalid container id");
   };
 
+  // Lange Befehle (build, pull) mit Ausgabe, die Zeile für Zeile schon während des Laufs ankommt.
+  const stream = async (what: string, args: string[], input: string, onLine: (line: string) => void) => {
+    const proc = low.spawn(args, { timeout: BUILD_TIMEOUT_MS, mergeStderr: true });
+    let last = "";
+    const lines = readLines(proc.stdout, (l) => {
+      last = l;
+      try {
+        onLine(l);
+      } catch {
+        /* Anzeige darf den Befehl nicht abbrechen */
+      }
+    });
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(input);
+    const [code] = await Promise.all([proc.exit, lines]);
+    // stderr ist mit stdout zusammengelegt: bei Misserfolg ist die letzte Ausgabezeile die Meldung (nur fürs Log).
+    if (code !== 0) throw errorFor(what, { stderr: last, code });
+  };
+
   return {
     async list() {
       const r = await run("list", ["ps", "-a", "--no-trunc", "--format", LIST_FORMAT]);
@@ -299,13 +322,14 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     },
     async inspect(id) {
       needId(id);
-      const r = await low.run(["inspect", "--format", INSPECT_FORMAT, id], { timeout: TIMEOUT_MS });
+      const r = await low.run(["inspect", "--type", "container", "--format", INSPECT_FORMAT, id], { timeout: TIMEOUT_MS });
       if (r.code === 1 && /no such/i.test(r.stderr)) return undefined;
       if (r.code !== 0) throw errorFor("inspect", r);
       const f = r.stdout.replace(/\r?\n$/, "").split("\t");
-      if (f.length !== 3) throw new DockerError("docker.failed", "unexpected inspect output");
-      const templateId = f[0] === "true" && f[1] ? f[1].slice(0, 64) : undefined;
-      return { managed: f[0] === "true", ...(templateId ? { templateId } : {}), image: f[2]!.slice(0, MAX_NAME) };
+      const [fullId, marker, template, image] = f as [string, string, string, string];
+      if (f.length !== 4 || !isContainerId(fullId)) throw new DockerError("docker.failed", "unexpected inspect output");
+      const managed = marker === "true";
+      return { id: fullId, managed, ...(managed && template ? { templateId: template.slice(0, 64) } : {}), image: image.slice(0, MAX_NAME) };
     },
     async nameTaken(name) {
       if (!NAME_RE.test(name)) throw new DockerError("docker.failed", "invalid container name");
@@ -314,21 +338,11 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     },
     async build(tag, dockerfile, onLine) {
       needTag(tag);
-      const proc = low.spawn(["build", "-t", tag, "-"], { timeout: BUILD_TIMEOUT_MS, mergeStderr: true });
-      let last = "";
-      const lines = readLines(proc.stdout, (l) => {
-        last = l;
-        try {
-          onLine(l);
-        } catch {
-          /* Anzeige darf den Bau nicht abbrechen */
-        }
-      });
-      proc.stdin.on("error", () => {});
-      proc.stdin.end(dockerfile);
-      const [code] = await Promise.all([proc.exit, lines]);
-      // stderr ist mit stdout zusammengelegt: bei Misserfolg ist die letzte Ausgabezeile die Meldung (nur fürs Log).
-      if (code !== 0) throw errorFor("build", { stderr: last, code });
+      await stream("build", ["build", "-t", tag, "-"], dockerfile, onLine);
+    },
+    async pull(image, onLine) {
+      if (!isImageName(image)) throw new DockerError("docker.failed", "invalid image name");
+      await stream("pull", ["pull", image], "", onLine);
     },
     async run(args) {
       const r = await run("run", args);

@@ -261,10 +261,11 @@ export class FakeDockerLow implements DockerLow {
  * - `containers`: alle Container (fremde mit `seed({name, ...})` vorbereiten; `run` legt Name und Labels aus
  *   `--name`/`--label`, Ports aus `-p`, das Image aus dem letzten Argument an).
  * - `calls`: jeder Aufruf als `"<Methode>"` oder `"<Methode>:<erstes Argument>"`, z. B. `"nameTaken:sh-pi-os"`,
+ *   `"pull:debian:12"`,
  *   `"build:sessionharbor/pi-os:latest"`, `"run"`, `"hostPorts:ID"`, `"exec:ID"`, `"stop:ID"`, `"remove:ID"`.
  * - `inputs`: jeder `exec` mit ID, Argumenten, Benutzer und stdin. `builds`: Tag und Dockerfile je `build`.
  * - `failAt`: lässt die genannte Methode mit `DockerError("docker.failed")` scheitern.
- * - `gate`: ein Promise; `build` und `run` warten darauf (Test für gleichzeitige Aufgaben, Aufruf von `hold()`/`release()`).
+ * - `gate`: ein Promise; `pull`, `build` und `run` warten darauf (Test für gleichzeitige Aufgaben, Aufruf von `hold()`/`release()`).
  * - `images`: gebaute Tags; `removeImage` ist wahr, wenn der Tag dort stand.
  */
 export class FakeDocker implements DockerDriver {
@@ -273,13 +274,13 @@ export class FakeDocker implements DockerDriver {
   inputs: { id: string; argv: string[]; user?: string; input?: string }[] = [];
   builds: { tag: string; dockerfile: string }[] = [];
   images = new Set<string>();
-  failAt?: "build" | "run" | "exec" | "hostPorts";
+  failAt?: "pull" | "build" | "run" | "exec" | "hostPorts";
   gate?: Promise<void>;
   private open?: () => void;
   private counter = 0;
   private ports = new Map<string, Map<number, number>>();
 
-  /** Hält `build` und `run` an, bis `release()` gerufen wird. */
+  /** Hält `pull`, `build` und `run` an, bis `release()` gerufen wird. */
   hold() {
     this.gate = new Promise<void>((r) => (this.open = r));
   }
@@ -314,11 +315,17 @@ export class FakeDocker implements DockerDriver {
     this.calls.push(`inspect:${id}`);
     const c = this.containers.find((x) => x.id === id || (id.length >= 12 && x.id.startsWith(id)));
     if (!c) return undefined;
-    return { managed: c.managed, ...(c.templateId ? { templateId: c.templateId } : {}), image: c.image };
+    return { id: c.id, managed: c.managed, ...(c.templateId ? { templateId: c.templateId } : {}), image: c.image };
   }
   async nameTaken(name: string) {
     this.calls.push(`nameTaken:${name}`);
     return this.containers.some((c) => c.name === name);
+  }
+  async pull(image: string, onLine: (line: string) => void) {
+    this.calls.push(`pull:${image}`);
+    await this.gate;
+    this.fail("pull");
+    onLine(`fake pull of ${image}`);
   }
   async build(tag: string, dockerfile: string, onLine: (line: string) => void) {
     this.calls.push(`build:${tag}`);

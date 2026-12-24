@@ -120,6 +120,52 @@ describe("DockerJobs", () => {
     expect(driver.calls.some((c) => c.startsWith("remove"))).toBe(false);
   });
 
+  const imageTpl = { ...tpl("client-host"), source: { kind: "image" as const, image: "debian:12" } };
+
+  it("Image-Vorlage: eigener Pull vor dem Start, Zustand building", async () => {
+    const { jobs, driver, start } = setup();
+    driver.hold();
+    const id = idOf(start(imageTpl));
+    for (let i = 0; i < 500 && !driver.calls.includes("pull:debian:12"); i++) await new Promise((r) => setTimeout(r, 1));
+    expect(jobs.peek("h1", id)?.state).toBe("building");
+    driver.release();
+    const v = await finished(jobs, "h1", id);
+    expect(v).toMatchObject({ state: "done", lines: ["fake pull of debian:12"] });
+    expect(driver.calls.map((c) => c.split(":")[0])).toEqual(["nameTaken", "pull", "run", "hostPorts", "exec"]);
+  });
+
+  it("Pull scheitert: Fehler, weder run noch remove", async () => {
+    const { jobs, driver, start } = setup();
+    driver.failAt = "pull";
+    const v = await finished(jobs, "h1", idOf(start(imageTpl)));
+    expect(v).toMatchObject({ state: "error", code: "docker.failed" });
+    expect(driver.calls).toEqual(["nameTaken:sh-client-host", "pull:debian:12"]);
+  });
+
+  it("dropHost: Aufträge des Hosts sind weg, laufende enden und geben die Sperre frei", async () => {
+    const { jobs, driver, start } = setup();
+    const other = new FakeDocker();
+    const kept = idOf(start(tpl("client-host"), "h2", other));
+    await finished(jobs, "h2", kept);
+    const old = idOf(start(tpl("pi-os")));
+    await finished(jobs, "h1", old);
+    driver.hold();
+    const id = idOf(start());
+    jobs.dropHost("h1");
+    expect(jobs.get("h1", old)).toBeUndefined();
+    expect(jobs.get("h1", id)).toBeUndefined();
+    expect(jobs.get("h2", kept)?.state).toBe("done");
+    expect(start()).toEqual({ busy: true });
+    driver.release();
+    let again = start();
+    for (let i = 0; i < 500 && "busy" in again; i++) {
+      await new Promise((r) => setTimeout(r, 1));
+      again = start();
+    }
+    expect("jobId" in again).toBe(true);
+    expect(driver.containers.map((c) => c.name)).toContain("sh-client-host"); // der verworfene Auftrag lief zu Ende
+  });
+
   it("zweiter start derselben Vorlage und Hosts: busy; andere laufen parallel", async () => {
     const { jobs, driver, start } = setup();
     driver.hold();

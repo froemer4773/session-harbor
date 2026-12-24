@@ -74,15 +74,18 @@ describe("makeDockerDriver", () => {
 
   it("inspect liest Labels und Image, unbekannt ergibt undefined", async () => {
     const low = new FakeDockerLow();
-    low.result = { stdout: "true\tpi-os\tsessionharbor/pi-os:latest\n", stderr: "", code: 0 };
+    low.result = { stdout: `${ID1}\ttrue\tpi-os\tsessionharbor/pi-os:latest\n`, stderr: "", code: 0 };
     const d = makeDockerDriver(low);
-    expect(await d.inspect(ID1)).toEqual({ managed: true, templateId: "pi-os", image: "sessionharbor/pi-os:latest" });
+    // Kurze ID hinein, volle ID heraus.
+    expect(await d.inspect(ID1.slice(0, 12))).toEqual({ id: ID1, managed: true, templateId: "pi-os", image: "sessionharbor/pi-os:latest" });
     expect(low.runs[0]!.args).toEqual([
-      "inspect", "--format",
-      '{{index .Config.Labels "com.sessionharbor.managed"}}\\t{{index .Config.Labels "com.sessionharbor.template"}}\\t{{.Config.Image}}', ID1,
+      "inspect", "--type", "container", "--format",
+      '{{.Id}}\\t{{index .Config.Labels "com.sessionharbor.managed"}}\\t{{index .Config.Labels "com.sessionharbor.template"}}\\t{{.Config.Image}}', ID1.slice(0, 12),
     ]);
-    low.result = { stdout: "", stderr: "Error: No such object: x", code: 1 };
+    low.result = { stdout: "", stderr: "Error response from daemon: No such container: x", code: 1 }; // auch bei der ID eines Images
     expect(await d.inspect(ID1)).toBeUndefined();
+    low.result = { stdout: "keine-id\ttrue\tx\ty\n", stderr: "", code: 0 };
+    await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });
     low.result = { stdout: "", stderr: "permission denied", code: 1 };
     await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });
     await expect(d.inspect("-rf")).rejects.toBeInstanceOf(DockerError);
@@ -130,6 +133,34 @@ describe("makeDockerDriver", () => {
     out.end();
     finish(0);
     await done;
+  });
+
+  it("pull: genaue Argumente, Zeitlimit wie build, Zeilen live, Fehlercode", async () => {
+    const low = new FakeDockerLow();
+    const out = new PassThrough();
+    let finish!: (c: number) => void;
+    low.live = { stdout: out, exit: new Promise<number>((r) => (finish = r)) };
+    const lines: string[] = [];
+    const image = "registry.example.com:5000/Team/app:1@sha256:abc";
+    const done = makeDockerDriver(low).pull(image, (l) => lines.push(l));
+    expect(low.spawns[0]).toMatchObject({ args: ["pull", image], timeout: 15 * 60_000, mergeStderr: true });
+    out.write("Pulling fs layer\n");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lines).toEqual(["Pulling fs layer"]);
+    out.end();
+    finish(0);
+    await done;
+    low.live = undefined;
+    low.spawnResult = { stdout: "", stderr: "manifest unknown", code: 1 };
+    await expect(makeDockerDriver(low).pull("x:1", () => {})).rejects.toMatchObject({ code: "docker.failed" });
+  });
+
+  it("pull lehnt ungültige Namen ab, bevor docker aufgerufen wird", async () => {
+    const low = new FakeDockerLow();
+    for (const bad of ["", "-a", "--all-tags", "a b", "a\nb", "x".repeat(201)]) {
+      await expect(makeDockerDriver(low).pull(bad, () => {})).rejects.toMatchObject({ code: "docker.failed" });
+    }
+    expect(low.spawns).toEqual([]);
   });
 
   it("build und removeImage lehnen ungültige Tags ab, bevor docker aufgerufen wird", async () => {
@@ -284,7 +315,7 @@ describe("FakeDocker", () => {
     expect(isContainerId(id)).toBe(true);
     const list = await d.list();
     expect(list.map((c) => [c.name, c.managed])).toEqual([["fremd", false], ["sh-pi-os", true]]);
-    expect(await d.inspect(id)).toEqual({ managed: true, templateId: "pi-os", image: "img:1" });
+    expect(await d.inspect(id)).toEqual({ id, managed: true, templateId: "pi-os", image: "img:1" });
     const ports = await d.hostPorts(id);
     expect([...ports.keys()]).toEqual([22, 3100]);
     expect(await d.nameTaken("sh-pi-os")).toBe(true);

@@ -227,6 +227,47 @@ test("Fehler von Docker werden zu 502/504 mit Code, der Text des Hosts bleibt au
   expect((await api("GET", "/api/hosts/1/docker/containers", c)).statusCode).toBe(200);
 });
 
+test("andere Fehler werden zu docker.failed, der Text steht nur im Log des Servers", async () => {
+  const c = await confirmed();
+  const own = managed();
+  const error = vi.spyOn(app.log, "error");
+  const boom = () => Promise.reject(new Error("secret detail"));
+  vi.spyOn(fake, "list").mockImplementation(boom);
+  vi.spyOn(fake, "inspect").mockImplementation(boom);
+  for (const [method, url] of [["GET", ""], ["POST", `/${own.id}/stop`], ["DELETE", `/${own.id}`]] as const) {
+    const res = await api(method, `${D}/containers${url}`, c);
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toEqual({ error: "The Docker command failed.", code: "docker.failed" });
+  }
+  expect(error).toHaveBeenCalledTimes(3);
+  expect(error.mock.calls[0]![0]).toMatchObject({ action: "list", host: "0", err: { message: "secret detail" } });
+  // Ein kaputter Host-Zugang (vor dem Docker-Aufruf) wird genauso behandelt.
+  const a = await make({ docker: () => { throw new Error("secret detail"); } });
+  const res = await api("GET", `${D}/preview?templateId=pi-os`, await login(a), undefined, a);
+  expect(res.statusCode).toBe(502);
+  expect(res.body).not.toContain("secret");
+});
+
+test("Fehler bei inspect, stop, restart, remove: 504/502 und Warnung ohne Meldung", async () => {
+  const c = await confirmed();
+  const own = managed();
+  const warn = vi.spyOn(app.log, "warn");
+  const url = `${D}/containers/${own.id}`;
+  const cases = [["inspect", "POST", `${url}/stop`, "stop"], ["stop", "POST", `${url}/stop`, "stop"], ["restart", "POST", `${url}/restart`, "restart"], ["remove", "DELETE", url, "remove"]] as const;
+  for (const [call, method, u, action] of cases) {
+    for (const [code, status] of [["docker.timeout", 504], ["docker.unreachable", 502]] as const) {
+      const spy = vi.spyOn(fake, call).mockRejectedValueOnce(new DockerError(code, "geheimer Hosttext"));
+      const res = await api(method, u, c);
+      spy.mockRestore();
+      expect(res.statusCode, `${call} ${code}`).toBe(status);
+      expect(res.json().code).toBe(code);
+      expect(warn.mock.calls.at(-1)![0]).toMatchObject({ action, host: "0", container: own.id, result: code });
+    }
+  }
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("geheim");
+  expect(fake.containers).toHaveLength(1);
+});
+
 // --- Vorschau und Deploy ---
 
 test("Vorschau: Befehl, Warnungen, unbekannte Vorlage 404; Docker wird nicht gefragt", async () => {
@@ -238,7 +279,9 @@ test("Vorschau: Befehl, Warnungen, unbekannte Vorlage 404; Docker wird nicht gef
   const none = await api("GET", `${D}/preview?templateId=nix`, c);
   expect(none.statusCode).toBe(404);
   expect(none.json().code).toBe("docker.templateNotFound");
-  expect((await api("GET", `${D}/preview`, c)).statusCode).toBe(400);
+  const missing = await api("GET", `${D}/preview`, c);
+  expect(missing.statusCode).toBe(400);
+  expect(missing.json().code).toBe("common.badRequest");
   expect(fake.calls).toEqual([]);
 });
 
@@ -263,6 +306,24 @@ test("Deploy läuft bis done, das Passwort gibt es genau einmal", async () => {
   const { containers } = (await api("GET", `${D}/containers`, c)).json();
   expect(containers).toHaveLength(1);
   expect(containers[0]).toMatchObject({ managed: true, templateId: "pi-os" });
+});
+
+test("Host geändert: Aufträge bleiben; Host entfernt: Aufträge sind weg", async () => {
+  let there = true;
+  const a = await make({ docker: () => (there ? fake : undefined) });
+  const c = await confirmed(a);
+  const { id: host } = (await api("POST", "/api/hosts", c, HOST, a)).json();
+  const base = `/api/hosts/${host}/docker`;
+  const { jobId } = (await api("POST", `${base}/deploy`, c, { templateId: "client-host" }, a)).json();
+  const job = () => api("GET", `${base}/jobs/${jobId}`, c, undefined, a);
+  await vi.waitFor(async () => expect((await job()).json().state).toBe("done"));
+  const patch = { name: "Neu", address: HOST.address, port: 22, username: "pi", projectsDir: "~/tmux_projects", claudePath: "~/.local/bin/claude" };
+  expect((await api("PATCH", `/api/hosts/${host}`, c, patch, a)).statusCode).toBe(200);
+  expect((await job()).statusCode).toBe(200);
+  there = false;
+  expect((await api("DELETE", `/api/hosts/${host}`, c, undefined, a)).statusCode).toBe(200);
+  there = true; // als wäre dieselbe Nummer neu vergeben
+  expect((await job()).json().code).toBe("docker.jobNotFound");
 });
 
 test("Deploy mit SSH-Schlüssel nutzt den Schlüssel der App", async () => {
@@ -302,6 +363,17 @@ test("Stoppen und Neu starten eigener Container brauchen keine frische Bestätig
   expect(own.state).toBe("running");
   // Der Marker wird vor jeder Aktion frisch geprüft.
   expect(fake.calls).toEqual([`inspect:${own.id}`, `stop:${own.id}`, `inspect:${own.id}`, `restart:${own.id}`]);
+});
+
+test("Aktionen laufen auf der vollen ID aus inspect, nicht auf dem Text aus dem Browser", async () => {
+  const c = await confirmed();
+  const full = "abcdef012345" + "0".repeat(52);
+  managed({ id: full });
+  const short = `${D}/containers/${full.slice(0, 12)}`;
+  for (const [method, url] of [["POST", `${short}/stop`], ["POST", `${short}/restart`], ["DELETE", short]] as const) {
+    expect((await api(method, url, c)).statusCode).toBe(200);
+  }
+  expect(fake.calls.filter((x) => !x.startsWith("inspect:"))).toEqual([`stop:${full}`, `restart:${full}`, `remove:${full}`]);
 });
 
 test("fremde, unbekannte und ungültige Container: keine Aktion", async () => {
@@ -368,6 +440,11 @@ test("Protokoll: Benutzer, Host und Ergebnis, aber kein Passwort und kein Docker
   expect(text).toContain('"template":"pi-os"');
   expect(text).toContain('"ip":"127.0.0.1"');
   expect(text).toContain('"result":"ok"');
+  // Der Host steht überall in derselben Form (Nummer als Text, 0 = dieser Pi).
+  // Fastifys eigene Zeilen je Anfrage laufen über denselben Logger und zählen nicht.
+  const own = (info.mock.calls as unknown as [{ host?: unknown }, string][]).filter(([, msg]) => /^docker/i.test(msg));
+  expect(own.length).toBeGreaterThan(4);
+  for (const [entry] of own) expect(entry.host).toBe("0");
   expect(text).not.toContain(view.secret.password);
   expect(text).not.toContain("FROM ");
 });
