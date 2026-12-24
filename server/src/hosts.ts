@@ -296,6 +296,8 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
 
   // Holt die Host-Schlüssel zum Vergleich. Der Fingerabdruck wird auf dem Host selbst nachgeprüft.
   app.post("/api/hosts/scan", { schema: { body: { ...hostBody, additionalProperties: false } } }, async (req, reply) => {
+    // Wie Anlegen und Ändern: Der Scan lässt den Server ssh zu einer frei wählbaren Adresse öffnen.
+    if (!req.reauthed) return sendError(reply, 403, "common.reauth", "Please confirm again.");
     const { address, port } = req.body as { address: string; port: number };
     if (!isValidAddress(address)) return sendError(reply, 400, "hosts.invalidAddress", "Invalid address.");
     if (!isValidPort(port)) return sendError(reply, 400, "hosts.invalidPort", "Invalid port.");
@@ -498,6 +500,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
   );
 
   app.delete("/api/hosts/:id", async (req, reply) => {
+    if (!req.reauthed) return sendError(reply, 403, "common.reauth", "Please confirm again.");
     const { id } = req.params as { id: string };
     const row = getRow(id);
     if (!row) return sendError(reply, 404, "hosts.notFound", "Host not found.");

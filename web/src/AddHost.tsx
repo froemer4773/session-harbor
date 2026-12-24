@@ -48,7 +48,8 @@ export function AddHost({ onClose, onUnauthorized }: { onClose: () => void; onUn
   const scan = (e: FormEvent) => {
     e.preventDefault();
     void guarded(async () => {
-      const res = await call("POST", "/api/hosts/scan", { address: address.trim(), port: portNum });
+      const res = await withReauth(() => call("POST", "/api/hosts/scan", { address: address.trim(), port: portNum }), onUnauthorized, setMsg);
+      if (!res) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) return setMsg(await errorText(res));
       setKeys(((await res.json()) as { keys: ScanKey[] }).keys);
