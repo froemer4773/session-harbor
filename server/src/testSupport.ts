@@ -224,7 +224,7 @@ export function readZip(zip: Buffer): { name: string; flags: number; time: numbe
  */
 export class FakeDockerLow implements DockerLow {
   runs: { args: string[]; input?: string; timeout: number }[] = [];
-  spawns: { args: string[]; stdin: string; timeout: number }[] = [];
+  spawns: { args: string[]; stdin: string; timeout: number; mergeStderr: boolean }[] = [];
   result: RunResult = { stdout: "", stderr: "", code: 0 };
   spawnResult: RunResult = { stdout: "", stderr: "", code: 0 };
   handler?: (args: string[], input?: string) => RunResult;
@@ -232,10 +232,15 @@ export class FakeDockerLow implements DockerLow {
     this.runs.push({ args, input: opts.input, timeout: opts.timeout });
     return this.handler ? this.handler(args, opts.input) : this.result;
   }
-  spawn(args: string[], opts: { timeout: number }): SshProc {
-    const entry = { args, stdin: "", timeout: opts.timeout };
+  /** Optional: Strom und Ende selbst steuern (Test: Ausgabe kommt live, bevor der Prozess endet). */
+  live?: { stdout: Readable; exit: Promise<number | null> };
+  spawn(args: string[], opts: { timeout: number; mergeStderr?: boolean }): SshProc {
+    const entry = { args, stdin: "", timeout: opts.timeout, mergeStderr: !!opts.mergeStderr };
     this.spawns.push(entry);
-    const r = this.spawnResult;
+    const r = opts.mergeStderr ? { ...this.spawnResult, stdout: this.spawnResult.stdout + (this.spawnResult.stdout && this.spawnResult.stderr && !this.spawnResult.stdout.endsWith("\n") ? "\n" : "") + this.spawnResult.stderr, stderr: "" } : this.spawnResult;
+    if (this.live) {
+      return { stdin: new Writable({ write: (_c, _e, cb) => cb() }), stdout: this.live.stdout, stderr: Promise.resolve(""), exit: this.live.exit, kill() {} };
+    }
     return {
       stdin: new Writable({
         write(chunk, _e, cb) {

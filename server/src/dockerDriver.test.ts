@@ -1,3 +1,4 @@
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   DockerError, isContainerId, localDockerLow, makeDockerDriver, parsePortLine, parsePs, sshDockerLow, LIST_FORMAT,
@@ -106,13 +107,53 @@ describe("makeDockerDriver", () => {
     expect(low.spawns[0]!.args).toEqual(["build", "-t", "sessionharbor/pi-os:latest", "-"]);
     expect(low.spawns[0]!.stdin).toBe("FROM debian\n");
     expect(low.spawns[0]!.timeout).toBe(15 * 60_000);
+    expect(low.spawns[0]!.mergeStderr).toBe(true);
     expect(lines).toEqual(["Step 1", "Step 2", "last", "warn: x"]);
   });
 
   it("build meldet Fehler mit dem Code", async () => {
     const low = new FakeDockerLow();
     low.spawnResult = { stdout: "", stderr: "boom\nzweite", code: 1 };
-    await expect(makeDockerDriver(low).build("t:1", "FROM x", () => {})).rejects.toMatchObject({ code: "docker.failed", message: "boom" });
+    await expect(makeDockerDriver(low).build("t:1", "FROM x", () => {})).rejects.toMatchObject({ code: "docker.failed", message: "zweite" });
+  });
+
+  it("build meldet Zeilen live, auch CR-only-Fortschritt, ohne auf das Prozessende zu warten", async () => {
+    const low = new FakeDockerLow();
+    const out = new PassThrough();
+    let finish!: (c: number) => void;
+    low.live = { stdout: out, exit: new Promise<number>((r) => (finish = r)) };
+    const lines: string[] = [];
+    const done = makeDockerDriver(low).build("t:1", "FROM x", (l) => lines.push(l));
+    out.write("#1 fortschritt 10%\r#1 fortschritt 50%\rfertig\n");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lines).toEqual(["#1 fortschritt 10%", "#1 fortschritt 50%", "fertig"]);
+    out.end();
+    finish(0);
+    await done;
+  });
+
+  it("build und removeImage lehnen ungültige Tags ab, bevor docker aufgerufen wird", async () => {
+    const low = new FakeDockerLow();
+    const d = makeDockerDriver(low);
+    for (const bad of ["-f", "", "a b", "Upper:1", "x".repeat(200)]) {
+      await expect(d.build(bad, "FROM x", () => {})).rejects.toMatchObject({ code: "docker.failed" });
+      await expect(d.removeImage(bad)).rejects.toMatchObject({ code: "docker.failed" });
+    }
+    expect(low.runs).toEqual([]);
+    expect(low.spawns).toEqual([]);
+  });
+
+  it("stop, restart und remove lehnen ungültige IDs ab, ohne docker aufzurufen", async () => {
+    const low = new FakeDockerLow();
+    const d = makeDockerDriver(low);
+    for (const f of [d.stop, d.restart, d.remove]) await expect(f("-f")).rejects.toMatchObject({ code: "docker.failed" });
+    expect(low.runs).toEqual([]);
+  });
+
+  it("nameTaken maskiert den Punkt im Filter", async () => {
+    const low = new FakeDockerLow();
+    await makeDockerDriver(low).nameTaken("a.b");
+    expect(low.runs[0]!.args).toContain("name=^/a\\.b$");
   });
 
   it("Fehlercodes: 255 unreachable, null timeout, sonst failed; Meldung = erste Zeile, höchstens 200 Zeichen", async () => {
@@ -164,6 +205,10 @@ describe("makeDockerDriver", () => {
     const d = makeDockerDriver(low);
     low.result = { stdout: "", stderr: "conflict: image is being used", code: 1 };
     expect(await d.removeImage("t:1")).toBe(false);
+    low.result = { stdout: "", stderr: "Error: No such image: t:1", code: 1 };
+    expect(await d.removeImage("t:1")).toBe(false);
+    low.result = { stdout: "", stderr: "permission denied", code: 1 };
+    await expect(d.removeImage("t:1")).rejects.toMatchObject({ code: "docker.failed" });
     expect(low.runs[0]!.args).toEqual(["rmi", "t:1"]);
     low.result = { stdout: "", stderr: "", code: 0 };
     expect(await d.removeImage("t:1")).toBe(true);
@@ -195,7 +240,8 @@ describe("sshDockerLow", () => {
       return {} as never;
     });
     low.spawn(["build", "-t", "t:1", "-"], { timeout: 99 });
-    expect(seen).toEqual([["docker 'build' '-t' 't:1' '-'", 99]]);
+    low.spawn(["build", "-t", "t:1", "-"], { timeout: 99, mergeStderr: true });
+    expect(seen).toEqual([["docker 'build' '-t' 't:1' '-'", 99], ["docker 'build' '-t' 't:1' '-' 2>&1", 99]]);
   });
 });
 
@@ -203,6 +249,22 @@ describe("localDockerLow", () => {
   it("meldet ein fehlendes Programm als Code 255, ohne zu werfen", async () => {
     const low = localDockerLow("/nonexistent/docker-binary");
     expect((await low.run(["ps"], { timeout: 5000 })).code).toBe(255);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("localDockerLow mit Systemprogrammen (kein Docker)", () => {
+  it("zu viel Ausgabe ergibt failed statt timeout", async () => {
+    const r = await localDockerLow("/usr/bin/yes").run([], { timeout: 10_000 });
+    expect(r.code).toBe(1);
+  });
+  it("mergeStderr liefert stdout und stderr im selben Strom", async () => {
+    const p = localDockerLow("/bin/sh").spawn(["-c", "echo aus; echo fehler >&2"], { timeout: 5000, mergeStderr: true });
+    let text = "";
+    p.stdout.on("data", (c) => (text += c));
+    const ended = new Promise((r) => p.stdout.once("end", r));
+    expect(await p.exit).toBe(0);
+    await ended;
+    expect(text.split("\n").filter(Boolean).sort()).toEqual(["aus", "fehler"]);
   });
 });
 

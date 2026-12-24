@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn as spawnProcess } from "node:child_process";
+import { PassThrough, Writable } from "node:stream";
 import { shq, spawnWithIdleLimit, type RunResult, type SshProc } from "./ssh.js";
 import { MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
 
@@ -9,8 +10,11 @@ import { MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
 export interface DockerLow {
   /** Führt `docker ARGS` aus; `input` kommt über stdin (nie in die Argumente). */
   run(args: string[], opts: { input?: string; timeout: number }): Promise<RunResult>;
-  /** Startet `docker ARGS` mit Strömen. `timeout`: Leerlauf in ms. */
-  spawn(args: string[], opts: { timeout: number }): SshProc;
+  /**
+   * Startet `docker ARGS` mit Strömen. `timeout`: Leerlauf in ms. Mit `mergeStderr` liegt stderr im selben Strom wie
+   * stdout (Fortschritt von BuildKit steht auf stderr), `SshProc.stderr` ist dann leer.
+   */
+  spawn(args: string[], opts: { timeout: number; mergeStderr?: boolean }): SshProc;
 }
 
 export interface DockerContainer {
@@ -56,6 +60,7 @@ const MAX_NAME = 200;
 
 export const isContainerId = (s: string) => /^[0-9a-f]{12,64}$/.test(s);
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
+const TAG_RE = /^[a-z0-9][a-z0-9._/:-]{0,127}$/;
 const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 
 // docker expandiert `\t` in Go-Vorlagen selbst: hier stehen die zwei Zeichen Backslash und t, kein Tabulator.
@@ -147,6 +152,60 @@ export function parsePs(stdout: string): DockerContainer[] {
 // ---------------------------------------------------------------------------------------------
 // Transporte
 
+/**
+ * Wie `spawnWithIdleLimit`, aber stdout und stderr fließen in einen Strom (kein Shell-`2>&1`). Jeder Fluss setzt die
+ * Leerlaufuhr zurück; läuft sie ab, wird der Prozess beendet (Exit-Code null).
+ */
+function spawnMerged(bin: string, args: string[], timeout: number, env: NodeJS.ProcessEnv): SshProc {
+  const child = spawnProcess(bin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+  const out = new PassThrough();
+  let timer: NodeJS.Timeout | undefined;
+  const kill = () => {
+    clearTimeout(timer);
+    child.kill();
+    out.end();
+  };
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(kill, timeout);
+  };
+  touch();
+  let open = 2;
+  const part = () => {
+    if (--open === 0) out.end();
+  };
+  for (const s of [child.stdout, child.stderr]) {
+    s.on("data", touch);
+    s.on("error", () => {});
+    s.pipe(out, { end: false });
+    s.once("end", part);
+    s.once("error", part);
+  }
+  child.stdin.on("error", () => {});
+  const stdin = new Writable({
+    write(chunk, _e, cb) {
+      touch();
+      child.stdin.write(chunk, (err) => cb(err ?? undefined));
+    },
+    final(cb) {
+      child.stdin.end(() => cb());
+    },
+  });
+  stdin.on("error", () => {});
+  const exit = new Promise<number | null>((resolve) => {
+    child.once("error", () => {
+      clearTimeout(timer);
+      out.end();
+      resolve(255); // docker nicht startbar
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+  return { stdin, stdout: out, stderr: Promise.resolve(""), exit, kill };
+}
+
 /** Lokales Docker: `execFile`, nie eine Shell. */
 export function localDockerLow(bin: string): DockerLow {
   const env = (): NodeJS.ProcessEnv => {
@@ -159,13 +218,19 @@ export function localDockerLow(bin: string): DockerLow {
       new Promise((resolve) => {
         const child = execFile(bin, args, { timeout: opts.timeout, env: env(), maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
           const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
+          if (e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+            // Zu viel Ausgabe ist ein Fehler der Anfrage, kein Zeitlimit.
+            resolve({ stdout: "", stderr: "output too large", code: 1 });
+            return;
+          }
           const code = !e ? 0 : e.killed ? null : typeof e.code === "number" ? e.code : 255;
           resolve({ stdout: String(stdout), stderr: String(stderr), code });
         });
         child.stdin?.on("error", () => {}); // Prozess früh beendet (EPIPE): das Ergebnis kommt über den Callback
         child.stdin?.end(opts.input ?? "");
       }),
-    spawn: (args, opts) => spawnWithIdleLimit(bin, args, { timeout: opts.timeout, env: env() }),
+    spawn: (args, opts) =>
+      opts.mergeStderr ? spawnMerged(bin, args, opts.timeout, env()) : spawnWithIdleLimit(bin, args, { timeout: opts.timeout, env: env() }),
   };
 }
 
@@ -177,7 +242,8 @@ export function sshDockerLow(
   const command = (args: string[]) => `docker ${args.map(shq).join(" ")}`;
   return {
     run: (args, opts) => exec(command(args), opts.input, opts.timeout),
-    spawn: (args, opts) => spawn(command(args), opts.timeout),
+    // Mit mergeStderr hängt `2>&1` hinter den gesicherten Argumenten (die Argumente selbst bleiben unverändert).
+    spawn: (args, opts) => spawn(opts.mergeStderr ? `${command(args)} 2>&1` : command(args), opts.timeout),
   };
 }
 
@@ -187,13 +253,13 @@ function readLines(stream: NodeJS.ReadableStream, onLine: (line: string) => void
   return new Promise((resolve) => {
     let buf = "";
     const emit = (l: string) => {
-      const t = l.replace(/\r$/, "");
-      if (t) onLine(t.slice(0, 2000));
+      if (l) onLine(l.slice(0, 2000));
     };
     stream.on("data", (c: Buffer | string) => {
       buf += c.toString();
       let i: number;
-      while ((i = buf.indexOf("\n")) >= 0) {
+      // Auch ein einzelnes \r beendet eine Zeile (Fortschrittsanzeigen überschreiben sich damit).
+      while ((i = buf.search(/[\r\n]/)) >= 0) {
         emit(buf.slice(0, i));
         buf = buf.slice(i + 1);
       }
@@ -219,6 +285,9 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     if (r.code !== 0) throw errorFor(what, r);
     return r;
   };
+  const needTag = (tag: string) => {
+    if (!TAG_RE.test(tag)) throw new DockerError("docker.failed", "invalid image tag");
+  };
   const needId = (id: string) => {
     if (!isContainerId(id)) throw new DockerError("docker.failed", "invalid container id");
   };
@@ -240,11 +309,12 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     },
     async nameTaken(name) {
       if (!NAME_RE.test(name)) throw new DockerError("docker.failed", "invalid container name");
-      const r = await run("nameTaken", ["ps", "-a", "--filter", `name=^/${name}$`, "--format", "{{.ID}}"]);
+      const r = await run("nameTaken", ["ps", "-a", "--filter", `name=^/${name.replace(/\./g, "\\.")}$`, "--format", "{{.ID}}"]);
       return r.stdout.trim().length > 0;
     },
     async build(tag, dockerfile, onLine) {
-      const proc = low.spawn(["build", "-t", tag, "-"], { timeout: BUILD_TIMEOUT_MS });
+      needTag(tag);
+      const proc = low.spawn(["build", "-t", tag, "-"], { timeout: BUILD_TIMEOUT_MS, mergeStderr: true });
       let last = "";
       const lines = readLines(proc.stdout, (l) => {
         last = l;
@@ -256,18 +326,9 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
       });
       proc.stdin.on("error", () => {});
       proc.stdin.end(dockerfile);
-      const [code, stderr] = await Promise.all([proc.exit, proc.stderr, lines]);
-      // Fehler und Warnungen stehen auf stderr; die ersten 4 KB reichen wir nach dem Ende an die Anzeige weiter.
-      for (const l of stderr.split("\n")) {
-        const t = l.replace(/\r$/, "");
-        if (!t) continue;
-        try {
-          onLine(t.slice(0, 2000));
-        } catch {
-          /* siehe oben */
-        }
-      }
-      if (code !== 0) throw errorFor("build", { stderr: stderr || last, code });
+      const [code] = await Promise.all([proc.exit, lines]);
+      // stderr ist mit stdout zusammengelegt: bei Misserfolg ist die letzte Ausgabezeile die Meldung (nur fürs Log).
+      if (code !== 0) throw errorFor("build", { stderr: last, code });
     },
     async run(args) {
       const r = await run("run", args);
@@ -303,10 +364,13 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
       await run("remove", ["rm", "-f", id]);
     },
     async removeImage(tag) {
+      needTag(tag);
       const r = await low.run(["rmi", tag], { timeout: TIMEOUT_MS });
       if (r.code === 0) return true;
       if (r.code === 255 || r.code === null) throw errorFor("removeImage", r);
-      return false;
+      // Nur eine Ablehnung wegen Benutzung oder fehlendem Image ist „falsch“, alles andere ein Fehler.
+      if (r.code === 1 && /in use|must be forced|conflict|no such image/i.test(r.stderr)) return false;
+      throw errorFor("removeImage", r);
     },
   };
 }
