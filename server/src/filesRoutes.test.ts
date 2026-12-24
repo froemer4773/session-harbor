@@ -418,6 +418,7 @@ describe("filesRoutes mit Attrappe", () => {
       invalidName: 400,
       rootForbidden: 400,
       tooLarge: 413,
+      tooManyEntries: 413,
       notADirectory: 409,
       isDirectory: 400,
       intoItself: 400,

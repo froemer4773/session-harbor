@@ -102,6 +102,7 @@ export const de: Record<Key, string> = {
   "err.files.invalidName": "Der Name oder Pfad ist nicht erlaubt.",
   "err.files.rootForbidden": "Das geht nicht mit dem Projektordner selbst.",
   "err.files.tooLarge": "Zu groß: Die Obergrenze für eine Übertragung ist überschritten.",
+  "err.files.tooManyEntries": "Dieser Ordner hat zu viele Einträge zum Anzeigen (mehr als 100.000).",
   "err.files.notADirectory": "Das ist kein Ordner.",
   "err.files.isDirectory": "Das ist ein Ordner, keine Datei.",
   "err.files.intoItself": "Ein Ordner lässt sich nicht in sich selbst verschieben.",

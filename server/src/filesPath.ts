@@ -7,6 +7,7 @@ export type FilesErrorCode =
   | "outsideRoot"
   | "invalidName"
   | "tooLarge"
+  | "tooManyEntries"
   | "notADirectory"
   | "isDirectory"
   | "intoItself"

@@ -37,6 +37,8 @@ function failWith(reply: FastifyReply, err: unknown): FastifyReply {
       return sendError(reply, 400, "files.rootForbidden", "This is not possible for the project folder itself.");
     case "tooLarge":
       return sendError(reply, 413, "files.tooLarge", "Too large: the limit for one transfer has been exceeded.");
+    case "tooManyEntries":
+      return sendError(reply, 413, "files.tooManyEntries", "This folder has too many entries to list (more than 100,000).");
     case "notADirectory":
       return sendError(reply, 409, "files.notADirectory", "This is not a folder.");
     case "isDirectory":
