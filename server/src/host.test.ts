@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "./app.js";
 import { openDb } from "./db.js";
-import { findInPath, parseLogin, type HostDeps, type Run } from "./host.js";
+import { classifyDockerError, findInPath, parseLogin, type HostDeps, type Run } from "./host.js";
 import { upsertUser } from "./users.js";
 import { FakeTmux, tempClaudeConfig, tempProjectsDir } from "./testSupport.js";
 
@@ -17,7 +17,8 @@ let calls: { file: string; args: string[] }[];
 let claudeBin: string;
 let projectsDir: string;
 let tmuxPath: string | undefined;
-let behaviour: { tmux: Run; claudeVersion: Run; claudeAuth: Run };
+let dockerPath: string | undefined;
+let behaviour: { tmux: Run; claudeVersion: Run; claudeAuth: Run; dockerVersion: Run; dockerInfo: Run };
 
 const ok = (stdout: string): Run => async () => ({ stdout });
 const fail = (props: object): Run => async () => {
@@ -49,9 +50,11 @@ async function start() {
       calls.push({ file, args });
       if (file === claudeBin && args[0] === "--version") return behaviour.claudeVersion(file, args, opts);
       if (file === claudeBin && args[0] === "auth") return behaviour.claudeAuth(file, args, opts);
+      if (file === dockerPath && args[0] === "--version") return behaviour.dockerVersion(file, args, opts);
+      if (file === dockerPath && args[0] === "info") return behaviour.dockerInfo(file, args, opts);
       return behaviour.tmux(file, args, opts);
     },
-    findExecutable: (name) => (name === "tmux" ? tmuxPath : undefined),
+    findExecutable: (name) => (name === "tmux" ? tmuxPath : name === "docker" ? dockerPath : undefined),
     claudeBin,
     projectsDir,
     user: () => ({ name: "pi", home: "/home/pi" }),
@@ -69,10 +72,13 @@ beforeEach(async () => {
   claudeBin = tempExecutable();
   projectsDir = tempProjectsDir();
   tmuxPath = "/usr/bin/tmux";
+  dockerPath = undefined;
   behaviour = {
     tmux: ok("tmux 3.8\n"),
     claudeVersion: ok("2.1.353 (Claude Code)\n"),
     claudeAuth: ok(authJson()),
+    dockerVersion: ok("Docker version 27.0.1, build abc\n"),
+    dockerInfo: ok("27.0.1\n"),
   };
   await start();
   return async () => {
@@ -106,9 +112,55 @@ test("zeigt tmux, Claude, Login und Benutzer", async () => {
   expect(info).toEqual({
     tmux: { installed: true, version: "tmux 3.8", path: "/usr/bin/tmux" },
     claude: { installed: true, version: "2.1.353 (Claude Code)", path: claudeBin },
+    docker: { installed: false, usable: false },
     login: { state: "angemeldet", expiresAt: "2999-01-01T00:00:00.000Z", expired: false },
     user: { name: "pi", home: "/home/pi", projectsDir, projectsDirExists: true },
   });
+});
+
+test("Docker nicht installiert: kein docker-Prozess", async () => {
+  const info = await host();
+  expect(info.docker).toEqual({ installed: false, usable: false });
+  expect(calls.filter((c) => c.file.includes("docker"))).toEqual([]);
+});
+
+test("Docker nutzbar: Version, Pfad und docker info", async () => {
+  dockerPath = "/usr/bin/docker";
+  const info = await host();
+  expect(info.docker).toEqual({ installed: true, version: "Docker version 27.0.1, build abc", path: "/usr/bin/docker", usable: true });
+  expect(calls).toContainEqual({ file: "/usr/bin/docker", args: ["info", "--format", "{{.ServerVersion}}"] });
+});
+
+test("Docker installiert, aber nicht nutzbar: Berechtigung, Dienst, Zeitlimit, Unbekanntes", async () => {
+  dockerPath = "/usr/bin/docker";
+  behaviour.dockerInfo = fail({ code: 1, stderr: "permission denied while trying to connect to the Docker daemon socket" });
+  expect((await host()).docker).toMatchObject({ installed: true, usable: false, hintCode: "dockerPermission" });
+});
+
+test("Docker-Dienst nicht erreichbar", async () => {
+  dockerPath = "/usr/bin/docker";
+  behaviour.dockerInfo = fail({ code: 1, stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" });
+  expect((await host()).docker).toMatchObject({ usable: false, hintCode: "dockerDaemon" });
+});
+
+test("Docker info hängt: Zeitlimit zählt als Dienst nicht erreichbar", async () => {
+  dockerPath = "/usr/bin/docker";
+  behaviour.dockerInfo = fail({ killed: true, signal: "SIGTERM" });
+  expect((await host()).docker).toMatchObject({ usable: false, hintCode: "dockerDaemon" });
+});
+
+test("Docker mit unbekanntem Fehler: dockerOther, kein Rohtext in der Antwort", async () => {
+  dockerPath = "/usr/bin/docker";
+  behaviour.dockerInfo = fail({ code: 1, stderr: "boom geheim" });
+  const info = await host();
+  expect(info.docker).toMatchObject({ usable: false, hintCode: "dockerOther" });
+  expect(JSON.stringify(info)).not.toContain("geheim");
+});
+
+test("classifyDockerError ordnet Fehlertexte zu", () => {
+  expect(classifyDockerError("Got permission denied while trying")).toBe("dockerPermission");
+  expect(classifyDockerError("Cannot connect to the Docker daemon")).toBe("dockerDaemon");
+  expect(classifyDockerError("irgendwas")).toBe("dockerOther");
 });
 
 test("Prozesse werden nur mit Argumentlisten gestartet, nie über eine Shell", async () => {
