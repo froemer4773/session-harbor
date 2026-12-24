@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_TEMPLATES } from "./dockerDefaults.js";
+import { DockerJobs, type JobView } from "./dockerJobs.js";
+import { FakeDocker } from "./testSupport.js";
+
+const tpl = (id: string) => DEFAULT_TEMPLATES.find((t) => t.id === id)!;
+const KEY = "ssh-ed25519 AAAAFAKEKEY app@example.com";
+
+function setup(opts?: ConstructorParameters<typeof DockerJobs>[0]) {
+  const jobs = new DockerJobs(opts);
+  const driver = new FakeDocker();
+  const logs: string[] = [];
+  const log = (msg: string, extra?: object) => void logs.push(extra ? `${msg} ${JSON.stringify(extra)}` : msg);
+  const start = (template = tpl("client-host"), hostKey = "h1", d: FakeDocker = driver) =>
+    jobs.start({ hostKey, template, driver: d, publicKey: async () => KEY, log });
+  return { jobs, driver, logs, start };
+}
+
+/** Wartet (nur mit Mikrotasks und winzigen Timern), bis der Auftrag fertig oder fehlerhaft ist. */
+async function finished(jobs: DockerJobs, hostKey: string, jobId: string): Promise<JobView> {
+  for (let i = 0; i < 500; i++) {
+    const peek = jobs.peek(hostKey, jobId);
+    if (peek && (peek.state === "done" || peek.state === "error")) return jobs.get(hostKey, jobId)!;
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  throw new Error("Auftrag wurde nicht fertig");
+}
+const idOf = (r: { jobId: string } | { busy: true }) => {
+  if (!("jobId" in r)) throw new Error("busy");
+  return r.jobId;
+};
+
+describe("DockerJobs", () => {
+  it("client-host: Ablauf mit Schlüssel, ohne secret", async () => {
+    const { jobs, driver, start } = setup();
+    const id = idOf(start());
+    const v = await finished(jobs, "h1", id);
+    expect(v.state).toBe("done");
+    expect(v.secret).toBeUndefined();
+    expect(v.container?.name).toBe("sh-client-host");
+    expect(v.container?.ports).toEqual([{ container: 22, host: expect.any(Number) }]);
+    const names = driver.calls.map((c) => c.split(":")[0]);
+    expect(names).toEqual(["nameTaken", "build", "run", "hostPorts", "exec"]);
+    expect(driver.inputs[0]).toMatchObject({
+      argv: ["sh", "-c", "umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"],
+      user: "pi",
+      input: KEY + "\n",
+    });
+    expect(v.lines.length).toBeGreaterThan(0);
+  });
+
+  it("pi-os: Passwort nur beim ersten get, nie in calls oder Log", async () => {
+    const { jobs, driver, logs, start } = setup();
+    const id = idOf(start(tpl("pi-os")));
+    const v = await finished(jobs, "h1", id);
+    expect(v.state).toBe("done");
+    expect(v.secret?.user).toBe("pi");
+    const pw = v.secret!.password;
+    expect(pw).toHaveLength(20);
+    expect(jobs.get("h1", id)?.secret).toBeUndefined();
+    expect(driver.inputs[0]).toMatchObject({ argv: ["chpasswd"], input: `pi:${pw}\n` });
+    expect(driver.inputs[0]!.user).toBeUndefined();
+    expect(driver.calls.join("\n")).not.toContain(pw);
+    expect(JSON.stringify(driver.inputs.map((i) => i.argv))).not.toContain(pw);
+    expect(logs.join("\n")).not.toContain(pw);
+    expect(logs.length).toBeGreaterThan(0);
+  });
+
+  it("Passwort-Schritt vor dem Schlüssel-Schritt, wenn beide gesetzt sind", async () => {
+    const { jobs, driver, start } = setup();
+    const t = { ...tpl("pi-os"), sshKeyUser: "pi" };
+    const v = await finished(jobs, "h1", idOf(start(t)));
+    expect(v.state).toBe("done");
+    expect(driver.inputs.map((i) => i.argv[0])).toEqual(["chpasswd", "sh"]);
+    expect(v.secret?.password).toHaveLength(20);
+  });
+
+  it("fremder Container mit gleichem Namen: nameTaken, nichts angefasst", async () => {
+    const { jobs, driver, start } = setup();
+    driver.seed({ name: "sh-client-host" });
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v).toMatchObject({ state: "error", code: "docker.nameTaken" });
+    expect(driver.calls.some((c) => /^(build|run|remove)/.test(c))).toBe(false);
+  });
+
+  it("exec scheitert: Container wird entfernt", async () => {
+    const { jobs, driver, start } = setup();
+    driver.failAt = "exec";
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v).toMatchObject({ state: "error", code: "docker.failed" });
+    const removes = driver.calls.filter((c) => c.startsWith("remove:"));
+    expect(removes).toHaveLength(1);
+    expect(driver.containers).toHaveLength(0);
+  });
+
+  it("hostPorts scheitert: Container wird entfernt", async () => {
+    const { jobs, driver, start } = setup();
+    driver.failAt = "hostPorts";
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v.state).toBe("error");
+    expect(driver.calls.filter((c) => c.startsWith("remove:"))).toHaveLength(1);
+  });
+
+  it("Fehler beim Aufräumen werden nur geloggt, Original-Code bleibt", async () => {
+    const { jobs, driver, logs, start } = setup();
+    driver.failAt = "exec";
+    driver.remove = async () => {
+      throw new Error("kaputt");
+    };
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v).toMatchObject({ state: "error", code: "docker.failed" });
+    expect(logs.join("\n")).toContain("cleanup");
+  });
+
+  it("run scheitert: kein remove, Fehler", async () => {
+    const { jobs, driver, start } = setup();
+    driver.failAt = "run";
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v.state).toBe("error");
+    expect(driver.calls.some((c) => c.startsWith("remove"))).toBe(false);
+  });
+
+  it("zweiter start derselben Vorlage und Hosts: busy; andere laufen parallel", async () => {
+    const { jobs, driver, start } = setup();
+    driver.hold();
+    const a = idOf(start());
+    expect(start()).toEqual({ busy: true });
+    const other = new FakeDocker();
+    const b = start(tpl("client-host"), "h2", other);
+    expect("jobId" in b).toBe(true);
+    const c = start(tpl("pi-os"));
+    expect("jobId" in c).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(jobs.get("h1", a)?.state).toBe("building");
+    driver.release();
+    await finished(jobs, "h1", a);
+    expect(driver.calls.filter((c) => c === "run").length).toBe(2); // client-host + pi-os, je einmal
+    // nach Ende wieder startbar (Name ist dann aber belegt)
+    const again = start();
+    expect("jobId" in again).toBe(true);
+  });
+
+  it("get mit falschem hostKey liefert undefined", async () => {
+    const { jobs, start } = setup();
+    const id = idOf(start());
+    await finished(jobs, "h1", id);
+    expect(jobs.get("h2", id)).toBeUndefined();
+    expect(jobs.get("h1", "gibt-es-nicht")).toBeUndefined();
+  });
+
+  it("Auftrag wird nach ttlMs vergessen", async () => {
+    let t = 1000;
+    const { jobs, start } = setup({ ttlMs: 600_000, now: () => t });
+    const id = idOf(start());
+    await finished(jobs, "h1", id);
+    t += 600_001;
+    expect(jobs.get("h1", id)).toBeUndefined();
+  });
+
+  it("lines hält nur die letzten 20 Zeilen", async () => {
+    const { jobs, driver, start } = setup();
+    driver.build = async (_tag, _df, onLine) => {
+      for (let i = 1; i <= 35; i++) onLine(`z${i}`);
+    };
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v.lines).toHaveLength(20);
+    expect(v.lines[0]).toBe("z16");
+    expect(v.lines[19]).toBe("z35");
+  });
+
+  it("Build-Warteschlange voll: docker.busy", async () => {
+    const { jobs, driver, start } = setup({ maxBuilds: 1 });
+    driver.hold();
+    // 1 laufender Build + 4 wartende; der sechste scheitert (verschiedene Hosts, damit kein busy je Vorlage greift)
+    const ids = [1, 2, 3, 4, 5, 6].map((n) => idOf(start(tpl("client-host"), `h${n}`)));
+    const v = await finished(jobs, "h6", ids[5]!);
+    expect(v).toMatchObject({ state: "error", code: "docker.busy" });
+    expect(driver.calls.filter((c) => c.startsWith("build")).length).toBe(1);
+    driver.release();
+  });
+
+  it("Fehlercode aus DockerError wird übernommen", async () => {
+    const { jobs, driver, start } = setup();
+    const { DockerError } = await import("./dockerDriver.js");
+    driver.nameTaken = async () => {
+      throw new DockerError("docker.unreachable", "weg");
+    };
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v).toMatchObject({ state: "error", code: "docker.unreachable" });
+  });
+});
