@@ -130,8 +130,8 @@ describe("DockerJobs", () => {
     expect("jobId" in b).toBe(true);
     const c = start(tpl("pi-os"));
     expect("jobId" in c).toBe(true);
-    await new Promise((r) => setTimeout(r, 5));
-    expect(jobs.get("h1", a)?.state).toBe("building");
+    for (let i = 0; i < 500 && jobs.peek("h1", a)?.state !== "building"; i++) await new Promise((r) => setTimeout(r, 1));
+    expect(jobs.peek("h1", a)?.state).toBe("building");
     driver.release();
     await finished(jobs, "h1", a);
     expect(driver.calls.filter((c) => c === "run").length).toBe(2); // client-host + pi-os, je einmal
@@ -187,5 +187,38 @@ describe("DockerJobs", () => {
     };
     const v = await finished(jobs, "h1", idOf(start()));
     expect(v).toMatchObject({ state: "error", code: "docker.unreachable" });
+  });
+
+  it("Standard: genau zwei Builds gleichzeitig, der dritte wartet", async () => {
+    const jobs = new DockerJobs();
+    const driver = new FakeDocker();
+    const logs: string[] = [];
+    const log = (m: string) => void logs.push(m);
+    const third = { ...tpl("client-host"), id: "dritte", containerName: "sh-dritte" };
+    const list = [tpl("client-host"), tpl("pi-os"), third];
+    driver.hold();
+    const ids = list.map((template, n) => idOf(jobs.start({ hostKey: `h${n}`, template, driver, publicKey: async () => KEY, log })));
+    const builds = () => driver.calls.filter((c) => c.startsWith("build")).length;
+    for (let i = 0; i < 500 && builds() < 2; i++) await new Promise((r) => setTimeout(r, 1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(builds()).toBe(2);
+    driver.release();
+    for (const [n, id] of ids.entries()) expect((await finished(jobs, `h${n}`, id)).state).toBe("done");
+    expect(builds()).toBe(3);
+  });
+
+  it("höchstens 200 Aufträge: ältester beendeter fliegt raus", async () => {
+    const { jobs, driver } = setup();
+    const t = { ...tpl("client-host"), source: { kind: "image" as const, image: "x:1" }, sshKeyUser: undefined, containerName: "sh-x" };
+    const ids: string[] = [];
+    for (let n = 0; n < 201; n++) {
+      driver.containers = [];
+      const id = idOf(jobs.start({ hostKey: `h${n}`, template: t, driver, publicKey: async () => KEY, log: () => {} }));
+      ids.push(id);
+      await finished(jobs, `h${n}`, id);
+    }
+    expect(jobs.peek("h0", ids[0]!)).toBeUndefined();
+    expect(jobs.peek("h200", ids[200]!)?.state).toBe("done");
+    expect(jobs.peek("h1", ids[1]!)?.state).toBe("done");
   });
 });

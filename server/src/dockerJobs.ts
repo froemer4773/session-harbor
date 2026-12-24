@@ -25,6 +25,7 @@ interface Job {
 }
 
 const MAX_LINES = 20;
+const MAX_JOBS = 200;
 const SSH_KEY_SCRIPT = "umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys";
 
 export interface StartArgs {
@@ -57,7 +58,7 @@ export class DockerJobs {
   private readonly now: () => number;
 
   constructor(opts: { maxBuilds?: number; ttlMs?: number; now?: () => number } = {}) {
-    this.builds = new Limiter(opts.maxBuilds ?? 1, 4);
+    this.builds = new Limiter(opts.maxBuilds ?? 2, 4);
     this.ttlMs = opts.ttlMs ?? 600_000;
     this.now = opts.now ?? Date.now;
   }
@@ -70,6 +71,7 @@ export class DockerJobs {
     const job: Job = { hostKey: args.hostKey, key, createdAt: this.now(), view: { state: "starting", lines: [] } };
     this.jobs.set(jobId, job);
     this.running.add(key);
+    this.trim();
     // Abgekoppelt: run fängt alle Fehler selbst, das letzte catch verhindert eine unbehandelte Ablehnung.
     void this.run(job, args)
       .catch(() => {
@@ -100,6 +102,14 @@ export class DockerJobs {
     this.sweep();
     const job = this.jobs.get(jobId);
     return job && job.hostKey === hostKey ? job : undefined;
+  }
+
+  /** Hält höchstens MAX_JOBS Aufträge: wirft die ältesten beendeten weg, laufende nie. */
+  private trim() {
+    for (const [id, j] of this.jobs) {
+      if (this.jobs.size <= MAX_JOBS) break;
+      if (j.view.state === "done" || j.view.state === "error") this.jobs.delete(id);
+    }
   }
 
   private sweep() {
