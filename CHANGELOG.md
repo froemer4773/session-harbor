@@ -6,6 +6,13 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.130] – 2026-12-24
+
+### Sicherheit
+Letzte Punkte aus dem Sicherheits-Audit:
+- Eine Anmeldung verfällt jetzt nach 7 Tagen ohne Nutzung (bisher fest 14 Tage ab der Anmeldung); die Grenze von 14 Tagen bleibt. Ein offenes Terminal hält die Sitzung am Leben. Sitzungen, die vor dem Update länger als 7 Tage zurückliegen, melden sich einmal ab.
+- Host scannen (Fingerabdruck abrufen) und Host löschen verlangen wie Anlegen und Ändern eine frische Bestätigung.
+
 ## [1.1.126] – 2026-12-24
 
 ### Sicherheit

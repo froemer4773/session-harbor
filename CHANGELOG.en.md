@@ -6,6 +6,13 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.130] – 2026-12-24
+
+### Security
+Last items from the security audit:
+- A login now expires after 7 days without use (before: a fixed 14 days from login); the 14-day limit stays. An open terminal keeps the session alive. Sessions started more than 7 days before the update sign out once.
+- Scanning a host (fetching the fingerprint) and deleting a host now require a fresh confirmation, like adding and editing.
+
 ## [1.1.126] – 2026-12-24
 
 ### Security
