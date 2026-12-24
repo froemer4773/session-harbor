@@ -6,6 +6,12 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.111] – 2026-12-24
+
+### Added
+- The host check detects Docker, on the Pi and on remote hosts. "Usable" means `docker info` works for the app's user (program present, service running, permission fine). The host header shows "Docker ✓" or "Docker ✗ not usable" (no chip without Docker); the details show version, path and, if something is wrong, the reason with a hint (group `docker`, start the service).
+- Hosts with usable Docker get a "Docker" tab. For now it is an empty scaffold; container management follows later.
+
 ## [1.1.104] – 2026-12-24
 
 ### Changed
