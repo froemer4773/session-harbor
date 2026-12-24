@@ -42,6 +42,15 @@ const find = async (cid: string) => (await driver.list()).find((c) => c.id === c
 
 let containerId: string | undefined;
 try {
+  // Reste früherer, abgebrochener Läufe (Vorlagen-ID `check-*` mit Marker) wegräumen; echte Container nie anfassen.
+  await step("Aufräumen früherer Läufe", async () => {
+    for (const c of await driver.list()) {
+      if (!c.managed || !c.templateId?.startsWith("check-")) continue;
+      await driver.remove(c.id);
+      ok(`Aufräumen: Rest ${c.name} eines früheren Laufs entfernt`);
+    }
+  });
+
   if (await driver.nameTaken(containerName)) {
     console.log(`FEHLER Containername ${containerName} ist schon belegt, Abbruch ohne Änderung`);
     process.exit(1);
@@ -49,7 +58,14 @@ try {
 
   await step("list", async () => {
     const all = await driver.list();
-    expect(all.every((c) => c.managed === false), `list: ${all.length} vorhandene Container, keiner als verwaltet markiert`);
+    // Container echter Vorlagen (Vorlagen-ID ohne Präfix `check-`) sind erwartet und werden ignoriert; fremde bleiben unmarkiert.
+    const foreign = all.filter((c) => !c.managed);
+    const real = all.filter((c) => c.managed && !c.templateId?.startsWith("check-"));
+    expect(
+      foreign.every((c) => c.templateId === undefined),
+      `list: ${all.length} vorhandene Container (${foreign.length} fremde ohne Marker, ${real.length} verwaltete)`,
+    );
+    expect(!all.some((c) => c.managed && c.templateId?.startsWith("check-")), "list: keine Reste früherer Prüfläufe");
   });
 
   await step("build", async () => {
@@ -113,6 +129,11 @@ try {
 
   await step("removeImage", async () => {
     expect(await driver.removeImage(tag), "removeImage: Wegwerf-Image entfernt");
+  });
+
+  await step("Aufräumen geprüft", async () => {
+    const left = (await driver.list()).filter((c) => c.templateId === id || c.name === containerName);
+    expect(left.length === 0, "list: kein Container der Prüfung bleibt zurück");
   });
 
   await step("build (Client-Host)", async () => {

@@ -6,6 +6,14 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [Unveröffentlicht]
+
+### Hinzugefügt
+- Docker-Verwaltung: Der Reiter „Docker“ eines Hosts mit nutzbarem Docker legt Test-Container aus Vorlagen an (eingebaut: „Pi OS (systemd)“ und „Client-Host (nur SSH)“), listet sie mit Status und Ports und stoppt, startet neu und entfernt sie, auf Wunsch samt Image. Die Vorlagen lassen sich in den Einstellungen bearbeiten und zurücksetzen. Ein Einmal-Passwort erscheint nur einmal und wird nicht gespeichert; ein Container mit SSH lässt sich direkt als Host hinzufügen.
+- Die App verwaltet nur Container mit ihrer Markierung und prüft sie vor jeder Aktion frisch; fremde Container erscheinen ohne Knöpfe. Zusatzoptionen laufen ohne Shell durch eine Tabelle aller Optionen von `docker run`, gefährliche werden vor dem Start gewarnt.
+- Vorlagen speichern und zurücksetzen sowie einen Container starten und entfernen verlangen eine frische Bestätigung.
+- `npm run docker-check -w server` prüft den Docker-Treiber auf dem Pi mit einem Wegwerf-Container.
+
 ## [1.1.134] – 2026-12-24
 
 ### Dokumentation

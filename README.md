@@ -397,6 +397,20 @@ Die Prüfung nutzt `claude auth status --json` und übernimmt nur, ob angemeldet
 
 Unten in der Seitenleiste (Handy: Tab „Profil“): der **Anmeldename** (änderbar, die App verlangt dafür eine erneute Bestätigung; Passkeys und Passwort bleiben gültig), **Passwort ändern** (nur im Modus `password`), **Passkeys** und **Abmelden**.
 
+## Docker-Container zum Testen
+
+Hat ein Host nutzbares Docker (der Benutzer der App steht in der Gruppe `docker`, die Host-Details zeigen „Docker ✓“), erscheint auf seiner Seite der Reiter **Docker**. Dort startest du Test-Container aus Vorlagen, siehst sie mit Status und Ports und kannst sie stoppen, neu starten und entfernen (auf Wunsch samt Image). Zwei Vorlagen sind eingebaut:
+
+- **Pi OS (systemd):** Nachbau eines frisch installierten Raspberry Pi OS Lite mit SSH, Benutzer `pi` und sudo. Zum Ausprobieren der Installation von SessionHarbor, ohne einen echten Pi anzufassen. Der Container ist privilegiert (systemd braucht das) und lauscht auf allen Schnittstellen des Hosts.
+- **Client-Host (nur SSH):** ein minimaler Debian-Host mit SSH, in den der Schlüssel der App schon eingetragen ist. Mit „Als Host hinzufügen“ kannst du ihn danach direkt als Fremdhost einrichten.
+
+Vorlagen (Dockerfile oder Image, Ports, Umgebung, Zusatzoptionen) änderst du unter Einstellungen → Docker; „Zurücksetzen“ stellt die zwei eingebauten wieder her. Gefährliche Zusatzoptionen (zum Beispiel `--privileged` oder `-v`) zeigt die App vor dem Start mit Warnung, zusammen mit dem vollständigen Befehl.
+
+- Wo eine Vorlage ein Passwort setzt, erscheint es **einmal** nach dem Start und wird nirgends gespeichert. Kopiere es sofort.
+- Vorlagen speichern, zurücksetzen, einen Container starten und entfernen verlangen eine erneute Bestätigung (Passwort oder Passkey). Stoppen und Neustarten nicht.
+- Die App verwaltet nur Container, die sie selbst angelegt hat (sie trägt eine Markierung). Andere Container auf dem Host siehst du in der Liste, aber ohne Knöpfe.
+- Docker-Zugriff ist Root-Zugriff auf den Host. Lies dazu [SECURITY.md](SECURITY.md).
+
 ## Sicherung
 
 Auf der Host-Seite im Reiter „Sicherung“, jeweils für diesen Host:
