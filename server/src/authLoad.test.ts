@@ -63,3 +63,10 @@ test("Zähler je Adresse: ein erfolgreicher Login ändert ihn nicht und die Pers
   const ok = await login("alice", "192.0.2.50", PASSWORD);
   expect(ok.statusCode).toBe(200);
 });
+
+test("Abgewiesene Anfragen (Limiter voll) zählen nicht als Fehlversuche des Ziels", { timeout: 30_000 }, async () => {
+  const res = await Promise.all(Array.from({ length: 30 }, (_, i) => login("alice", `203.0.113.${i + 1}`)));
+  expect(res.filter((r) => r.statusCode === 429).length).toBe(22); // nur 8 wurden geprüft
+  // Gezählt sind höchstens die 8 geprüften Versuche (Grenze je Name: 20), die Person kommt hinein.
+  expect((await login("alice", "192.0.2.50", PASSWORD)).statusCode).toBe(200);
+});

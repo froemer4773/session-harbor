@@ -16,6 +16,11 @@ export class Limiter {
     private readonly maxQueue: number,
   ) {}
 
+  /** Wahr, wenn ein weiterer Aufruf von `run` sofort `LimiterFull` würfe. */
+  full(): boolean {
+    return this.running >= this.maxConcurrent && this.waiting.length >= this.maxQueue;
+  }
+
   async run<T>(fn: () => Promise<T>): Promise<T> {
     if (this.running >= this.maxConcurrent) {
       if (this.waiting.length >= this.maxQueue) throw new LimiterFull();

@@ -179,6 +179,9 @@ export async function registerAuth(app: FastifyInstance, db: DatabaseSync, opts:
       if (lockout.isLocked(key) || lockout.isLocked(userKey, MAX_FAILURES_PER_USER) || lockout.isLocked(ipKey, MAX_ATTEMPTS_PER_IP)) {
         return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       }
+      // Ist die Prüfung ausgelastet, wird abgewiesen, ohne den Versuch zu zählen: nichts wurde geprüft, und fremde Fluten
+      // sollen die Sperre eines Namens oder einer Adresse nicht füllen. (Kein await zwischen dieser Prüfung und run.)
+      if (loginLimiter.full()) return sendError(reply, 429, "common.tooManyAttempts", "Too many attempts. Please try again later.");
       // Den Versuch sofort vormerken (vor dem langsamen Prüfen), sonst könnten viele gleichzeitige Anfragen die Sperre
       // unterlaufen. Bei Erfolg wird die Vormerkung wieder gelöscht.
       lockout.recordFailure(key);
