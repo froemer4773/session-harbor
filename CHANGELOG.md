@@ -6,6 +6,11 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.134] – 2026-12-24
+
+### Dokumentation
+- Der Abschnitt zu den Sicherheitsprüfungen in README und SECURITY.md ist auf wenige Sätze gekürzt, ohne Einzelheiten zu behobenen Befunden oder zum Umfang der Prüfungen.
+
 ## [1.1.132] – 2026-12-24
 
 ### Dokumentation
