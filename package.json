@@ -9,6 +9,7 @@
     "version": "node scripts/version.mjs",
     "build": "node scripts/version.mjs && npm run build -w web && npm run build -w server",
     "check": "npm run check -w server && npm run check -w web",
+    "pretest": "node scripts/require-node.mjs",
     "test": "npm run test -w server && npm run test -w web",
     "start": "node server/dist/index.js",
     "doctor": "bash scripts/doctor.sh"
