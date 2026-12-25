@@ -6,7 +6,7 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
-## [Unveröffentlicht]
+## [1.1.161] – 2026-12-25
 
 ### Hinzugefügt
 - Neue eingebaute Docker-Vorlage „Server-OS (systemd, leer)“: dasselbe Image wie die Pi-OS-Vorlage, aber nur mit SSH und ohne Port 3100.
