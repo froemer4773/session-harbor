@@ -1,8 +1,9 @@
 import type { HostCheck } from "./Host";
+import type { Key } from "./i18n";
 
 // Rechnet die Prüfung eines Hosts in die Angaben der Dashboard-Zeile um (reine Funktionen, ohne Oberfläche).
 
-export type Chip = { kind: "claude" | "docker"; value: string; dim: boolean; labelKey: string; count?: number };
+export type Chip = { kind: "claude" | "docker"; value: string; dim: boolean; labelKey: Key; count?: number };
 
 export interface HostFacts {
   /** Prüfung des Hosts: undefined = läuft noch, null = fehlgeschlagen (Netz). */

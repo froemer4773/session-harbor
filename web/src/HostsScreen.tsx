@@ -146,7 +146,7 @@ function HostRow({ host, facts, sessionsRunning, detail }: { host: HostEntry; fa
           <span className="host-title">
             <span className="session-name">{host.name}</span>
             {chips.map((c) => {
-              const label = t(c.labelKey as never, { count: c.count ?? 0 });
+              const label = t(c.labelKey, { count: c.count ?? 0 });
               return (
                 <span key={c.kind} className={`host-chip${c.dim ? " is-dim" : ""}`} title={label} aria-label={label}>
                   <Ico name={c.kind} />

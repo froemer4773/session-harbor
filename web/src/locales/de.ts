@@ -192,7 +192,6 @@ export const de: Record<Key, string> = {
   "hostsScreen.add": "Host hinzufügen",
   "hostsScreen.hosts": "Hosts",
   "hostsScreen.thisPi": "Dieser Pi",
-  "hostsScreen.viaSsh": "{target} · per SSH",
   "hostsScreen.cores.one": "{count} Kern",
   "hostsScreen.cores.other": "{count} Kerne",
   "hostsScreen.ram": "{gb} GB RAM",

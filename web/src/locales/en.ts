@@ -191,7 +191,6 @@ export const en = {
   "hostsScreen.add": "Add host",
   "hostsScreen.hosts": "Hosts",
   "hostsScreen.thisPi": "This Pi",
-  "hostsScreen.viaSsh": "{target} · via SSH",
   "hostsScreen.cores.one": "{count} core",
   "hostsScreen.cores.other": "{count} cores",
   "hostsScreen.ram": "{gb} GB RAM",

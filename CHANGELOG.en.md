@@ -6,6 +6,16 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.165] – 2026-12-25
+
+### Fixed
+- The host row shows a dimmed "?" instead of "0" when the state of the sessions is unknown (list not loaded yet or a remote host not responding).
+- The host row queries each host at most once at a time; a hanging remote host no longer piles up SSH calls, and an older answer no longer overwrites a newer one.
+
+### Changed
+- Development: `npm test` forces `NODE_ENV=test` (the WebSocket tests failed with `NODE_ENV=production` in the shell) and stops with a clear message on Node below 22.12.
+- Cleanup: an unused translation string, a double read of the device model, and the chip text keys are now type-checked.
+
 ## [1.1.162] – 2026-12-25
 
 ### Changed

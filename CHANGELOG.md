@@ -6,6 +6,16 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.165] – 2026-12-25
+
+### Behoben
+- Die Hostzeile zeigt bei unbekanntem Stand der Sessions (Liste noch nicht geladen oder Fremdhost antwortet nicht) ein gedämpftes „?“ statt „0“.
+- Die Hostzeile fragt jeden Host höchstens einmal zugleich ab; ein hängender Fremdhost stapelt keine SSH-Aufrufe mehr, und eine ältere Antwort überschreibt keine neuere.
+
+### Geändert
+- Entwicklung: `npm test` erzwingt `NODE_ENV=test` (die WebSocket-Tests scheiterten mit `NODE_ENV=production` in der Shell) und bricht mit Node unter 22.12 mit einer klaren Meldung ab.
+- Aufgeräumt: ein ungenutzter Übersetzungstext, doppeltes Lesen des Gerätemodells, die Schlüssel der Chip-Texte sind jetzt typgeprüft.
+
 ## [1.1.162] – 2026-12-25
 
 ### Geändert

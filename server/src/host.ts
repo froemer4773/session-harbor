@@ -68,7 +68,7 @@ function readText(file: string): string | undefined {
 export function localHardware(): Hardware {
   const osName = readText("/etc/os-release")?.match(/^PRETTY_NAME=(.*)$/m)?.[1]?.replace(/^"|"$/g, "");
   return cleanHardware({
-    ...(readText("/proc/device-tree/model") !== undefined ? { model: readText("/proc/device-tree/model")! } : {}),
+    model: readText("/proc/device-tree/model"),
     ...(osName ? { os: osName } : {}),
     cores: cpus().length,
     memMb: Math.round(totalmem() / 1048576),
