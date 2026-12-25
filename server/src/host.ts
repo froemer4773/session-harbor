@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
-import { userInfo } from "node:os";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { cpus, totalmem, userInfo } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { FastifyInstance } from "fastify";
@@ -24,6 +24,55 @@ export interface HostDeps {
   claudeBin: string;
   projectsDir: string;
   user(): { name: string; home: string };
+  /** Hardware dieses Hosts (Modell, Betriebssystem, Kerne, RAM); fehlt in Tests. */
+  hardware?(): Hardware;
+}
+
+/** Größe des Hosts für die Anzeige im Dashboard. Jedes Feld nur, wenn es sich lesen ließ. */
+export interface Hardware {
+  /** Gerätemodell (nur wo das System eines meldet, z. B. Raspberry Pi). */
+  model?: string;
+  /** Betriebssystem, z. B. „Debian GNU/Linux 12 (bookworm)“. */
+  os?: string;
+  cores?: number;
+  memMb?: number;
+}
+
+/** Macht aus den Rohwerten einer Abfrage eine bereinigte Hardware-Angabe (kürzt, verwirft Unsinn). */
+export function cleanHardware(raw: { model?: string; os?: string; cores?: string | number; memKb?: string | number; memMb?: number }): Hardware {
+  const text = (v: string | undefined) => {
+    const t = v?.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100);
+    return t ? t : undefined;
+  };
+  const int = (v: string | number | undefined, max: number) => {
+    const n = typeof v === "number" ? v : v === undefined || !/^\d+$/.test(v.trim()) ? NaN : Number(v);
+    return Number.isInteger(n) && n > 0 && n <= max ? n : undefined;
+  };
+  const model = text(raw.model);
+  const os = text(raw.os);
+  const cores = int(raw.cores, 4096);
+  const kb = int(raw.memKb, 2 ** 40);
+  const memMb = raw.memMb !== undefined ? int(raw.memMb, 2 ** 30) : kb !== undefined ? Math.round(kb / 1024) : undefined;
+  return { ...(model ? { model } : {}), ...(os ? { os } : {}), ...(cores ? { cores } : {}), ...(memMb ? { memMb } : {}) };
+}
+
+function readText(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Liest die Hardware dieses Rechners (nur Lesen, keine Befehle). */
+export function localHardware(): Hardware {
+  const osName = readText("/etc/os-release")?.match(/^PRETTY_NAME=(.*)$/m)?.[1]?.replace(/^"|"$/g, "");
+  return cleanHardware({
+    ...(readText("/proc/device-tree/model") !== undefined ? { model: readText("/proc/device-tree/model")! } : {}),
+    ...(osName ? { os: osName } : {}),
+    cores: cpus().length,
+    memMb: Math.round(totalmem() / 1048576),
+  });
 }
 
 export type DockerHint = "dockerPermission" | "dockerDaemon" | "dockerOther";
@@ -37,6 +86,8 @@ export interface HostInfo {
   docker: { installed: boolean; version?: string; path?: string; usable: boolean; hintCode?: DockerHint };
   login: { state: LoginState; expiresAt?: string; expired?: boolean; hint?: string; hintCode?: string };
   user: { name: string; home: string; projectsDir: string; projectsDirExists: boolean };
+  /** Größe des Hosts; fehlt, wenn nichts zu lesen war. */
+  hardware?: Hardware;
 }
 
 function isExecutable(file: string): boolean {
@@ -82,6 +133,7 @@ export function realHostDeps(cfg: { claudeBin: string; projectsDir: string }): H
       const u = userInfo();
       return { name: u.username, home: u.homedir };
     },
+    hardware: localHardware,
   };
 }
 
@@ -180,6 +232,7 @@ export async function collectHostInfo(deps: HostDeps): Promise<HostInfo> {
   ]);
 
   const u = deps.user();
+  const hardware = deps.hardware?.() ?? {};
   return {
     tmux: { installed: !!tmuxPath, ...(tmuxVersion ? { version: tmuxVersion } : {}), ...(tmuxPath ? { path: tmuxPath } : {}) },
     claude: { installed: claudeInstalled, ...(claudeVersion ? { version: claudeVersion } : {}), path: deps.claudeBin },
@@ -188,6 +241,7 @@ export async function collectHostInfo(deps: HostDeps): Promise<HostInfo> {
       : { installed: false, usable: false },
     login,
     user: { name: u.name, home: u.home, projectsDir: deps.projectsDir, projectsDirExists: existsSync(deps.projectsDir) },
+    ...(Object.keys(hardware).length ? { hardware } : {}),
   };
 }
 

@@ -6,6 +6,12 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.162] – 2026-12-25
+
+### Geändert
+- Die Hostzeile im Dashboard zeigt hinter dem Namen ein Claude-Code-Symbol mit der Zahl der laufenden Sessions und ein Docker-Symbol mit der Zahl der laufenden Container. Darunter stehen statt der Sessionzahl Gerät, Betriebssystem, Kerne und Arbeitsspeicher des Hosts (bei Fremdhosts zusätzlich der SSH-Zugang). Fehlt Claude Code, steht ein gedämpftes „–“; Docker erscheint nur, wenn es nutzbar ist; nicht erreichbare Hosts zeigen „?“. Die Werte werden alle 30 Sekunden aktualisiert.
+- Die Host-Prüfung (lokal und per SSH) liefert dafür zusätzlich `hardware` (Modell, Betriebssystem, Kerne, RAM), nur durch Lesen.
+
 ## [1.1.161] – 2026-12-25
 
 ### Hinzugefügt

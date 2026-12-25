@@ -1619,3 +1619,37 @@ code {
 .docker-row-item .session-info {
   min-width: 0;
 }
+
+/* Dashboard: Zählchen hinter dem Hostnamen */
+.host-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.host-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.host-chip .btn-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.host-chip.is-dim {
+  color: var(--muted);
+}
+.host-chip.is-dim .btn-ico {
+  color: var(--muted);
+}
+.host-row.is-down {
+  opacity: 0.85;
+}

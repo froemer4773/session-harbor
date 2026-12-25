@@ -1,7 +1,7 @@
 import { homedir, userInfo } from "node:os";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-import { classifyDockerError, collectHostInfo, parseLogin, type HostDeps, type HostInfo } from "./host.js";
+import { classifyDockerError, cleanHardware, collectHostInfo, parseLogin, type HostDeps, type HostInfo } from "./host.js";
 import {
   DEFAULT_CLAUDE_PATH,
   DEFAULT_PROJECTS_DIR,
@@ -87,6 +87,10 @@ if [ -n "$D" ]; then
   echo "DOCKER_ERR=$(printf '%s' "$DE" | head -n 1 | cut -c1-200)"
 fi
 if [ -d "$P" ]; then echo "PROJ_EXISTS=1"; fi
+echo "HW_MODEL=$(tr -d '\\000' </proc/device-tree/model 2>/dev/null | head -c 100)"
+echo "HW_OS=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null </dev/null | head -n 1 | tr -d '"')"
+echo "HW_CORES=$(nproc 2>/dev/null </dev/null | head -n 1)"
+echo "HW_MEM_KB=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null </dev/null)"
 exit 0
 `;
 
@@ -136,6 +140,7 @@ export function parseRemoteOutput(stdout: string): HostInfo {
   const dockerRc = kv.get("DOCKER_RC");
   // Der Fehlertext des Hosts wird nur einem Code zugeordnet und nie weitergegeben. 124 = Zeitlimit von `timeout`.
   const dockerHint = dockerRc === "124" ? ("dockerDaemon" as const) : classifyDockerError(kv.get("DOCKER_ERR") ?? "");
+  const hardware = cleanHardware({ model: kv.get("HW_MODEL"), os: kv.get("HW_OS"), cores: kv.get("HW_CORES"), memKb: kv.get("HW_MEM_KB") });
   return {
     tmux: { installed: !!tmuxPath, ...(tmuxV ? { version: tmuxV } : {}), ...(tmuxPath ? { path: cut(tmuxPath) } : {}) },
     claude: { installed: claudeInstalled, ...(claudeV ? { version: claudeV } : {}), path: cut(kv.get("CLAUDE_PATH")) ?? `${home}/.local/bin/claude` },
@@ -155,6 +160,7 @@ export function parseRemoteOutput(stdout: string): HostInfo {
       projectsDir: cut(kv.get("PROJ_PATH")) ?? `${home}/tmux_projects`,
       projectsDirExists: kv.get("PROJ_EXISTS") === "1",
     },
+    ...(Object.keys(hardware).length ? { hardware } : {}),
   };
 }
 

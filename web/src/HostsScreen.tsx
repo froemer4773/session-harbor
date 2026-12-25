@@ -1,10 +1,60 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AddHost } from "./AddHost";
 import { goto, hostHome } from "./router";
 import { useT } from "./LanguageContext";
 import { useHosts } from "./useHosts";
 import { useSessions } from "./useSessions";
 import { Ico } from "./BtnIcon";
+import { loadHost, type HostCheck } from "./Host";
+import { listContainers } from "./dockerApi";
+import { hintText } from "./errors";
+import { chipsFor, memGb } from "./hostSummary";
+import type { HostEntry } from "./useHosts";
+
+const REFRESH_MS = 30_000;
+
+type Facts = { check: HostCheck | null; containersRunning?: number };
+
+// Prüfung und Containerzahl je Host, alle 30 s (nur bei sichtbarem Tab). Jeder Host lädt für sich: ein langsamer
+// Fremdhost hält die anderen Zeilen nicht auf. Während einer Aktualisierung bleiben die alten Werte stehen.
+function useHostFacts(hosts: HostEntry[], onUnauthorized: () => void): Record<string, Facts> {
+  const [facts, setFacts] = useState<Record<string, Facts>>({});
+  const unauthorized = useRef(onUnauthorized);
+  unauthorized.current = onUnauthorized;
+  const key = hosts.map((h) => [h.id, h.address, h.port, h.username].join(":")).join("|");
+  useEffect(() => {
+    let cancelled = false;
+    const one = async (id: string) => {
+      const r = await loadHost(id);
+      if (cancelled) return;
+      if (r.kind === "unauthorized") return unauthorized.current();
+      const check = r.kind === "ok" ? r.check : null;
+      setFacts((f) => ({ ...f, [id]: { check, containersRunning: f[id]?.containersRunning } }));
+      if (check && check.connection === "ok" && check.docker.usable) {
+        const c = await listContainers(id, "");
+        if (cancelled) return;
+        const running = c.ok ? c.containers.filter((x) => x.state === "running").length : undefined;
+        setFacts((f) => ({ ...f, [id]: { check, containersRunning: running } }));
+      } else {
+        setFacts((f) => ({ ...f, [id]: { check, containersRunning: undefined } }));
+      }
+    };
+    const all = () => {
+      if (document.hidden) return;
+      for (const h of hosts) void one(h.id);
+    };
+    all();
+    const timer = setInterval(all, REFRESH_MS);
+    document.addEventListener("visibilitychange", all);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", all);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return facts;
+}
 
 // Hostliste: der Pi und die per SSH angebundenen Fremdhosts. Erreichbarkeit zeigt die Host-Seite selbst.
 export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; onUnauthorized: () => void }) {
@@ -20,12 +70,27 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
     setAdding(false);
     if (add) goto("#/hosts");
   };
-  const counts = (hostId: string) => {
-    const own = sessions.filter((s) => s.hostId === hostId);
-    const count = own.length;
-    if (own.some((s) => s.status === "unbekannt")) return t(count === 1 ? "hostsScreen.unknown.one" : "hostsScreen.unknown.other", { count });
-    const running = own.filter((s) => s.status === "läuft").length;
-    return t(count === 1 ? "hostsScreen.counts.one" : "hostsScreen.counts.other", { count, running });
+  const facts = useHostFacts(hosts, onUnauthorized);
+  const runningSessions = (hostId: string) => sessions.filter((x) => x.hostId === hostId && x.status === "läuft").length;
+
+  // Zweite Zeile: Gerät, Betriebssystem, Größe; bei Fremdhosts der Zugang. Nicht erreichbar: der Grund statt der Hardware.
+  const detailLine = (h: HostEntry, check: HostCheck | null | undefined) => {
+    const parts: string[] = [];
+    if (check === null || (check && check.connection !== "ok")) {
+      parts.push(t("hostsScreen.unreachable"));
+    } else if (check) {
+      const hw = check.hardware;
+      if (hw?.model) parts.push(hw.model);
+      if (hw?.os) parts.push(hw.os);
+      if (hw?.cores) parts.push(t(hw.cores === 1 ? "hostsScreen.cores.one" : "hostsScreen.cores.other", { count: hw.cores }));
+      if (hw?.memMb) parts.push(t("hostsScreen.ram", { gb: memGb(hw.memMb) }));
+    }
+    if (h.kind === "local") {
+      if (!parts.length) parts.push(t("hostsScreen.thisPi"));
+    } else {
+      parts.push(`${h.username}@${h.address}:${h.port}`);
+    }
+    return parts.join(" · ");
   };
 
   return (
@@ -43,21 +108,40 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
         <h2>{t("hostsScreen.hosts")}</h2>
         <ul className="session-list">
           {hosts.map((h) => (
-            <li key={h.id} className="session-row">
-              <a className="session-pick" href={hostHome(h)}>
-                <span className="session-info">
-                  <span className="session-name">{h.name}</span>
-                  <span className="session-meta">
-                    {h.kind === "local" ? t("hostsScreen.thisPi") : t("hostsScreen.viaSsh", { target: `${h.username}@${h.address}:${h.port}` })}
-                    {loaded && ` · ${counts(h.id)}`}
-                  </span>
-                </span>
-                <span className="muted">›</span>
-              </a>
-            </li>
+            <HostRow key={h.id} host={h} facts={facts[h.id]} sessionsRunning={loaded ? runningSessions(h.id) : 0} detail={detailLine} />
           ))}
         </ul>
       </section>
     </>
+  );
+}
+
+function HostRow({ host, facts, sessionsRunning, detail }: { host: HostEntry; facts: Facts | undefined; sessionsRunning: number; detail: (h: HostEntry, c: HostCheck | null | undefined) => string }) {
+  const t = useT();
+  const check = facts?.check;
+  const chips = chipsFor({ check, containersRunning: facts?.containersRunning, sessionsRunning });
+  const down = check === null || (!!check && check.connection !== "ok");
+  const why = check && check.connection !== "ok" ? hintText(check.hintCode, check.hint) : undefined;
+  return (
+    <li className={`session-row host-row${down ? " is-down" : ""}`}>
+      <a className="session-pick" href={hostHome(host)} title={why}>
+        <span className="session-info">
+          <span className="host-title">
+            <span className="session-name">{host.name}</span>
+            {chips.map((c) => {
+              const label = t(c.labelKey as never, { count: c.count ?? 0 });
+              return (
+                <span key={c.kind} className={`host-chip${c.dim ? " is-dim" : ""}`} title={label} aria-label={label}>
+                  <Ico name={c.kind} />
+                  {c.value}
+                </span>
+              );
+            })}
+          </span>
+          <span className="session-meta">{detail(host, check)}</span>
+        </span>
+        <span className="muted" aria-hidden="true">›</span>
+      </a>
+    </li>
   );
 }

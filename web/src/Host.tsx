@@ -22,6 +22,8 @@ export type HostInfo = {
   docker: DockerInfo;
   login: Login;
   user: { name: string; home: string; projectsDir: string; projectsDirExists: boolean };
+  /** Größe des Hosts (Dashboard-Zeile); fehlt, wenn nichts zu lesen war. */
+  hardware?: { model?: string; os?: string; cores?: number; memMb?: number };
 };
 
 // Ergebnis der Host-Prüfung: erreichbar (mit Angaben) oder der Grund, warum nicht.

@@ -6,6 +6,12 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.162] – 2026-12-25
+
+### Changed
+- The host row on the dashboard now shows a Claude Code icon with the number of running sessions and a Docker icon with the number of running containers after the name. The second line shows the host's device, operating system, cores and memory instead of the session count (remote hosts also show the SSH address). If Claude Code is missing a dimmed "–" appears; Docker shows only when it is usable; unreachable hosts show "?". The values refresh every 30 seconds.
+- The host check (local and over SSH) now also returns `hardware` (model, operating system, cores, RAM), read-only.
+
 ## [1.1.161] – 2026-12-25
 
 ### Added

@@ -58,6 +58,7 @@ async function start() {
     claudeBin,
     projectsDir,
     user: () => ({ name: "pi", home: "/home/pi" }),
+    hardware: () => ({ model: "Testgerät", cores: 4, memMb: 8000 }),
   };
   app = await buildApp({
     db,
@@ -115,6 +116,7 @@ test("zeigt tmux, Claude, Login und Benutzer", async () => {
     docker: { installed: false, usable: false },
     login: { state: "angemeldet", expiresAt: "2999-01-01T00:00:00.000Z", expired: false },
     user: { name: "pi", home: "/home/pi", projectsDir, projectsDirExists: true },
+    hardware: { model: "Testgerät", cores: 4, memMb: 8000 },
   });
 });
 

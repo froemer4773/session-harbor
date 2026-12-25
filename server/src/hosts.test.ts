@@ -7,6 +7,7 @@ import { autostartAll } from "./tmuxSessions.js";
 import { shq } from "./sessionTargets.js";
 import { upsertUser } from "./users.js";
 import { classifyFailure, parseRemoteOutput, remoteScript } from "./hosts.js";
+import { cleanHardware } from "./host.js";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expandHome, fingerprintOf, isValidAddress, isValidHostPath, parseKeyscan, realSshDeps, sshArgs } from "./ssh.js";
@@ -978,4 +979,31 @@ test("Fehlercode: Prüfung, die nicht starten kann, meldet hosts.unavailableChec
   const res = await api("POST", "/api/sessions", c, { name: "proj", hostId: id });
   expect(res.statusCode).toBe(409);
   expect(res.json().code).toBe("hosts.unavailableCheckNotStarted");
+});
+
+// --- Hardware-Angaben (Dashboard-Zeile) ---
+
+test("parseRemoteOutput übernimmt Modell, Betriebssystem, Kerne und Arbeitsspeicher", () => {
+  const info = parseRemoteOutput(
+    "USER=pi\nHOME=/home/pi\nHW_MODEL=Raspberry Pi 4 Model B Rev 1.4\nHW_OS=Debian GNU/Linux 12 (bookworm)\nHW_CORES=4\nHW_MEM_KB=8123456\n",
+  );
+  expect(info.hardware).toEqual({ model: "Raspberry Pi 4 Model B Rev 1.4", os: "Debian GNU/Linux 12 (bookworm)", cores: 4, memMb: 7933 });
+});
+
+test("parseRemoteOutput lässt leere und unbrauchbare Hardware-Werte weg", () => {
+  expect(parseRemoteOutput("USER=pi\nHOME=/home/pi\nHW_MODEL=\nHW_OS=\nHW_CORES=\nHW_MEM_KB=\n").hardware).toBeUndefined();
+  const info = parseRemoteOutput("USER=pi\nHOME=/home/pi\nHW_CORES=abc\nHW_MEM_KB=-5\nHW_OS=Alpine\n");
+  expect(info.hardware).toEqual({ os: "Alpine" });
+});
+
+test("cleanHardware kürzt Texte, entfernt Steuerzeichen und verwirft Unsinn", () => {
+  expect(cleanHardware({ model: `ab\u0000c${"x".repeat(200)}` }).model).toHaveLength(100);
+  expect(cleanHardware({ model: `ab\u0000c` }).model).toBe("abc");
+  expect(cleanHardware({ cores: 0, memKb: "1.5" })).toEqual({});
+  expect(cleanHardware({ memMb: 3900 })).toEqual({ memMb: 3900 });
+});
+
+test("das Prüfskript fragt die Hardware nur lesend ab", () => {
+  const script = remoteScript();
+  for (const key of ["HW_MODEL", "HW_OS", "HW_CORES", "HW_MEM_KB"]) expect(script).toContain(`echo "${key}=`);
 });
