@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  DockerError, isContainerId, localDockerLow, makeDockerDriver, parsePortLine, parsePs, sshDockerLow, LIST_FORMAT,
+  DockerError, isContainerId, localDockerLow, makeDockerDriver, parsePortLine, parsePs, sshDockerLow, LIST_FORMAT, INSPECT_FORMAT,
 } from "./dockerDriver.js";
 import { FakeDocker, FakeDockerLow } from "./testSupport.js";
 
@@ -19,9 +19,26 @@ describe("parsePortLine", () => {
   it("kennt die eckige IPv6-Schreibweise und behält einen reinen IPv6-Eintrag", () => {
     expect(parsePortLine("[::]:8080->80/tcp")).toEqual([{ container: 80, host: 8080, proto: "tcp", bind: "::" }]);
   });
-  it("ignoriert Bereiche, Unsinn und leere Eingaben", () => {
+  it("ignoriert Unsinn und leere Eingaben", () => {
     expect(parsePortLine("")).toEqual([]);
-    expect(parsePortLine("0.0.0.0:8000-8002->8000-8002/tcp, x, 99999/tcp")).toEqual([]);
+    expect(parsePortLine("x, 99999/tcp")).toEqual([]);
+  });
+  it("löst gleich lange Bereiche in einzelne Zuordnungen auf", () => {
+    expect(parsePortLine("0.0.0.0:8000-8002->8000-8002/tcp, :::8000-8002->8000-8002/tcp")).toEqual([
+      { container: 8000, host: 8000, proto: "tcp", bind: "0.0.0.0" },
+      { container: 8001, host: 8001, proto: "tcp", bind: "0.0.0.0" },
+      { container: 8002, host: 8002, proto: "tcp", bind: "0.0.0.0" },
+    ]);
+    expect(parsePortLine("0.0.0.0:32000-32001->80-81/tcp")).toEqual([
+      { container: 80, host: 32000, proto: "tcp", bind: "0.0.0.0" },
+      { container: 81, host: 32001, proto: "tcp", bind: "0.0.0.0" },
+    ]);
+    expect(parsePortLine("5000-5001/tcp")).toEqual([{ container: 5000, proto: "tcp" }, { container: 5001, proto: "tcp" }]);
+  });
+  it("verwirft ungleich lange, umgekehrte und zu große Bereiche", () => {
+    expect(parsePortLine("0.0.0.0:8000-8002->80-81/tcp")).toEqual([]);
+    expect(parsePortLine("0.0.0.0:8002-8000->8002-8000/tcp")).toEqual([]);
+    expect(parsePortLine("0.0.0.0:1000-1200->1000-1200/tcp")).toEqual([]);
   });
   it("bleibt bei langen Eingaben schnell", () => {
     const t = Date.now();
@@ -72,16 +89,24 @@ describe("makeDockerDriver", () => {
     expect(low.runs[0]!.timeout).toBe(30_000);
   });
 
+  it("inspect-Format trennt die Felder mit {{\"\\t\"}}, nie mit rohem \\t", async () => {
+    // docker inspect expandiert ein rohes `\t` nicht (nur docker ps): die Vorlage muss den Tabulator selbst erzeugen.
+    expect(INSPECT_FORMAT).toBe(
+      '{{.Id}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.managed"}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.template"}}{{"\\t"}}{{.Config.Image}}',
+    );
+    expect(INSPECT_FORMAT.replace(/\{\{"\\t"\}\}/g, "")).not.toContain("\\t");
+  });
+
   it("inspect liest Labels und Image, unbekannt ergibt undefined", async () => {
     const low = new FakeDockerLow();
     low.result = { stdout: `${ID1}\ttrue\tpi-os\tsessionharbor/pi-os:latest\n`, stderr: "", code: 0 };
     const d = makeDockerDriver(low);
     // Kurze ID hinein, volle ID heraus.
     expect(await d.inspect(ID1.slice(0, 12))).toEqual({ id: ID1, managed: true, templateId: "pi-os", image: "sessionharbor/pi-os:latest" });
-    expect(low.runs[0]!.args).toEqual([
-      "inspect", "--type", "container", "--format",
-      '{{.Id}}\\t{{index .Config.Labels "com.sessionharbor.managed"}}\\t{{index .Config.Labels "com.sessionharbor.template"}}\\t{{.Config.Image}}', ID1.slice(0, 12),
-    ]);
+    expect(low.runs[0]!.args).toEqual(["inspect", "--type", "container", "--format", INSPECT_FORMAT, ID1.slice(0, 12)]);
+    // Ausgabe mit literalem Backslash-t (so antwortete docker auf das alte Format) wird abgelehnt.
+    low.result = { stdout: `${ID1}\\ttrue\\tpi-os\\timg\n`, stderr: "", code: 0 };
+    await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });
     low.result = { stdout: "", stderr: "Error response from daemon: No such container: x", code: 1 }; // auch bei der ID eines Images
     expect(await d.inspect(ID1)).toBeUndefined();
     low.result = { stdout: "keine-id\ttrue\tx\ty\n", stderr: "", code: 0 };
@@ -245,6 +270,44 @@ describe("makeDockerDriver", () => {
     expect(await d.removeImage("t:1")).toBe(true);
     low.result = { stdout: "", stderr: "", code: 255 };
     await expect(d.removeImage("t:1")).rejects.toMatchObject({ code: "docker.unreachable" });
+  });
+});
+
+describe("build/pull: absolute Frist", () => {
+  afterEach(() => vi.useRealTimers());
+  it("beendet den Prozess nach 15 Minuten trotz laufender Ausgabe und meldet docker.timeout", async () => {
+    vi.useFakeTimers();
+    const low = new FakeDockerLow();
+    const out = new PassThrough();
+    let finish!: (c: number | null) => void;
+    let killed = 0;
+    low.live = {
+      stdout: out,
+      exit: new Promise<number | null>((r) => (finish = r)),
+      onKill: () => {
+        killed++;
+        out.end();
+        finish(null);
+      },
+    };
+    const done = makeDockerDriver(low).build("t:1", "FROM x", () => {});
+    const result = done.then(() => "ok", (e: unknown) => e);
+    // Alle 5 Minuten Ausgabe: die Leerlauffrist des Transports würde nie ablaufen.
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      out.write("noch dabei\n");
+    }
+    expect(killed).toBe(0);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
+    expect(killed).toBe(1);
+    expect(await result).toMatchObject({ code: "docker.timeout" });
+  });
+  it("räumt die Frist nach dem Prozessende auf", async () => {
+    vi.useFakeTimers();
+    const low = new FakeDockerLow();
+    low.spawnResult = { stdout: "ok\n", stderr: "", code: 0 };
+    await makeDockerDriver(low).build("t:1", "FROM x", () => {});
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

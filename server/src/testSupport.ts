@@ -233,13 +233,14 @@ export class FakeDockerLow implements DockerLow {
     return this.handler ? this.handler(args, opts.input) : this.result;
   }
   /** Optional: Strom und Ende selbst steuern (Test: Ausgabe kommt live, bevor der Prozess endet). */
-  live?: { stdout: Readable; exit: Promise<number | null> };
+  live?: { stdout: Readable; exit: Promise<number | null>; onKill?: () => void };
   spawn(args: string[], opts: { timeout: number; mergeStderr?: boolean }): SshProc {
+    const live = this.live;
     const entry = { args, stdin: "", timeout: opts.timeout, mergeStderr: !!opts.mergeStderr };
     this.spawns.push(entry);
     const r = opts.mergeStderr ? { ...this.spawnResult, stdout: this.spawnResult.stdout + (this.spawnResult.stdout && this.spawnResult.stderr && !this.spawnResult.stdout.endsWith("\n") ? "\n" : "") + this.spawnResult.stderr, stderr: "" } : this.spawnResult;
     if (this.live) {
-      return { stdin: new Writable({ write: (_c, _e, cb) => cb() }), stdout: this.live.stdout, stderr: Promise.resolve(""), exit: this.live.exit, kill() {} };
+      return { stdin: new Writable({ write: (_c, _e, cb) => cb() }), stdout: this.live.stdout, stderr: Promise.resolve(""), exit: this.live.exit, kill: () => live?.onKill?.() };
     }
     return {
       stdin: new Writable({

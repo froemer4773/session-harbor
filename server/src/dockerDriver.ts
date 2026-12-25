@@ -67,11 +67,12 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
 const TAG_RE = /^[a-z0-9][a-z0-9._/:-]{0,127}$/;
 const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 
-// docker expandiert `\t` in Go-Vorlagen selbst: hier stehen die zwei Zeichen Backslash und t, kein Tabulator.
+// `docker ps --format` expandiert `\t` selbst (hier stehen die zwei Zeichen Backslash und t), `docker inspect --format`
+// NICHT: dort trennt die Go-Vorlage `{{"\t"}}` die Felder (in der Vorlage steht dann ein Anführungszeichen-Literal mit Tabulator).
 export const LIST_FORMAT =
   `{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}\\t{{.Label "${MANAGED_LABEL}"}}\\t{{.Label "${TEMPLATE_LABEL}"}}`;
-const INSPECT_FORMAT =
-  `{{.Id}}\\t{{index .Config.Labels "${MANAGED_LABEL}"}}\\t{{index .Config.Labels "${TEMPLATE_LABEL}"}}\\t{{.Config.Image}}`;
+export const INSPECT_FORMAT =
+  `{{.Id}}{{"\\t"}}{{index .Config.Labels "${MANAGED_LABEL}"}}{{"\\t"}}{{index .Config.Labels "${TEMPLATE_LABEL}"}}{{"\\t"}}{{.Config.Image}}`;
 
 const firstLine = (s: string) => (s.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, MAX_NAME);
 
@@ -86,45 +87,54 @@ function errorFor(what: string, r: { stderr: string; code: number | null }): Doc
 // Ausgabe lesen (rein, ohne verschachtelte Wiederholungen, damit nichts ins Laufzeitchaos gerät)
 
 const PORT_ENTRY_MAX = 100;
+/** Ein Bereich wird höchstens in so viele einzelne Zuordnungen aufgelöst (und die Liste nie länger). */
+const RANGE_MAX = 100;
+const PORT_TOTAL_MAX = 200;
 
 /** Liest die Spalte `{{.Ports}}`: `0.0.0.0:32768->22/tcp, :::32768->22/tcp, 3100/tcp`. Bereiche werden ignoriert. */
 export function parsePortLine(text: string): DockerContainer["ports"] {
   const out: DockerContainer["ports"] = [];
-  const seen = new Set<string>();
   const entries = text.length > 4000 ? [] : text.split(",");
+  const add = (container: number, proto: string, host?: number, bind?: string) => {
+    if (out.length >= PORT_TOTAL_MAX) return;
+    if (host === undefined) {
+      if (!out.some((p) => p.container === container && p.proto === proto && p.host === undefined)) out.push({ container, proto });
+      return;
+    }
+    const existing = out.find((p) => p.container === container && p.proto === proto && p.host === host);
+    if (existing) {
+      // Dieselbe Abbildung auf IPv4 und IPv6: die IPv4-Zeile bleibt.
+      if (existing.bind?.includes(":") && !bind?.includes(":")) existing.bind = bind || undefined;
+      return;
+    }
+    out.push({ container, host, proto, bind: bind || undefined });
+  };
   for (const raw of entries.slice(0, PORT_ENTRY_MAX)) {
     const entry = raw.trim();
     const arrow = entry.indexOf("->");
     const right = arrow < 0 ? entry : entry.slice(arrow + 2);
-    const m = /^(\d{1,5})\/([a-z]{1,10})$/.exec(right);
+    const m = /^(\d{1,5})(?:-(\d{1,5}))?\/([a-z]{1,10})$/.exec(right);
     if (!m) continue;
-    const container = Number(m[1]);
-    if (container < 1 || container > 65535) continue;
-    const proto = m[2]!;
+    const c1 = Number(m[1]);
+    const c2 = m[2] === undefined ? c1 : Number(m[2]);
+    const proto = m[3]!;
+    if (c1 < 1 || c2 > 65535 || c2 < c1 || c2 - c1 >= RANGE_MAX) continue;
     if (arrow < 0) {
-      const key = `${container}/${proto}/-`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push({ container, proto });
-      }
+      for (let i = 0; i <= c2 - c1; i++) add(c1 + i, proto);
       continue;
     }
     const left = entry.slice(0, arrow);
     const colon = left.lastIndexOf(":");
-    if (colon < 0 || !/^\d{1,5}$/.test(left.slice(colon + 1))) continue;
-    const host = Number(left.slice(colon + 1));
-    if (host < 1 || host > 65535) continue;
+    if (colon < 0) continue;
+    const hm = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(left.slice(colon + 1));
+    if (!hm) continue;
+    const h1 = Number(hm[1]);
+    const h2 = hm[2] === undefined ? h1 : Number(hm[2]);
+    // Nur gleich lange Bereiche lassen sich eindeutig zuordnen.
+    if (h1 < 1 || h2 > 65535 || h2 - h1 !== c2 - c1) continue;
     let bind = left.slice(0, colon);
     if (bind.startsWith("[") && bind.endsWith("]")) bind = bind.slice(1, -1);
-    const key = `${container}/${proto}/${host}`;
-    const existing = out.find((p) => p.container === container && p.proto === proto && p.host === host);
-    if (existing) {
-      // Dieselbe Abbildung auf IPv4 und IPv6: die IPv4-Zeile bleibt.
-      if (existing.bind?.includes(":") && !bind.includes(":")) existing.bind = bind;
-      continue;
-    }
-    seen.add(key);
-    out.push({ container, host, proto, bind: bind || undefined });
+    for (let i = 0; i <= c2 - c1; i++) add(c1 + i, proto, h1 + i, bind);
   }
   return out;
 }
@@ -164,14 +174,17 @@ function spawnMerged(bin: string, args: string[], timeout: number, env: NodeJS.P
   const child = spawnProcess(bin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
   const out = new PassThrough();
   let timer: NodeJS.Timeout | undefined;
+  let finished = false;
   const kill = () => {
+    finished = true;
     clearTimeout(timer);
     child.kill();
     out.end();
   };
   const touch = () => {
     clearTimeout(timer);
-    timer = setTimeout(kill, timeout);
+    // Nach dem Prozessende darf nachlaufende Ausgabe keine neue Uhr mehr starten.
+    if (!finished) timer = setTimeout(kill, timeout);
   };
   touch();
   let open = 2;
@@ -198,11 +211,13 @@ function spawnMerged(bin: string, args: string[], timeout: number, env: NodeJS.P
   stdin.on("error", () => {});
   const exit = new Promise<number | null>((resolve) => {
     child.once("error", () => {
+      finished = true;
       clearTimeout(timer);
       out.end();
       resolve(255); // docker nicht startbar
     });
     child.once("exit", (code) => {
+      finished = true;
       clearTimeout(timer);
       resolve(code);
     });
@@ -299,6 +314,12 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
   // Lange Befehle (build, pull) mit Ausgabe, die Zeile für Zeile schon während des Laufs ankommt.
   const stream = async (what: string, args: string[], input: string, onLine: (line: string) => void) => {
     const proc = low.spawn(args, { timeout: BUILD_TIMEOUT_MS, mergeStderr: true });
+    // Zusätzlich zur Leerlauffrist des Transports gilt eine absolute Höchstdauer: Dauernde Ausgabe hält den Prozess nicht ewig am Leben.
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, BUILD_TIMEOUT_MS);
     let last = "";
     const lines = readLines(proc.stdout, (l) => {
       last = l;
@@ -310,7 +331,13 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
     });
     proc.stdin.on("error", () => {});
     proc.stdin.end(input);
-    const [code] = await Promise.all([proc.exit, lines]);
+    let code: number | null;
+    try {
+      [code] = await Promise.all([proc.exit, lines]);
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (timedOut) throw new DockerError("docker.timeout", `${what}: time limit exceeded`);
     // stderr ist mit stdout zusammengelegt: bei Misserfolg ist die letzte Ausgabezeile die Meldung (nur fürs Log).
     if (code !== 0) throw errorFor(what, { stderr: last, code });
   };

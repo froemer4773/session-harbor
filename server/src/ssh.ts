@@ -171,11 +171,13 @@ function execFileResult(file: string, args: string[], opts: { input?: string; ti
 export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv; cwd?: string }): SshProc {
   const child = spawnProcess(file, args, { env: opts.env ?? sshEnv(), cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
   let timer: NodeJS.Timeout | undefined;
+  let finished = false;
   const touch = () => {
     clearTimeout(timer);
-    timer = setTimeout(kill, opts.timeout);
+    if (!finished) timer = setTimeout(kill, opts.timeout); // nach dem Prozessende keine neue Uhr
   };
   const kill = () => {
+    finished = true;
     clearTimeout(timer);
     child.kill();
     child.stdout.destroy();
@@ -204,10 +206,12 @@ export function spawnWithIdleLimit(file: string, args: string[], opts: { timeout
   child.stdout.on("error", () => {});
   const exit = new Promise<number | null>((resolve) => {
     child.once("error", () => {
+      finished = true;
       clearTimeout(timer);
       resolve(255); // ssh nicht startbar
     });
     child.once("exit", (code) => {
+      finished = true;
       clearTimeout(timer);
       resolve(code);
     });
