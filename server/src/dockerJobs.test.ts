@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DockerError } from "./dockerDriver.js";
 import { DEFAULT_TEMPLATES } from "./dockerDefaults.js";
 import { DockerJobs, type JobView } from "./dockerJobs.js";
 import { FakeDocker } from "./testSupport.js";
@@ -201,6 +202,73 @@ describe("DockerJobs", () => {
     await finished(jobs, "h1", id);
     t += 600_001;
     expect(jobs.get("h1", id)).toBeUndefined();
+  });
+
+  it("TTL zählt ab dem Ende: ein Build länger als die TTL verliert Passwort und Auftrag nicht", async () => {
+    let t = 1000;
+    const { jobs, driver, start } = setup({ ttlMs: 600_000, now: () => t });
+    driver.hold();
+    const id = idOf(start(tpl("pi-os")));
+    await new Promise((r) => setTimeout(r, 5));
+    t += 20 * 60_000; // länger als die TTL, der Auftrag läuft noch
+    expect(jobs.peek("h1", id)?.state).toBe("building");
+    driver.release();
+    const v = await finished(jobs, "h1", id);
+    expect(v.state).toBe("done");
+    expect(v.secret?.password).toHaveLength(20);
+    // Ende war erst jetzt: kurz danach ist der Auftrag noch da, nach der TTL ab dem Ende nicht mehr.
+    t += 599_000;
+    expect(jobs.peek("h1", id)).toBeDefined();
+    t += 2_000;
+    expect(jobs.get("h1", id)).toBeUndefined();
+  });
+
+  it("laufende Aufträge werden nie abgeräumt", async () => {
+    let t = 1000;
+    const { jobs, driver, start } = setup({ ttlMs: 600_000, now: () => t });
+    driver.hold();
+    const id = idOf(start());
+    await new Promise((r) => setTimeout(r, 5));
+    t += 100 * 60_000;
+    expect(jobs.get("h1", id)?.state).toBe("building");
+    driver.release();
+    await finished(jobs, "h1", id);
+  });
+
+  it("gescheitertes run: ein Rest mit unserem Marker und unserer Vorlage wird per Name entfernt", async () => {
+    const { jobs, driver, start } = setup();
+    const t = tpl("client-host");
+    driver.run = async () => {
+      driver.seed({ name: t.containerName, managed: true, templateId: t.id, state: "created" });
+      throw new DockerError("docker.timeout", "run timeout");
+    };
+    const v = await finished(jobs, "h1", idOf(start(t)));
+    expect(v).toMatchObject({ state: "error", code: "docker.timeout" });
+    expect(driver.containers).toHaveLength(0);
+    expect(driver.calls.some((c) => c.startsWith("remove:"))).toBe(true);
+  });
+
+  it("gescheitertes run: ein Container gleichen Namens ohne unseren Marker oder mit anderer Vorlage bleibt", async () => {
+    for (const other of [{ managed: false }, { managed: true, templateId: "andere" }]) {
+      const { jobs, driver, start } = setup();
+      const t = tpl("client-host");
+      driver.run = async () => {
+        driver.seed({ name: t.containerName, ...other });
+        throw new DockerError("docker.failed", "run failed");
+      };
+      const v = await finished(jobs, "h1", idOf(start(t)));
+      expect(v.state).toBe("error");
+      expect(driver.containers).toHaveLength(1);
+      expect(driver.calls.some((c) => c.startsWith("remove:"))).toBe(false);
+    }
+  });
+
+  it("belegter Name vor dem Start bleibt docker.nameTaken und räumt nichts ab", async () => {
+    const { jobs, driver, start } = setup();
+    driver.seed({ name: tpl("client-host").containerName, managed: true, templateId: "client-host" });
+    const v = await finished(jobs, "h1", idOf(start()));
+    expect(v).toMatchObject({ state: "error", code: "docker.nameTaken" });
+    expect(driver.containers).toHaveLength(1);
   });
 
   it("lines hält nur die letzten 20 Zeilen", async () => {

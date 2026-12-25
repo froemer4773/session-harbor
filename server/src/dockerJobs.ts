@@ -21,6 +21,8 @@ interface Job {
   hostKey: string;
   key: string;
   createdAt: number;
+  /** Zeitpunkt des Endes (fertig oder Fehler); die Aufbewahrung zählt ab hier, nie während der Auftrag läuft. */
+  finishedAt?: number;
   view: JobView;
 }
 
@@ -78,7 +80,10 @@ export class DockerJobs {
         job.view.state = "error";
         job.view.code ??= "docker.failed";
       })
-      .finally(() => this.running.delete(key));
+      .finally(() => {
+        job.finishedAt ??= this.now();
+        this.running.delete(key);
+      });
     return { jobId };
   }
 
@@ -123,7 +128,23 @@ export class DockerJobs {
   private sweep() {
     const t = this.now();
     for (const [id, j] of this.jobs) {
-      if (t - j.createdAt > this.ttlMs && !this.running.has(j.key)) this.jobs.delete(id);
+      if (j.finishedAt !== undefined && t - j.finishedAt > this.ttlMs) this.jobs.delete(id);
+    }
+  }
+
+  /**
+   * Nach einem gescheiterten oder abgelaufenen `docker run` kann ein Container „Created“ zurückbleiben, ohne dass wir
+   * seine ID kennen. Gefunden wird er über den Namen; entfernt wird er nur, wenn Docker ihm gerade jetzt unseren Marker
+   * UND die Vorlagen-ID dieses Auftrags bestätigt (ein fremder Container gleichen Namens bleibt unangetastet).
+   */
+  private async leftover(driver: DockerDriver, t: DockerTemplate): Promise<string | undefined> {
+    try {
+      const c = (await driver.list()).find((x) => x.name === t.containerName);
+      if (!c) return undefined;
+      const info = await driver.inspect(c.id);
+      return info && info.managed && info.templateId === t.id ? info.id : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -132,6 +153,7 @@ export class DockerJobs {
     const view = job.view;
     const base = { host: a.hostKey, template: t.id };
     let containerId: string | undefined;
+    let runStarted = false;
     try {
       if (await driver.nameTaken(t.containerName)) throw new JobError("docker.nameTaken");
 
@@ -148,6 +170,7 @@ export class DockerJobs {
       log(`docker deploy: ${src.kind === "dockerfile" ? "build" : "pull"} ok`, base);
 
       view.state = "starting";
+      runStarted = true;
       containerId = await driver.run(buildRunArgs(t));
       log("docker deploy: run ok", { ...base, container: containerId });
       const hostPorts = await driver.hostPorts(containerId);
@@ -174,6 +197,7 @@ export class DockerJobs {
       log("docker deploy: done", { ...base, container: containerId });
     } catch (e) {
       const code = codeOf(e);
+      if (runStarted && !containerId) containerId = await this.leftover(driver, t);
       if (containerId) {
         try {
           await driver.remove(containerId);
