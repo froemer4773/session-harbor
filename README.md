@@ -399,12 +399,13 @@ Unten in der Seitenleiste (Handy: Tab „Profil“): der **Anmeldename** (änder
 
 ## Docker-Container zum Testen
 
-Hat ein Host nutzbares Docker (der Benutzer der App steht in der Gruppe `docker`, die Host-Details zeigen „Docker ✓“), erscheint auf seiner Seite der Reiter **Docker**. Dort startest du Test-Container aus Vorlagen, siehst sie mit Status und Ports und kannst sie stoppen, neu starten und entfernen (auf Wunsch samt Image). Zwei Vorlagen sind eingebaut:
+Hat ein Host nutzbares Docker (der Benutzer der App steht in der Gruppe `docker`, die Host-Details zeigen „Docker ✓“), erscheint auf seiner Seite der Reiter **Docker**. Dort startest du Test-Container aus Vorlagen, siehst sie mit Status und Ports und kannst sie stoppen, neu starten und entfernen (auf Wunsch samt Image). Drei Vorlagen sind eingebaut:
 
-- **Pi OS (systemd):** Nachbau eines frisch installierten Raspberry Pi OS Lite mit SSH, Benutzer `pi` und sudo. Zum Ausprobieren der Installation von SessionHarbor, ohne einen echten Pi anzufassen. Der Container ist privilegiert (systemd braucht das) und lauscht auf allen Schnittstellen des Hosts.
+- **SessionHarbor (Pi OS, systemd):** Nachbau eines frisch installierten Raspberry Pi OS Lite mit SSH, Benutzer `pi` und sudo. Zum Ausprobieren der Installation von SessionHarbor, ohne einen echten Pi anzufassen. Der Container ist privilegiert (systemd braucht das) und lauscht auf allen Schnittstellen des Hosts. Neben SSH (22) ist auch Port 3100 veröffentlicht, damit du die frisch installierte App im Browser öffnen kannst.
 - **Client-Host (nur SSH):** ein minimaler Debian-Host mit SSH, in den der Schlüssel der App schon eingetragen ist. Mit „Als Host hinzufügen“ kannst du ihn danach direkt als Fremdhost einrichten.
+- **Server-OS (systemd, leer):** dasselbe Image wie die Vorlage oben, aber nur mit SSH (22) und ohne Port 3100, als Grundlage für alles andere. Benutzer `pi` mit sudo, App-Schlüssel und Einmal-Passwort wie bei den anderen.
 
-Vorlagen (Dockerfile oder Image, Ports, Umgebung, Zusatzoptionen) änderst du unter Einstellungen → Docker; „Zurücksetzen“ stellt die zwei eingebauten wieder her. Gefährliche Zusatzoptionen (zum Beispiel `--privileged` oder `-v`) zeigt die App vor dem Start mit Warnung, zusammen mit dem vollständigen Befehl.
+Vorlagen (Dockerfile oder Image, Ports, Umgebung, Zusatzoptionen) änderst du unter Einstellungen → Docker; „Zurücksetzen“ stellt die drei eingebauten wieder her. Gefährliche Zusatzoptionen (zum Beispiel `--privileged` oder `-v`) zeigt die App vor dem Start mit Warnung, zusammen mit dem vollständigen Befehl.
 
 - Wo eine Vorlage ein Passwort setzt, erscheint es **einmal** nach dem Start und wird nirgends gespeichert. Kopiere es sofort.
 - Vorlagen speichern, zurücksetzen, einen Container starten und entfernen verlangen eine erneute Bestätigung (Passwort oder Passkey). Stoppen und Neustarten nicht.

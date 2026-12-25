@@ -22,7 +22,7 @@ describe("Docker-Vorlagen", () => {
   it("Standardvorlagen sind gültig", () => {
     const r = cleanTemplates(DEFAULT_TEMPLATES);
     expect(Array.isArray(r)).toBe(true);
-    expect((r as DockerTemplate[]).map((t) => t.id)).toEqual(["pi-os", "client-host"]);
+    expect((r as DockerTemplate[]).map((t) => t.id)).toEqual(["pi-os", "client-host", "server-os"]);
   });
   it("Konstanten gleich den Dateien unter test/docker", () => {
     expect(readFileSync(root("test/docker/pi-os.Dockerfile"), "utf8")).toBe(PI_OS_DOCKERFILE);
@@ -43,6 +43,16 @@ describe("Docker-Vorlagen", () => {
     expect(t.ports).toEqual([{ containerPort: 22, label: "SSH", bind: "all" }]);
     expect(t.sshKeyUser).toBe("pi");
     expect(t.passwordUser).toBe("pi");
+  });
+  it("server-os: wie pi-os, aber nur Port 22 (ohne 3100), Passwort und Schlüssel", () => {
+    const t = DEFAULT_TEMPLATES[2]!;
+    const piOs = DEFAULT_TEMPLATES[0]!;
+    expect(t.ports).toEqual([{ containerPort: 22, label: "SSH", bind: "all" }]);
+    expect(t.source).toEqual(piOs.source);
+    expect(t.extraOptions).toBe(piOs.extraOptions);
+    expect(t.passwordUser).toBe("pi");
+    expect(t.sshKeyUser).toBe("pi");
+    expect(t.containerName).not.toBe(piOs.containerName);
   });
   it("gültige Vorlage mit Image wird übernommen", () => {
     expect(cleanTemplates([base()])).toEqual([base()]);

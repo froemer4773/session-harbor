@@ -6,6 +6,14 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [Unveröffentlicht]
+
+### Hinzugefügt
+- Neue eingebaute Docker-Vorlage „Server-OS (systemd, leer)“: dasselbe Image wie die Pi-OS-Vorlage, aber nur mit SSH und ohne Port 3100.
+
+### Geändert
+- Die bisherige Vorlage „Pi OS (systemd)“ heißt jetzt „SessionHarbor (Pi OS, systemd)“ (gleiche Vorlagen-ID, bestehende Container bleiben zugeordnet). Hast du Vorlagen schon gespeichert, erscheint die neue erst nach „Zurücksetzen“.
+
 ## [1.1.159] – 2026-12-25
 
 ### Hinzugefügt

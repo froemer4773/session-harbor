@@ -32,7 +32,7 @@ CMD ["/bin/sh", "-c", "ssh-keygen -A && exec /usr/sbin/sshd -D -e"]
 export const DEFAULT_TEMPLATES: DockerTemplate[] = [
   {
     id: "pi-os",
-    title: "Pi OS (systemd)",
+    title: "SessionHarbor (Pi OS, systemd)",
     containerName: "sh-pi-os",
     source: { kind: "dockerfile", dockerfile: PI_OS_DOCKERFILE },
     ports: [
@@ -55,6 +55,19 @@ export const DEFAULT_TEMPLATES: DockerTemplate[] = [
     env: [],
     restart: "no",
     extraOptions: "",
+    passwordUser: "pi",
+    sshKeyUser: "pi",
+    sshPortIndex: 0,
+  },
+  {
+    id: "server-os",
+    title: "Server-OS (systemd, leer)",
+    containerName: "sh-server-os",
+    source: { kind: "dockerfile", dockerfile: PI_OS_DOCKERFILE },
+    ports: [{ containerPort: 22, label: "SSH", bind: "all" }],
+    env: [],
+    restart: "no",
+    extraOptions: "--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock",
     passwordUser: "pi",
     sshKeyUser: "pi",
     sshPortIndex: 0,

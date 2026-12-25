@@ -6,6 +6,14 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [Unreleased]
+
+### Added
+- New built-in Docker template "Server OS (systemd, empty)": the same image as the Pi OS template, but with SSH only and no port 3100.
+
+### Changed
+- The former template "Pi OS (systemd)" is now called "SessionHarbor (Pi OS, systemd)" (same template ID, existing containers stay assigned). If you have already saved templates, the new one appears only after "Reset".
+
 ## [1.1.159] – 2026-12-25
 
 ### Added

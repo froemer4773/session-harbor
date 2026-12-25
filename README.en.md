@@ -394,12 +394,13 @@ At the bottom of the sidebar (phone: "Profile" tab): the **sign-in name** (chang
 
 ## Docker containers for testing
 
-If a host has usable Docker (the app user is in the group `docker`, the host details show "Docker ✓"), its page gets a **Docker** tab. There you start test containers from templates, see them with status and ports, and can stop, restart and remove them (optionally with the image). Two templates are built in:
+If a host has usable Docker (the app user is in the group `docker`, the host details show "Docker ✓"), its page gets a **Docker** tab. There you start test containers from templates, see them with status and ports, and can stop, restart and remove them (optionally with the image). Three templates are built in:
 
-- **Pi OS (systemd):** a rebuild of a freshly installed Raspberry Pi OS Lite with SSH, user `pi` and sudo. For trying out the installation of SessionHarbor without touching a real Pi. The container is privileged (systemd needs that) and listens on all interfaces of the host.
+- **SessionHarbor (Pi OS, systemd):** a rebuild of a freshly installed Raspberry Pi OS Lite with SSH, user `pi` and sudo. For trying out the installation of SessionHarbor without touching a real Pi. The container is privileged (systemd needs that) and listens on all interfaces of the host. Besides SSH (22) it also publishes port 3100 so you can open the freshly installed app in the browser.
 - **Client host (SSH only):** a minimal Debian host with SSH into which the app's key is already entered. With "Add as host" you can then set it up directly as another host.
+- **Server OS (systemd, empty):** the same image as the template above, but with SSH (22) only and no port 3100, as a base for anything else. User `pi` with sudo, app key and one-time password like the others.
 
-You change templates (Dockerfile or image, ports, environment, extra options) under Settings → Docker; "Reset" restores the two built-in ones. Dangerous extra options (for example `--privileged` or `-v`) are shown with a warning and the complete command before the start.
+You change templates (Dockerfile or image, ports, environment, extra options) under Settings → Docker; "Reset" restores the three built-in ones. Dangerous extra options (for example `--privileged` or `-v`) are shown with a warning and the complete command before the start.
 
 - Where a template sets a password, it appears **once** after the start and is not stored anywhere. Copy it right away.
 - Saving or resetting templates, starting a container and removing one ask for a fresh confirmation (password or passkey). Stop and restart do not.
