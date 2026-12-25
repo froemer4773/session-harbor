@@ -6,6 +6,11 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.167] – 2026-12-25
+
+### Behoben
+- Bricht die Verbindung ab, erscheint jetzt „Keine Verbindung zum Server.“ beim Laden und Entfernen von Passkeys, bei der Ersteinrichtung und beim Entfernen eines Hosts. Beim Starten einer Claude Code Session im Terminal zeigt die Anzeige den fehlenden Anschluss, statt dass der Knopf ohne Wirkung bleibt. Vorher blieb die Passkey-Liste auf „lade …“, und die anderen Knöpfe taten nichts.
+
 ## [1.1.166] – 2026-12-25
 
 ### Behoben

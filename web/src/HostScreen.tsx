@@ -34,13 +34,17 @@ function RemoveHost({ host, onUnauthorized }: { host: HostEntry; onUnauthorized:
 
   async function remove() {
     if (!confirm(t("hostScreen.confirmRemove", { name: host.name }))) return;
-    const res = await withReauth(() => call("DELETE", `/api/hosts/${host.id}`), onUnauthorized, setMsg);
-    if (!res) return;
-    if (res.status === 401) return onUnauthorized();
-    if (!res.ok) return setMsg(await errorText(res));
-    forgetHost(host.id);
-    await reload();
-    goto("#/hosts");
+    try {
+      const res = await withReauth(() => call("DELETE", `/api/hosts/${host.id}`), onUnauthorized, setMsg);
+      if (!res) return;
+      if (res.status === 401) return onUnauthorized();
+      if (!res.ok) return setMsg(await errorText(res));
+      forgetHost(host.id);
+      await reload();
+      goto("#/hosts");
+    } catch {
+      setMsg(t("app.noConnection"));
+    }
   }
 
   return (

@@ -30,6 +30,8 @@ export function Setup({ onDone }: { onDone: (username: string) => void }) {
       if (res.status === 429) setError(t("login.tooManyAttempts"));
       else if (res.status === 404) setError(t("setup.alreadyDone"));
       else setError((await readError(res)).text);
+    } catch {
+      setError(t("app.noConnection"));
     } finally {
       setBusy(false);
     }

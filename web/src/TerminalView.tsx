@@ -56,7 +56,11 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
   }
 
   async function startAndConnect() {
-    await fetch(`/api/sessions/${id}/start`, { method: "POST" });
+    try {
+      await fetch(`/api/sessions/${id}/start`, { method: "POST" });
+    } catch {
+      // Keine Verbindung: reconnect() zeigt gleich selbst, dass die Verbindung fehlt.
+    }
     reconnect();
   }
 

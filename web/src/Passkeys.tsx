@@ -27,10 +27,14 @@ export function Passkeys({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/auth/passkeys");
-    if (res.status === 401) return onUnauthorized();
-    if (res.ok) setList((await res.json()) as Passkey[]);
-  }, [onUnauthorized]);
+    try {
+      const res = await fetch("/api/auth/passkeys");
+      if (res.status === 401) return onUnauthorized();
+      if (res.ok) setList((await res.json()) as Passkey[]);
+    } catch {
+      setMsg(t("app.noConnection"));
+    }
+  }, [onUnauthorized, t]);
 
   useEffect(() => {
     void load();
@@ -77,15 +81,19 @@ export function Passkeys({ onUnauthorized }: { onUnauthorized: () => void }) {
   async function remove(p: Passkey) {
     if (!window.confirm(t("passkeys.confirmRemove", { name: p.name }))) return;
     setMsg("");
-    const res = await withReauth(
-      () => fetch(`/api/auth/passkeys/${encodeURIComponent(p.id)}`, { method: "DELETE" }),
-      onUnauthorized,
-      setMsg,
-    );
-    if (!res) return;
-    if (res.status === 401) return onUnauthorized();
-    if (!res.ok) {
-      setMsg(res.status === 409 ? (await readError(res)).text : t("passkeys.removeFailed"));
+    try {
+      const res = await withReauth(
+        () => fetch(`/api/auth/passkeys/${encodeURIComponent(p.id)}`, { method: "DELETE" }),
+        onUnauthorized,
+        setMsg,
+      );
+      if (!res) return;
+      if (res.status === 401) return onUnauthorized();
+      if (!res.ok) {
+        setMsg(res.status === 409 ? (await readError(res)).text : t("passkeys.removeFailed"));
+      }
+    } catch {
+      setMsg(t("app.noConnection"));
     }
     await load();
   }
