@@ -9,8 +9,8 @@ export interface HostFacts {
   check: HostCheck | null | undefined;
   /** Laufende Container; undefined = nicht abgefragt oder Abfrage fehlgeschlagen. */
   containersRunning?: number;
-  /** Laufende Claude Code Sessions dieses Hosts laut Sessionliste. */
-  sessionsRunning: number;
+  /** Laufende Claude Code Sessions dieses Hosts laut Sessionliste; undefined = Stand unbekannt (Liste fehlt noch oder Host antwortet nicht). */
+  sessionsRunning?: number;
 }
 
 /** Zählchen hinter dem Titel. Leer, solange die Prüfung läuft. */
@@ -25,9 +25,11 @@ export function chipsFor(f: HostFacts): Chip[] {
   }
   const chips: Chip[] = [];
   chips.push(
-    c.claude.installed
-      ? { kind: "claude", value: String(f.sessionsRunning), dim: false, labelKey: f.sessionsRunning === 1 ? "hostsScreen.claude.running.one" : "hostsScreen.claude.running.other", count: f.sessionsRunning }
-      : { kind: "claude", value: "–", dim: true, labelKey: "hostsScreen.claude.missing" },
+    !c.claude.installed
+      ? { kind: "claude", value: "–", dim: true, labelKey: "hostsScreen.claude.missing" }
+      : f.sessionsRunning === undefined
+        ? { kind: "claude", value: "?", dim: true, labelKey: "hostsScreen.unknownState" }
+        : { kind: "claude", value: String(f.sessionsRunning), dim: false, labelKey: f.sessionsRunning === 1 ? "hostsScreen.claude.running.one" : "hostsScreen.claude.running.other", count: f.sessionsRunning },
   );
   if (c.docker.installed && c.docker.usable) {
     chips.push(

@@ -41,6 +41,10 @@ describe("Zählchen der Host-Zeile", () => {
       expect(chipsFor({ check, sessionsRunning: 0 }).map((c) => [c.kind, c.value, c.dim])).toEqual([["claude", "?", true], ["docker", "?", true]]);
     }
   });
+  test("Stand der Sessions unbekannt: Fragezeichen statt 0", () => {
+    const [c] = chipsFor({ check: ok(), sessionsRunning: undefined });
+    expect(c).toMatchObject({ kind: "claude", value: "?", dim: true, labelKey: "hostsScreen.unknownState" });
+  });
   test("Arbeitsspeicher in GB gerundet", () => {
     expect(memGb(7933)).toBe(8);
     expect(memGb(3900)).toBe(4);

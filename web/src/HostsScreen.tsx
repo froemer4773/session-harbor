@@ -24,7 +24,19 @@ function useHostFacts(hosts: HostEntry[], onUnauthorized: () => void): Record<st
   const key = hosts.map((h) => [h.id, h.address, h.port, h.username].join(":")).join("|");
   useEffect(() => {
     let cancelled = false;
+    // Je Host höchstens eine Abfrage zugleich: ein hängender Fremdhost stapelt keine SSH-Aufrufe, und eine ältere
+    // Antwort überschreibt keine neuere.
+    const inflight = new Set<string>();
     const one = async (id: string) => {
+      if (inflight.has(id)) return;
+      inflight.add(id);
+      try {
+        await refresh(id);
+      } finally {
+        inflight.delete(id);
+      }
+    };
+    const refresh = async (id: string) => {
       const r = await loadHost(id);
       if (cancelled) return;
       if (r.kind === "unauthorized") return unauthorized.current();
@@ -71,7 +83,12 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
     if (add) goto("#/hosts");
   };
   const facts = useHostFacts(hosts, onUnauthorized);
-  const runningSessions = (hostId: string) => sessions.filter((x) => x.hostId === hostId && x.status === "läuft").length;
+  // undefined, solange die Liste fehlt oder eine Session des Hosts „unbekannt“ ist (Host antwortet nicht): dann kein „0“ zeigen.
+  const runningSessions = (hostId: string) => {
+    if (!loaded) return undefined;
+    const own = sessions.filter((x) => x.hostId === hostId);
+    return own.some((x) => x.status === "unbekannt") ? undefined : own.filter((x) => x.status === "läuft").length;
+  };
 
   // Zweite Zeile: Gerät, Betriebssystem, Größe; bei Fremdhosts der Zugang. Nicht erreichbar: der Grund statt der Hardware.
   const detailLine = (h: HostEntry, check: HostCheck | null | undefined) => {
@@ -108,7 +125,7 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
         <h2>{t("hostsScreen.hosts")}</h2>
         <ul className="session-list">
           {hosts.map((h) => (
-            <HostRow key={h.id} host={h} facts={facts[h.id]} sessionsRunning={loaded ? runningSessions(h.id) : 0} detail={detailLine} />
+            <HostRow key={h.id} host={h} facts={facts[h.id]} sessionsRunning={runningSessions(h.id)} detail={detailLine} />
           ))}
         </ul>
       </section>
@@ -116,7 +133,7 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
   );
 }
 
-function HostRow({ host, facts, sessionsRunning, detail }: { host: HostEntry; facts: Facts | undefined; sessionsRunning: number; detail: (h: HostEntry, c: HostCheck | null | undefined) => string }) {
+function HostRow({ host, facts, sessionsRunning, detail }: { host: HostEntry; facts: Facts | undefined; sessionsRunning: number | undefined; detail: (h: HostEntry, c: HostCheck | null | undefined) => string }) {
   const t = useT();
   const check = facts?.check;
   const chips = chipsFor({ check, containersRunning: facts?.containersRunning, sessionsRunning });
