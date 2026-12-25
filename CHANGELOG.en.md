@@ -6,13 +6,16 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
-## [Unreleased]
+## [1.1.159] – 2026-12-25
 
 ### Added
 - Docker management: the "Docker" tab of a host with usable Docker creates test containers from templates (built in: "Pi OS (systemd)" and "Client host (SSH only)"), lists them with status and ports, and stops, restarts and removes them, optionally with the image. Templates can be edited and reset in the settings. A one-time password appears only once and is not stored; a container with SSH can be added directly as a host.
 - The app manages only containers with its marker and re-checks them before every action; foreign containers appear without buttons. Extra options pass through a table of all `docker run` options without a shell, dangerous ones are warned about before the start.
 - Saving and resetting templates and starting and removing a container require a fresh confirmation.
 - `npm run docker-check -w server` checks the Docker driver on the Pi with a throw-away container.
+
+### Changed
+- On narrow phones the key bar of the terminal shows Ctrl, Esc and Tab rotated upright so the labels no longer run into each other; arrows and Enter stay horizontal.
 
 ## [1.1.134] – 2026-12-24
 
