@@ -235,11 +235,12 @@ describe("DockerJobs", () => {
     await finished(jobs, "h1", id);
   });
 
-  it("gescheitertes run: ein Rest mit unserem Marker und unserer Vorlage wird per Name entfernt", async () => {
+  it("gescheitertes run: der eigene halb angelegte Container (Marker, Vorlage und Auftrags-Label) wird entfernt", async () => {
     const { jobs, driver, start } = setup();
     const t = tpl("client-host");
-    driver.run = async () => {
-      driver.seed({ name: t.containerName, managed: true, templateId: t.id, state: "created" });
+    driver.run = async (args) => {
+      const jobId = args.find((a) => a.startsWith("com.sessionharbor.job="))!.split("=")[1];
+      driver.seed({ name: t.containerName, managed: true, templateId: t.id, jobId, state: "created" });
       throw new DockerError("docker.timeout", "run timeout");
     };
     const v = await finished(jobs, "h1", idOf(start(t)));
@@ -249,7 +250,7 @@ describe("DockerJobs", () => {
   });
 
   it("gescheitertes run: ein Container gleichen Namens ohne unseren Marker oder mit anderer Vorlage bleibt", async () => {
-    for (const other of [{ managed: false }, { managed: true, templateId: "andere" }]) {
+    for (const other of [{ managed: false }, { managed: true, templateId: "andere" }, { managed: true, templateId: "client-host" }, { managed: true, templateId: "client-host", jobId: "anderer-auftrag" }]) {
       const { jobs, driver, start } = setup();
       const t = tpl("client-host");
       driver.run = async () => {
@@ -261,6 +262,26 @@ describe("DockerJobs", () => {
       expect(driver.containers).toHaveLength(1);
       expect(driver.calls.some((c) => c.startsWith("remove:"))).toBe(false);
     }
+  });
+
+  it("run mit Namenskonflikt: docker.nameTaken und kein Aufräumen, auch bei gleicher Vorlage", async () => {
+    const { jobs, driver, start } = setup();
+    const t = tpl("client-host");
+    driver.run = async () => {
+      driver.seed({ name: t.containerName, managed: true, templateId: t.id });
+      throw new DockerError("docker.failed", "Conflict. The container name is already in use");
+    };
+    const v = await finished(jobs, "h1", idOf(start(t)));
+    expect(v).toMatchObject({ state: "error", code: "docker.nameTaken" });
+    expect(driver.containers).toHaveLength(1);
+    expect(driver.calls.some((c) => c.startsWith("remove:"))).toBe(false);
+  });
+
+  it("jeder Deploy setzt das Auftrags-Label auf die Auftrags-ID", async () => {
+    const { jobs, driver, start } = setup();
+    const id = idOf(start());
+    await finished(jobs, "h1", id);
+    expect((await driver.inspect(driver.containers[0]!.id))?.jobId).toBe(id);
   });
 
   it("belegter Name vor dem Start bleibt docker.nameTaken und räumt nichts ab", async () => {

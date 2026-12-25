@@ -316,7 +316,7 @@ export class FakeDocker implements DockerDriver {
     this.calls.push(`inspect:${id}`);
     const c = this.containers.find((x) => x.id === id || (id.length >= 12 && x.id.startsWith(id)));
     if (!c) return undefined;
-    return { id: c.id, managed: c.managed, ...(c.templateId ? { templateId: c.templateId } : {}), image: c.image };
+    return { id: c.id, managed: c.managed, ...(c.templateId ? { templateId: c.templateId } : {}), ...(c.jobId ? { jobId: c.jobId } : {}), image: c.image };
   }
   async nameTaken(name: string) {
     this.calls.push(`nameTaken:${name}`);
@@ -359,6 +359,7 @@ export class FakeDocker implements DockerDriver {
     this.containers.push({
       id, name, image: args[args.length - 1] ?? "", state: "running", status: "Up 1 second", ports,
       managed: labels.get("com.sessionharbor.managed") === "true", ...(templateId ? { templateId } : {}),
+      ...(labels.get("com.sessionharbor.job") ? { jobId: labels.get("com.sessionharbor.job") } : {}),
     });
     return id;
   }

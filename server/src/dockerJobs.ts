@@ -75,7 +75,7 @@ export class DockerJobs {
     this.running.add(key);
     this.trim();
     // Abgekoppelt: run fängt alle Fehler selbst, das letzte catch verhindert eine unbehandelte Ablehnung.
-    void this.run(job, args)
+    void this.run(job, args, jobId)
       .catch(() => {
         job.view.state = "error";
         job.view.code ??= "docker.failed";
@@ -137,23 +137,24 @@ export class DockerJobs {
    * seine ID kennen. Gefunden wird er über den Namen; entfernt wird er nur, wenn Docker ihm gerade jetzt unseren Marker
    * UND die Vorlagen-ID dieses Auftrags bestätigt (ein fremder Container gleichen Namens bleibt unangetastet).
    */
-  private async leftover(driver: DockerDriver, t: DockerTemplate): Promise<string | undefined> {
+  private async leftover(driver: DockerDriver, t: DockerTemplate, jobId: string): Promise<string | undefined> {
     try {
       const c = (await driver.list()).find((x) => x.name === t.containerName);
       if (!c) return undefined;
       const info = await driver.inspect(c.id);
-      return info && info.managed && info.templateId === t.id ? info.id : undefined;
+      return info && info.managed && info.templateId === t.id && info.jobId === jobId ? info.id : undefined;
     } catch {
       return undefined;
     }
   }
 
-  private async run(job: Job, a: StartArgs): Promise<void> {
+  private async run(job: Job, a: StartArgs, jobId: string): Promise<void> {
     const { template: t, driver, log } = a;
     const view = job.view;
     const base = { host: a.hostKey, template: t.id };
     let containerId: string | undefined;
     let runStarted = false;
+    let conflict = false;
     try {
       if (await driver.nameTaken(t.containerName)) throw new JobError("docker.nameTaken");
 
@@ -171,7 +172,16 @@ export class DockerJobs {
 
       view.state = "starting";
       runStarted = true;
-      containerId = await driver.run(buildRunArgs(t));
+      try {
+        containerId = await driver.run(buildRunArgs(t, jobId));
+      } catch (e) {
+        // Namenskonflikt: der Container gehört einem anderen (zwischen Namensprüfung und Start entstanden), nichts aufräumen.
+        if (e instanceof DockerError && /already in use|conflict/i.test(e.message)) {
+          conflict = true;
+          throw new JobError("docker.nameTaken");
+        }
+        throw e;
+      }
       log("docker deploy: run ok", { ...base, container: containerId });
       const hostPorts = await driver.hostPorts(containerId);
       const ports = t.ports.flatMap((p) => {
@@ -197,7 +207,7 @@ export class DockerJobs {
       log("docker deploy: done", { ...base, container: containerId });
     } catch (e) {
       const code = codeOf(e);
-      if (runStarted && !containerId) containerId = await this.leftover(driver, t);
+      if (runStarted && !conflict && !containerId) containerId = await this.leftover(driver, t, jobId);
       if (containerId) {
         try {
           await driver.remove(containerId);

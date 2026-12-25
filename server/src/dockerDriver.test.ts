@@ -92,24 +92,24 @@ describe("makeDockerDriver", () => {
   it("inspect-Format trennt die Felder mit {{\"\\t\"}}, nie mit rohem \\t", async () => {
     // docker inspect expandiert ein rohes `\t` nicht (nur docker ps): die Vorlage muss den Tabulator selbst erzeugen.
     expect(INSPECT_FORMAT).toBe(
-      '{{.Id}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.managed"}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.template"}}{{"\\t"}}{{.Config.Image}}',
+      '{{.Id}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.managed"}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.template"}}{{"\\t"}}{{index .Config.Labels "com.sessionharbor.job"}}{{"\\t"}}{{.Config.Image}}',
     );
     expect(INSPECT_FORMAT.replace(/\{\{"\\t"\}\}/g, "")).not.toContain("\\t");
   });
 
   it("inspect liest Labels und Image, unbekannt ergibt undefined", async () => {
     const low = new FakeDockerLow();
-    low.result = { stdout: `${ID1}\ttrue\tpi-os\tsessionharbor/pi-os:latest\n`, stderr: "", code: 0 };
+    low.result = { stdout: `${ID1}\ttrue\tpi-os\tjob-1\tsessionharbor/pi-os:latest\n`, stderr: "", code: 0 };
     const d = makeDockerDriver(low);
     // Kurze ID hinein, volle ID heraus.
-    expect(await d.inspect(ID1.slice(0, 12))).toEqual({ id: ID1, managed: true, templateId: "pi-os", image: "sessionharbor/pi-os:latest" });
+    expect(await d.inspect(ID1.slice(0, 12))).toEqual({ id: ID1, managed: true, templateId: "pi-os", jobId: "job-1", image: "sessionharbor/pi-os:latest" });
     expect(low.runs[0]!.args).toEqual(["inspect", "--type", "container", "--format", INSPECT_FORMAT, ID1.slice(0, 12)]);
     // Ausgabe mit literalem Backslash-t (so antwortete docker auf das alte Format) wird abgelehnt.
-    low.result = { stdout: `${ID1}\\ttrue\\tpi-os\\timg\n`, stderr: "", code: 0 };
+    low.result = { stdout: `${ID1}\\ttrue\\tpi-os\\tj\\timg\n`, stderr: "", code: 0 };
     await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });
     low.result = { stdout: "", stderr: "Error response from daemon: No such container: x", code: 1 }; // auch bei der ID eines Images
     expect(await d.inspect(ID1)).toBeUndefined();
-    low.result = { stdout: "keine-id\ttrue\tx\ty\n", stderr: "", code: 0 };
+    low.result = { stdout: "keine-id\ttrue\tx\tj\ty\n", stderr: "", code: 0 };
     await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });
     low.result = { stdout: "", stderr: "permission denied", code: 1 };
     await expect(d.inspect(ID1)).rejects.toMatchObject({ code: "docker.failed" });

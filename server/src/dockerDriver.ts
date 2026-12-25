@@ -1,7 +1,7 @@
 import { execFile, spawn as spawnProcess } from "node:child_process";
 import { PassThrough, Writable } from "node:stream";
 import { shq, spawnWithIdleLimit, type RunResult, type SshProc } from "./ssh.js";
-import { MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
+import { JOB_LABEL, MANAGED_LABEL, TEMPLATE_LABEL } from "./dockerRun.js";
 import { isImageName } from "./dockerTemplates.js";
 
 // Schnittstelle zu Docker, unabhängig vom Transport. `DockerLow` führt `docker ARGUMENTE` aus (lokal per execFile,
@@ -27,6 +27,8 @@ export interface DockerContainer {
   ports: { container: number; host?: number; proto: string; bind?: string }[];
   managed: boolean;
   templateId?: string;
+  /** Nur von der Attrappe gesetzt; die Liste von docker liefert es nicht (nur `inspect`). */
+  jobId?: string;
 }
 
 export type DockerErrorCode = "docker.unreachable" | "docker.failed" | "docker.timeout";
@@ -42,7 +44,7 @@ export class DockerError extends Error {
 export interface DockerDriver {
   list(): Promise<DockerContainer[]>;
   /** Nur Container (kein Image, kein Volume); `id` ist die volle ID, auf der die Aktionen laufen sollen. */
-  inspect(id: string): Promise<{ id: string; managed: boolean; templateId?: string; image: string } | undefined>;
+  inspect(id: string): Promise<{ id: string; managed: boolean; templateId?: string; jobId?: string; image: string } | undefined>;
   nameTaken(name: string): Promise<boolean>;
   /** Lädt ein Image; eigener Schritt, weil der Download innerhalb von `docker run` dessen Zeitlimit sprengen würde. */
   pull(image: string, onLine: (line: string) => void): Promise<void>;
@@ -72,7 +74,7 @@ const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
 export const LIST_FORMAT =
   `{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}\\t{{.Label "${MANAGED_LABEL}"}}\\t{{.Label "${TEMPLATE_LABEL}"}}`;
 export const INSPECT_FORMAT =
-  `{{.Id}}{{"\\t"}}{{index .Config.Labels "${MANAGED_LABEL}"}}{{"\\t"}}{{index .Config.Labels "${TEMPLATE_LABEL}"}}{{"\\t"}}{{.Config.Image}}`;
+  `{{.Id}}{{"\\t"}}{{index .Config.Labels "${MANAGED_LABEL}"}}{{"\\t"}}{{index .Config.Labels "${TEMPLATE_LABEL}"}}{{"\\t"}}{{index .Config.Labels "${JOB_LABEL}"}}{{"\\t"}}{{.Config.Image}}`;
 
 const firstLine = (s: string) => (s.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, MAX_NAME);
 
@@ -353,10 +355,10 @@ export function makeDockerDriver(low: DockerLow): DockerDriver {
       if (r.code === 1 && /no such/i.test(r.stderr)) return undefined;
       if (r.code !== 0) throw errorFor("inspect", r);
       const f = r.stdout.replace(/\r?\n$/, "").split("\t");
-      const [fullId, marker, template, image] = f as [string, string, string, string];
-      if (f.length !== 4 || !isContainerId(fullId)) throw new DockerError("docker.failed", "unexpected inspect output");
+      const [fullId, marker, template, job, image] = f as [string, string, string, string, string];
+      if (f.length !== 5 || !isContainerId(fullId)) throw new DockerError("docker.failed", "unexpected inspect output");
       const managed = marker === "true";
-      return { id: fullId, managed, ...(managed && template ? { templateId: template.slice(0, 64) } : {}), image: image.slice(0, MAX_NAME) };
+      return { id: fullId, managed, ...(managed && template ? { templateId: template.slice(0, 64) } : {}), ...(managed && job ? { jobId: job.slice(0, 64) } : {}), image: image.slice(0, MAX_NAME) };
     },
     async nameTaken(name) {
       if (!NAME_RE.test(name)) throw new DockerError("docker.failed", "invalid container name");

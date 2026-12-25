@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_TEMPLATES } from "./dockerDefaults.js";
 import { parseExtraOptions } from "./dockerOptions.js";
 import type { DockerTemplate } from "./dockerTemplates.js";
-import { buildRunArgs, generatePassword, imageTagOf, MANAGED_LABEL, previewCommand, TEMPLATE_LABEL } from "./dockerRun.js";
+import { buildRunArgs, generatePassword, imageTagOf, JOB_LABEL, MANAGED_LABEL, previewCommand, TEMPLATE_LABEL } from "./dockerRun.js";
 
 const piOs = DEFAULT_TEMPLATES.find((t) => t.id === "pi-os")!;
 const extra = (t: DockerTemplate) => {
@@ -12,6 +12,15 @@ const extra = (t: DockerTemplate) => {
 };
 
 describe("docker run-Argumente", () => {
+  it("Auftrags-Label: nur mit Auftrags-ID, in der Vorschau als Platzhalter, nicht per Option setzbar", () => {
+    expect(buildRunArgs(piOs)).not.toContain(`${JOB_LABEL}=x`);
+    const a = buildRunArgs(piOs, "11111111-2222-3333-4444-555555555555");
+    expect(a).toContain(`${JOB_LABEL}=11111111-2222-3333-4444-555555555555`);
+    expect(previewCommand(piOs).command).toContain(`${JOB_LABEL}=JOB-ID`);
+    expect(() => buildRunArgs({ ...piOs, extraOptions: `--label ${JOB_LABEL}=x` }, "j")).toThrow();
+    expect(() => buildRunArgs({ ...piOs, extraOptions: `-l ${JOB_LABEL}=x` }, "j")).toThrow();
+  });
+
   it("baut die Argumente der Pi-OS-Vorlage genau", () => {
     expect(buildRunArgs(piOs)).toEqual([
       "run", "-d", "--name", "sh-pi-os",
