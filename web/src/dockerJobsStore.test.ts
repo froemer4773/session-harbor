@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createAnswerSlot } from "./answerSlot";
-import { clearAll, forgetHost, generation, pendingSecrets, JOBS_MAX, addSecret, nextSecret, parseJobs, removeSecret, serializeJobs, SECRETS_MAX, type PendingSecret, type StoredJob } from "./dockerJobsStore";
+import { addJob, clearAll, forgetHost, generation, pendingSecrets, JOBS_MAX, addSecret, nextSecret, parseJobs, removeSecret, serializeJobs, SECRETS_MAX, type PendingSecret, type StoredJob } from "./dockerJobsStore";
 
 const ID = "123e4567-e89b-42d3-a456-426614174000";
 const job = (patch: Partial<StoredJob> = {}): StoredJob => ({ hostId: "pi", jobId: ID, templateId: "pi-os", ...patch });
@@ -60,6 +60,23 @@ describe("createAnswerSlot", () => {
     expect(await p).toBeUndefined();
     expect(slot.pending()).toBe(false);
     slot.resolve("spät");
+  });
+});
+
+describe("addJob", () => {
+  it("schreibt den Auftrag sofort in den Storage und ersetzt keine anderen Hosts", () => {
+    const store = new Map<string, string>([["sh.dockerJobs", serializeJobs([job({ hostId: "7" })])]]);
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    const id = "11111111-2222-3333-4444-555555555555";
+    addJob("pi", { jobId: id, templateId: "client-host" });
+    addJob("pi", { jobId: id, templateId: "client-host" });
+    const all = parseJobs(store.get("sh.dockerJobs") ?? null);
+    expect(all.filter((j) => j.hostId === "pi")).toEqual([{ hostId: "pi", jobId: id, templateId: "client-host" }]);
+    expect(all.some((j) => j.hostId === "7")).toBe(true);
   });
 });
 

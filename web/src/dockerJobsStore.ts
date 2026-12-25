@@ -63,6 +63,12 @@ export function saveJobs(hostId: string, jobs: { jobId: string; templateId: stri
   }
 }
 
+/** Hängt einen neuen Auftrag sofort an die gespeicherten an (ohne den Zustand einer Komponente, die inzwischen weg sein kann). */
+export function addJob(hostId: string, job: { jobId: string; templateId: string }): void {
+  const mine = loadJobs(hostId).filter((j) => j.jobId !== job.jobId);
+  saveJobs(hostId, [...mine, job].slice(-JOBS_MAX));
+}
+
 // --- Warteschlange der Einmal-Passwörter ---
 
 export const addSecret = (q: PendingSecret[], s: PendingSecret): PendingSecret[] => [...q, s].slice(-SECRETS_MAX);

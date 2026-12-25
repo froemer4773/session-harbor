@@ -231,7 +231,7 @@ export const en = {
   "hostDocker.commandIntro": "This command is run on the host:",
   "hostDocker.dangerous": "This template uses options that give the container access to the host. Only deploy it if you trust the template.",
   "hostDocker.exposed": "Parts of the container are reachable from all devices on the network.",
-  "hostDocker.passwordUser": "The user {user} in the container may use sudo without a password. A random password is generated and shown once.",
+  "hostDocker.passwordUser": "A random password is generated for the user {user} in the container and shown once.",
   "hostDocker.deployConfirm": "Deploy now",
   "hostDocker.removeTitle": "Remove {name}?",
   "hostDocker.removeText": "The container is stopped and removed. Data inside it is lost unless it is stored in a volume.",

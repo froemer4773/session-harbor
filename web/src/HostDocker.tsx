@@ -15,7 +15,7 @@ import {
   type DockerTemplate,
   type JobView,
 } from "./dockerApi";
-import { generation, jobRequests, loadJobs, nextSecret, pendingSecrets, saveJobs } from "./dockerJobsStore";
+import { addJob, generation, jobRequests, loadJobs, nextSecret, pendingSecrets, saveJobs } from "./dockerJobsStore";
 import { canManage, describePorts, sshTarget } from "./dockerView";
 import { useT } from "./LanguageContext";
 import { LogoTile } from "./LogoTile";
@@ -387,9 +387,16 @@ function DeployDialog({
     if (!known) return setMsg(t("settings.docker.waitConfig"));
     setBusy(true);
     setMsg("");
+    const startedAt = generation();
     const r = await deploy(hostId, template.id, t("hostDocker.deployFailed"), hooks);
     setBusy(false);
-    if (r.ok) onStarted(r.jobId);
+    if (r.ok) {
+      // Sofort in den Speicher, nicht erst über den Zustand: Wer den Reiter während der Anfrage verlässt, verliert die ID sonst.
+      // Nach Abmelden/401 (andere Generation) wird nichts mehr eingetragen.
+      if (generation() !== startedAt) return;
+      addJob(hostId, { jobId: r.jobId, templateId: template.id });
+      onStarted(r.jobId);
+    }
     else if (!r.cancelled) setMsg(r.message);
   }
 

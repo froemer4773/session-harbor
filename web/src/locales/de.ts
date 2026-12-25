@@ -232,7 +232,7 @@ export const de: Record<Key, string> = {
   "hostDocker.commandIntro": "Dieser Befehl wird auf dem Host ausgeführt:",
   "hostDocker.dangerous": "Diese Vorlage nutzt Optionen, die dem Container Zugriff auf den Host geben. Deploye sie nur, wenn du der Vorlage vertraust.",
   "hostDocker.exposed": "Teile des Containers sind von allen Geräten im Netz erreichbar.",
-  "hostDocker.passwordUser": "Der Benutzer {user} im Container darf sudo ohne Passwort nutzen. Ein zufälliges Passwort wird erzeugt und einmal angezeigt.",
+  "hostDocker.passwordUser": "Für den Benutzer {user} im Container wird ein zufälliges Passwort erzeugt und einmal angezeigt.",
   "hostDocker.deployConfirm": "Jetzt deployen",
   "hostDocker.removeTitle": "{name} entfernen?",
   "hostDocker.removeText": "Der Container wird gestoppt und entfernt. Daten darin gehen verloren, außer sie liegen in einem Volume.",
