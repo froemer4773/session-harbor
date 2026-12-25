@@ -30,10 +30,17 @@ function Home({ username, onLogout, onRenamed }: { username: string; onLogout: (
     if (route.name === "terminal" && route.id !== null) setLastTerminal(route.id);
   }, [route]);
 
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+  // false: keine Verbindung. Dann gilt die Sitzung auf dem Server weiter (das Cookie lässt sich nur dort löschen), also
+  // bleibt die Person angemeldet und bekommt eine Meldung.
+  async function logout(): Promise<boolean> {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      return false;
+    }
     window.location.hash = "";
     onLogout();
+    return true;
   }
 
   let screen;
@@ -45,7 +52,7 @@ function Home({ username, onLogout, onRenamed }: { username: string; onLogout: (
       screen = <Settings onUnauthorized={onLogout} />;
       break;
     case "profil":
-      screen = <Profile username={username} onLogout={() => void logout()} onUnauthorized={onLogout} onRenamed={onRenamed} />;
+      screen = <Profile username={username} onLogout={logout} onUnauthorized={onLogout} onRenamed={onRenamed} />;
       break;
     case "host":
       screen = <HostScreen id={route.id} tab={route.tab} onUnauthorized={onLogout} />;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { usePasswordLogin } from "./authConfig";
 import { useT } from "./LanguageContext";
 import { LanguageSwitch } from "./LanguageSwitch";
@@ -14,12 +15,17 @@ export function Profile({
   onRenamed,
 }: {
   username: string;
-  onLogout: () => void;
+  onLogout: () => Promise<boolean>;
   onUnauthorized: () => void;
   onRenamed: (name: string) => void;
 }) {
   const t = useT();
   const passwordLogin = usePasswordLogin();
+  const [logoutError, setLogoutError] = useState("");
+  async function logout() {
+    setLogoutError("");
+    if (!(await onLogout())) setLogoutError(t("app.noConnection"));
+  }
   return (
     <>
       <header className="page-head">
@@ -30,9 +36,10 @@ export function Profile({
           <h2>{t("profile.account")}</h2>
           <p>{t("profile.signedInAs", { username })}</p>
           <ProfileName username={username} onRenamed={onRenamed} onUnauthorized={onUnauthorized} />
-          <button className="btn btn-danger" onClick={onLogout}>
+          <button className="btn btn-danger" onClick={() => void logout()}>
             <Ico name="logout" />{t("profile.logout")}
           </button>
+          {logoutError && <p className="form-error" role="alert">{logoutError}</p>}
         </section>
         <section className="card glass" aria-label={t("lang.label")}>
           <h2>{t("lang.label")}</h2>

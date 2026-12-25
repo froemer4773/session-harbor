@@ -6,6 +6,11 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.166] – 2026-12-25
+
+### Fixed
+- If the connection drops while creating, starting, stopping, renaming or deleting a Claude Code session, signing in or signing out, "No connection to the server." now appears. Before, the "Create" button stayed disabled, the sign-in page stayed silent and "Sign out" did nothing.
+
 ## [1.1.165] – 2026-12-25
 
 ### Fixed

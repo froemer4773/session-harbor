@@ -46,11 +46,16 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+    } catch {
+      return setError(t("app.noConnection"));
+    }
     if (res.ok) {
       onLogin(((await res.json()) as { username: string }).username);
     } else if (res.status === 429) {

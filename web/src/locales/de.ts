@@ -3,6 +3,7 @@ import type { Key } from "../i18n";
 export const de: Record<Key, string> = {
   // Testschlüssel: nur für die Unit-Tests, nicht in der Oberfläche sichtbar.
   "i18n.probe": "Hallo {name}",
+  "app.noConnection": "Keine Verbindung zum Server.",
   "boot.loading": "lade …",
   "lang.label": "Sprache",
   "lang.auto": "Automatisch",

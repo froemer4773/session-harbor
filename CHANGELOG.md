@@ -6,6 +6,11 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
+## [1.1.166] – 2026-12-25
+
+### Behoben
+- Bricht die Verbindung beim Anlegen, Starten, Stoppen, Umbenennen oder Löschen einer Claude Code Session, bei der Anmeldung oder beim Abmelden ab, erscheint jetzt „Keine Verbindung zum Server.“. Vorher blieb der Knopf „Anlegen“ gesperrt, die Anmeldeseite blieb stumm und „Abmelden“ tat nichts.
+
 ## [1.1.165] – 2026-12-25
 
 ### Behoben

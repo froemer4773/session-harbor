@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { call, errorText } from "./api";
+import { t } from "./i18n";
 
 export interface Session {
   id: number;
@@ -59,6 +60,17 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
 
+  // Bricht die Verbindung ab, wirft fetch: dann eine Meldung statt einer unbehandelten Ablehnung (sonst bliebe etwa
+  // der Knopf „Anlegen“ gesperrt). undefined = keine Verbindung.
+  const callOrOffline = useCallback(async (send: () => Promise<Response>): Promise<Response | undefined> => {
+    try {
+      return await send();
+    } catch {
+      setError(t("app.noConnection"));
+      return undefined;
+    }
+  }, []);
+
   const reload = useCallback(async () => {
     try {
       const res = await call("GET", "/api/sessions");
@@ -91,7 +103,8 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
   const act = useCallback(
     async (method: string, url: string) => {
       setError("");
-      const res = await call(method, url);
+      const res = await callOrOffline(() => call(method, url));
+      if (!res) return false;
       if (res.status === 401) {
         unauthorized.current();
         return false;
@@ -100,13 +113,14 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
       await reload();
       return res.ok;
     },
-    [reload],
+    [reload, callOrOffline],
   );
 
   const create = useCallback<SessionsApi["create"]>(
     async (body) => {
       setError("");
-      const res = await call("POST", "/api/sessions", body);
+      const res = await callOrOffline(() => call("POST", "/api/sessions", body));
+      if (!res) return null;
       if (res.status === 401) {
         unauthorized.current();
         return null;
@@ -119,7 +133,7 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
       await reload();
       return created;
     },
-    [reload],
+    [reload, callOrOffline],
   );
 
   const remove = useCallback(
@@ -135,7 +149,8 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
   const rename = useCallback(
     async (id: number, displayName: string | null) => {
       setError("");
-      const res = await call("PATCH", `/api/sessions/${id}`, { displayName });
+      const res = await callOrOffline(() => call("PATCH", `/api/sessions/${id}`, { displayName }));
+      if (!res) return false;
       if (res.status === 401) {
         unauthorized.current();
         return false;
@@ -144,7 +159,7 @@ export function SessionsProvider({ onUnauthorized, children }: { onUnauthorized:
       await reload();
       return res.ok;
     },
-    [reload],
+    [reload, callOrOffline],
   );
 
   const value = useMemo<SessionsApi>(

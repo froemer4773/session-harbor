@@ -2,6 +2,7 @@
 export const en = {
   // Testschlüssel: nur für die Unit-Tests, nicht in der Oberfläche sichtbar.
   "i18n.probe": "Hello {name}",
+  "app.noConnection": "No connection to the server.",
   "boot.loading": "loading …",
   "lang.label": "Language",
   "lang.auto": "Automatic",
