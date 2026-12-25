@@ -43,6 +43,7 @@ export const DEFAULT_TEMPLATES: DockerTemplate[] = [
     restart: "no",
     extraOptions: "--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock",
     passwordUser: "pi",
+    sshKeyUser: "pi",
     sshPortIndex: 0,
   },
   {
@@ -54,6 +55,7 @@ export const DEFAULT_TEMPLATES: DockerTemplate[] = [
     env: [],
     restart: "no",
     extraOptions: "",
+    passwordUser: "pi",
     sshKeyUser: "pi",
     sshPortIndex: 0,
   },

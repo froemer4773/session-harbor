@@ -28,20 +28,21 @@ describe("Docker-Vorlagen", () => {
     expect(readFileSync(root("test/docker/pi-os.Dockerfile"), "utf8")).toBe(PI_OS_DOCKERFILE);
     expect(readFileSync(root("test/docker/client-host.Dockerfile"), "utf8")).toBe(CLIENT_HOST_DOCKERFILE);
   });
-  it("pi-os: Ports 22 und 3100 mit bind all, passwordUser pi, privilegiert per extraOptions", () => {
+  it("pi-os: Ports 22 und 3100 mit bind all, passwordUser und sshKeyUser pi, privilegiert per extraOptions", () => {
     const t = DEFAULT_TEMPLATES[0]!;
     expect(t.ports).toEqual([
       { containerPort: 22, label: "SSH", bind: "all" },
       { containerPort: 3100, label: "SessionHarbor", bind: "all" },
     ]);
     expect(t.passwordUser).toBe("pi");
+    expect(t.sshKeyUser).toBe("pi");
     for (const o of ["--privileged", "--cgroupns=host", "--tmpfs /run"]) expect(t.extraOptions).toContain(o);
   });
-  it("client-host: Port 22, sshKeyUser pi, kein passwordUser", () => {
+  it("client-host: Port 22, sshKeyUser und passwordUser pi", () => {
     const t = DEFAULT_TEMPLATES[1]!;
     expect(t.ports).toEqual([{ containerPort: 22, label: "SSH", bind: "all" }]);
     expect(t.sshKeyUser).toBe("pi");
-    expect(t.passwordUser).toBeUndefined();
+    expect(t.passwordUser).toBe("pi");
   });
   it("gültige Vorlage mit Image wird übernommen", () => {
     expect(cleanTemplates([base()])).toEqual([base()]);

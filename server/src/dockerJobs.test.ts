@@ -32,17 +32,18 @@ const idOf = (r: { jobId: string } | { busy: true }) => {
 };
 
 describe("DockerJobs", () => {
-  it("client-host: Ablauf mit Schlüssel, ohne secret", async () => {
+  it("client-host: Ablauf mit Passwort und Schlüssel", async () => {
     const { jobs, driver, start } = setup();
     const id = idOf(start());
     const v = await finished(jobs, "h1", id);
     expect(v.state).toBe("done");
-    expect(v.secret).toBeUndefined();
+    expect(v.secret).toMatchObject({ user: "pi" });
     expect(v.container?.name).toBe("sh-client-host");
     expect(v.container?.ports).toEqual([{ container: 22, host: expect.any(Number) }]);
     const names = driver.calls.map((c) => c.split(":")[0]);
-    expect(names).toEqual(["nameTaken", "build", "run", "hostPorts", "exec"]);
-    expect(driver.inputs[0]).toMatchObject({
+    expect(names).toEqual(["nameTaken", "build", "run", "hostPorts", "exec", "exec"]);
+    expect(driver.inputs[0]).toMatchObject({ argv: ["chpasswd"] });
+    expect(driver.inputs[1]).toMatchObject({
       argv: ["sh", "-c", "umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"],
       user: "pi",
       input: KEY + "\n",
@@ -132,7 +133,7 @@ describe("DockerJobs", () => {
     driver.release();
     const v = await finished(jobs, "h1", id);
     expect(v).toMatchObject({ state: "done", lines: ["fake pull of debian:12"] });
-    expect(driver.calls.map((c) => c.split(":")[0])).toEqual(["nameTaken", "pull", "run", "hostPorts", "exec"]);
+    expect(driver.calls.map((c) => c.split(":")[0])).toEqual(["nameTaken", "pull", "run", "hostPorts", "exec", "exec"]);
   });
 
   it("Pull scheitert: Fehler, weder run noch remove", async () => {
