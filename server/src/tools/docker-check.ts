@@ -1,6 +1,6 @@
 // Prüft den echten Docker-Treiber auf dem Pi mit einem Wegwerf-Container (baut ein kleines Image auf Basis von alpine:3
 // und das Client-Host-Image; lädt dafür Images aus dem Netz). Startet nur ein Wegwerf-Image, nie den Client-Host.
-// Aufruf (nur auf dem Pi, nur mit Franks Freigabe): npm run docker-check -w server
+// Aufruf (nur auf dem Pi, nur mit Freigabe des Betreibers): npm run docker-check -w server
 import { makeDockerDriver, localDockerLow, DockerError } from "../dockerDriver.js";
 import { buildRunArgs, imageTagOf } from "../dockerRun.js";
 import { CLIENT_HOST_DOCKERFILE } from "../dockerDefaults.js";

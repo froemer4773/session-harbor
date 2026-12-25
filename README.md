@@ -409,6 +409,7 @@ Vorlagen (Dockerfile oder Image, Ports, Umgebung, Zusatzoptionen) änderst du un
 - Wo eine Vorlage ein Passwort setzt, erscheint es **einmal** nach dem Start und wird nirgends gespeichert. Kopiere es sofort.
 - Vorlagen speichern, zurücksetzen, einen Container starten und entfernen verlangen eine erneute Bestätigung (Passwort oder Passkey). Stoppen und Neustarten nicht.
 - Die App verwaltet nur Container, die sie selbst angelegt hat (sie trägt eine Markierung). Andere Container auf dem Host siehst du in der Liste, aber ohne Knöpfe.
+- Die Host-Ports vergibt Docker; nach einem Neustart des Containers können sie sich ändern. Ein als Host eingetragener Container muss dann angepasst werden.
 - Docker-Zugriff ist Root-Zugriff auf den Host. Lies dazu [SECURITY.md](SECURITY.md).
 
 ## Sicherung

@@ -404,6 +404,7 @@ You change templates (Dockerfile or image, ports, environment, extra options) un
 - Where a template sets a password, it appears **once** after the start and is not stored anywhere. Copy it right away.
 - Saving or resetting templates, starting a container and removing one ask for a fresh confirmation (password or passkey). Stop and restart do not.
 - The app manages only containers it created itself (they carry a marker). Other containers on the host are listed, but without buttons.
+- Docker assigns the host ports; they can change after the container is restarted. A container entered as a host must then be adjusted.
 - Docker access is root access on the host. See [SECURITY.md](SECURITY.en.md).
 
 ## Backup
