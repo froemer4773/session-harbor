@@ -245,7 +245,7 @@ export function TerminalCore({
       <div className="keybar">
         <button
           {...keep}
-          className={"key" + (ctrl ? " active" : "")}
+          className={"key key-text" + (ctrl ? " active" : "")}
           onClick={toggleCtrl}
           aria-pressed={ctrl}
           title={t("terminalCore.ctrlTitle")}
@@ -256,7 +256,7 @@ export function TerminalCore({
           <button
             key={k.label}
             {...keep}
-            className={"key" + (k.primary ? " primary" : "")}
+            className={"key" + (/\p{L}/u.test(k.label) ? " key-text" : "") + (k.primary ? " primary" : "")}
             onClick={() => press(k.data)}
             title={t(k.titleKey)}
             aria-label={t(k.titleKey)}

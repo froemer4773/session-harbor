@@ -667,6 +667,20 @@ a {
 .key.key-wide {
   flex: 1 1 45%;
 }
+/* Hochkant am schmalen Handy: Beschriftungen mit Buchstaben (Strg, Esc, Tab) laufen sonst ineinander.
+   Pfeile und Enter bleiben waagerecht, damit man sich nicht vertut. */
+@media (max-width: 599px) {
+  .key.key-text {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    min-height: 60px;
+    padding: 6px 0;
+    flex: 0 0 34px;
+  }
+  .key:not(.key-text):not(.key-wide) {
+    flex: 1 0 36px;
+  }
+}
 .clip-backdrop {
   position: fixed;
   inset: 0;
