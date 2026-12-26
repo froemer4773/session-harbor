@@ -32,6 +32,7 @@ const host: HostDeps = {
   projectsDir,
   findExecutable: (name) => (name === "tmux" ? "/usr/bin/tmux" : name === "docker" ? "/usr/bin/docker" : undefined),
   user: () => ({ name: "demo", home: "/home/demo" }),
+  hardware: () => ({ model: "Raspberry Pi 4 Model B", os: "Debian GNU/Linux 12 (bookworm)", cores: 4, memMb: 3906 }),
   run: async (file, args) => {
     if (args[0] === "-V") return { stdout: "tmux 3.8\n" };
     if (file.endsWith("docker")) return { stdout: args[0] === "info" ? "27.5.1\n" : "Docker version 27.5.1, build 9f9e405\n" };
@@ -48,7 +49,7 @@ ssh.handler = (command) => {
   if (command === "sh -s") {
     return ok(
       "USER=demo\nHOME=/home/demo\nCLAUDE_PATH=/home/demo/.local/bin/claude\nPROJ_PATH=/home/demo/tmux_projects\nTMUX_PATH=/usr/bin/tmux\nTMUX_V=tmux 3.8\nCLAUDE=1\nCLAUDE_V=2.1.355 (Claude Code)\nAUTH_BEGIN\n" +
-        '{"loggedIn":true,"loginExpiresAt":"2027-06-30T00:00:00Z"}\nAUTH_END\nPROJ_EXISTS=1\n',
+        '{"loggedIn":true,"loginExpiresAt":"2027-06-30T00:00:00Z"}\nAUTH_END\nPROJ_EXISTS=1\nHW_OS=Debian GNU/Linux 12 (bookworm)\nHW_CORES=8\nHW_MEM_KB=16384000\n',
     );
   }
   if (command.startsWith("printf")) return ok("/home/demo");

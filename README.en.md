@@ -44,11 +44,11 @@ All images show a demo with invented data (hosts, sessions and addresses are mad
 
 ### Dashboard and navigation
 
-![Dashboard with the sidebar expanded: Dashboard on the left, the categories Hosts and Claude Code, Settings and Profile at the bottom](docs/images/en/dashboard.png)
+![Dashboard with host rows (counters for Claude Code and Docker, hardware details) and the sidebar expanded: Dashboard on the left, the categories Hosts and Claude Code, Settings and Profile at the bottom](docs/images/en/dashboard.png)
 
 On the left is the **sidebar**, always visible on the desktop. Every area has its own icon:
 
-- **Dashboard** is the start page with all hosts. Each host row shows counters for the running Claude Code sessions and (with Docker) the containers. This is also where you add a new host.
+- **Dashboard** is the start page with all hosts. Each host row shows counters for the running Claude Code sessions and (with Docker) the containers, below them the model, operating system, cores and memory of the host. This is also where you add a new host.
 - **Hosts** (server icon): all machines SessionHarbor manages (the machine the app runs on, and further ones over SSH). The arrow expands and collapses the category, a click on an entry opens the host page.
 - **Claude Code** (terminal icon): all sessions at a glance, with the status as a dot and as text (running or stopped). A click opens the terminal of the session.
 - The **+** next to "Hosts" adds a new host.

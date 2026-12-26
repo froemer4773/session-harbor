@@ -46,11 +46,11 @@ Alle Bilder zeigen eine Demo mit erfundenen Daten (Hosts, Sessions und Adressen 
 
 ### Dashboard und Navigation
 
-![Dashboard mit ausgeklappter Seitenleiste: links Dashboard, die Kategorien Hosts und Claude Code, unten Einstellungen und Profil](docs/images/dashboard.png)
+![Dashboard mit Hostzeilen (Zähler für Claude Code und Docker, Hardware-Angaben) und ausgeklappter Seitenleiste: links Dashboard, die Kategorien Hosts und Claude Code, unten Einstellungen und Profil](docs/images/dashboard.png)
 
 Links die **Seitenleiste**, auf dem Desktop immer sichtbar. Jeder Bereich hat ein eigenes Symbol:
 
-- **Dashboard** ist die Startseite mit allen Hosts. Jede Hostzeile zeigt als Zähler, wie viele Claude Code Sessions laufen und (bei Docker) wie viele Container. Dort legst du auch einen neuen Host an.
+- **Dashboard** ist die Startseite mit allen Hosts. Jede Hostzeile zeigt als Zähler, wie viele Claude Code Sessions laufen und (bei Docker) wie viele Container, darunter Modell, Betriebssystem, Kerne und Arbeitsspeicher des Hosts. Dort legst du auch einen neuen Host an.
 - **Hosts** (Server-Symbol): alle Rechner, die SessionHarbor verwaltet (der Rechner, auf dem die App läuft, und weitere per SSH). Der Pfeil klappt die Kategorie auf und zu, ein Klick auf einen Eintrag öffnet die Host-Seite.
 - **Claude Code** (Terminal-Symbol): alle Sessions auf einen Blick, mit Status als Punkt und als Text (läuft oder beendet). Ein Klick öffnet das Terminal der Session.
 - Das **+** neben „Hosts“ legt einen neuen Host an.
