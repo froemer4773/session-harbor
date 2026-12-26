@@ -75,6 +75,27 @@ for (const lang of langs) {
   await page.goto(base + "/#/hosts/1/details"); await settle(page, 2500);
   await shot(page, "host-details.png");
 
+  // Docker: Container-Liste, Deploy-Dialog, Zugangsdaten (einmalig), Vorlagen in den Einstellungen
+  const T = lang === "en"
+    ? { deploy: "Deploy", now: "Deploy now", heading: "Docker" }
+    : { deploy: "Deployen", now: "Jetzt deployen", heading: "Docker" };
+  await page.goto(base + "/#/hosts/pi/docker"); await settle(page, 2000);
+  await shot(page, "docker-container.png");
+  await page.getByRole("button", { name: T.deploy, exact: true }).click(); await settle(page, 1200);
+  await shot(page, "docker-deploy.png");
+  await page.getByRole("button", { name: T.now }).click(); await settle(page, 800);
+  await page.locator('input[type="password"]').last().fill("demo-passwort-123"); await page.keyboard.press("Enter"); await settle(page, 4000);
+  await shot(page, "docker-zugang.png");
+  // Aufräumen, damit der zweite Sprachdurchlauf den Namen wieder frei findet.
+  await page.evaluate(async () => {
+    const list = await (await fetch("/api/hosts/pi/docker/containers")).json();
+    const c = (list.containers ?? list).find((x) => x.name === "sh-pi-os");
+    if (c) await fetch(`/api/hosts/pi/docker/containers/${c.id}`, { method: "DELETE" });
+  });
+  await page.goto(base + "/#/einstellungen"); await settle(page, 1500);
+  await page.getByRole("heading", { name: T.heading, exact: true }).first().evaluate((el) => el.scrollIntoView({ block: "start" })); await settle(page, 600);
+  await shot(page, "einstellungen-docker.png");
+
   // Desktop, Seitenleiste eingeklappt: nur Symbole, Hinweis beim Überfahren der Kategorie
   page = await newPage({ width: 1280, height: 800 }, 1, true, lang);
   await page.goto(base + "/#/hosts"); await settle(page, 1200);

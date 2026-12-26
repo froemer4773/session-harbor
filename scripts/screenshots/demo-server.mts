@@ -8,7 +8,7 @@ import path from "node:path";
 import { buildApp } from "../../server/src/app.js";
 import { openDb } from "../../server/src/db.js";
 import { upsertUser } from "../../server/src/users.js";
-import { FakePty, FakeSsh, FakeTmux, tempClaudeConfig } from "../../server/src/testSupport.js";
+import { FakeDocker, FakePty, FakeSsh, FakeTmux, tempClaudeConfig } from "../../server/src/testSupport.js";
 import type { HostDeps } from "../../server/src/host.js";
 
 const PORT = Number(process.argv[2] ?? 3199);
@@ -30,10 +30,11 @@ await upsertUser(db, DEMO_USER, DEMO_PASSWORD);
 const host: HostDeps = {
   claudeBin,
   projectsDir,
-  findExecutable: (name) => (name === "tmux" ? "/usr/bin/tmux" : undefined),
+  findExecutable: (name) => (name === "tmux" ? "/usr/bin/tmux" : name === "docker" ? "/usr/bin/docker" : undefined),
   user: () => ({ name: "demo", home: "/home/demo" }),
   run: async (file, args) => {
     if (args[0] === "-V") return { stdout: "tmux 3.8\n" };
+    if (file.endsWith("docker")) return { stdout: args[0] === "info" ? "27.5.1\n" : "Docker version 27.5.1, build 9f9e405\n" };
     if (args[0] === "--version") return { stdout: "2.1.355 (Claude Code)\n" };
     return { stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: "2027-06-30T00:00:00Z" }) };
   },
@@ -136,8 +137,21 @@ class DemoPty extends FakePty {
   }
 }
 
+// Docker-Attrappe für den Reiter „Docker“: ein fremder Container (ohne Knöpfe) und ein von der App angelegter.
+const docker = new FakeDocker();
+// Bauausgabe wie von Docker, damit die Auftragskarte im Bild echt aussieht.
+docker.build = async (tag, _dockerfile, onLine) => {
+  onLine(`Successfully tagged ${tag}`);
+};
+docker.seed({ name: "postgres-dev", image: "postgres:16", status: "Up 3 days", ports: [{ container: 5432, host: 5432, proto: "tcp", bind: "127.0.0.1" }] });
+docker.seed({
+  name: "sh-client-host", image: "sessionharbor/client-host:latest", status: "Up 2 hours", managed: true, templateId: "client-host",
+  ports: [{ container: 22, host: 32773, proto: "tcp", bind: "0.0.0.0" }],
+});
+
 const app = await buildApp({
   db,
+  docker: () => docker,
   sessions: { tmux: new FakeTmux(), projectsDir, claudeBin, claudeConfigFile: tempClaudeConfig() },
   host,
   ssh,

@@ -6,7 +6,7 @@
 
 **Deine Claude-Code-Sessions im Browser: vom Handy oder von jedem Rechner, unabhängig vom eigenen Arbeitsgerät.**
 
-SessionHarbor ist eine kleine Web-App, die auf einem Linux-Rechner läuft (z. B. einem Raspberry Pi oder einem Server). Sie startet und verwaltet dort **Claude Code Sessions** (`claude --remote-control NAME`, laufen in tmux, also auch weiter, wenn der Browser zu ist) und bietet ein Web-Terminal dafür, am Desktop und am Handy. Dazu kommen eine Shell auf dem Host und weitere Linux-Hosts per SSH.
+SessionHarbor ist eine kleine Web-App, die auf einem Linux-Rechner läuft (z. B. einem Raspberry Pi oder einem Server). Sie startet und verwaltet dort **Claude Code Sessions** (`claude --remote-control NAME`, laufen in tmux, also auch weiter, wenn der Browser zu ist) und bietet ein Web-Terminal dafür, am Desktop und am Handy. Dazu kommen eine Shell auf dem Host, weitere Linux-Hosts per SSH und, wo Docker läuft, Test-Container aus Vorlagen.
 
 *English in short: a self-hosted web app that creates, supervises and opens Claude Code sessions (running in tmux) from any browser, desktop or phone, on your own Linux machine. The interface is available in English and German, and all documentation exists in both languages: see [README.en.md](README.en.md).*
 
@@ -50,7 +50,7 @@ Alle Bilder zeigen eine Demo mit erfundenen Daten (Hosts, Sessions und Adressen 
 
 Links die **Seitenleiste**, auf dem Desktop immer sichtbar. Jeder Bereich hat ein eigenes Symbol:
 
-- **Dashboard** ist die Startseite mit allen Hosts. Dort legst du auch einen neuen Host an.
+- **Dashboard** ist die Startseite mit allen Hosts. Jede Hostzeile zeigt als Zähler, wie viele Claude Code Sessions laufen und (bei Docker) wie viele Container. Dort legst du auch einen neuen Host an.
 - **Hosts** (Server-Symbol): alle Rechner, die SessionHarbor verwaltet (der Rechner, auf dem die App läuft, und weitere per SSH). Der Pfeil klappt die Kategorie auf und zu, ein Klick auf einen Eintrag öffnet die Host-Seite.
 - **Claude Code** (Terminal-Symbol): alle Sessions auf einen Blick, mit Status als Punkt und als Text (läuft oder beendet). Ein Klick öffnet das Terminal der Session.
 - Das **+** neben „Hosts“ legt einen neuen Host an.
@@ -107,6 +107,12 @@ Der Button **Dateien** öffnet einen Datei-Explorer für den Projektordner der S
 ![Details-Reiter mit Prüfung von tmux, Claude Code und Login sowie den Einstellungen des Hosts](docs/images/host-details.png)
 
 Die Prüfung zeigt, ob tmux und Claude Code installiert sind, ob ein Claude-Login gespeichert ist und unter welchem Benutzer alles läuft. Darunter die Einstellungen des Hosts (Name, Verbindung, Projektordner, Claude-Pfad).
+
+### Docker-Container zum Testen
+
+![Docker-Reiter eines Hosts: Vorlage zum Deployen und die Container-Liste mit Status, Ports und den Knöpfen Stoppen, Neu starten, Als Host hinzufügen und Entfernen](docs/images/docker-container.png)
+
+Hat ein Host nutzbares Docker, erscheint der Reiter **Docker**: Vorlage wählen, deployen, Container ansehen, stoppen, neu starten, entfernen oder direkt als Host eintragen. Details im Abschnitt [Docker-Container zum Testen](#docker-container-zum-testen).
 
 ### Am Handy
 
@@ -399,13 +405,20 @@ Unten in der Seitenleiste (Handy: Tab „Profil“): der **Anmeldename** (änder
 
 ## Docker-Container zum Testen
 
-Hat ein Host nutzbares Docker (der Benutzer der App steht in der Gruppe `docker`, die Host-Details zeigen „Docker ✓“), erscheint auf seiner Seite der Reiter **Docker**. Dort startest du Test-Container aus Vorlagen, siehst sie mit Status und Ports und kannst sie stoppen, neu starten und entfernen (auf Wunsch samt Image). Drei Vorlagen sind eingebaut:
+Hat ein Host nutzbares Docker (der Benutzer der App steht in der Gruppe `docker`, die Host-Details zeigen „Docker ✓“), erscheint auf seiner Seite der Reiter **Docker**. Dort startest du Test-Container aus Vorlagen, siehst sie mit Status und Ports und kannst sie stoppen, neu starten und entfernen (auf Wunsch samt Image). Drei Vorlagen sind eingebaut. Vor dem Start zeigt die App den vollständigen Befehl und warnt bei Optionen, die dem Container Zugriff auf den Host geben:
+
+![Deploy-Dialog: der vollständige docker-run-Befehl, eine Warnung zu privilegierten Optionen und hinterlegten Host-Ports](docs/images/docker-deploy.png)
+
 
 - **SessionHarbor (Pi OS, systemd):** Nachbau eines frisch installierten Raspberry Pi OS Lite mit SSH, Benutzer `pi` und sudo. Zum Ausprobieren der Installation von SessionHarbor, ohne einen echten Pi anzufassen. Der Container ist privilegiert (systemd braucht das) und lauscht auf allen Schnittstellen des Hosts. Neben SSH (22) ist auch Port 3100 veröffentlicht, damit du die frisch installierte App im Browser öffnen kannst.
 - **Client-Host (nur SSH):** ein minimaler Debian-Host mit SSH, in den der Schlüssel der App schon eingetragen ist. Mit „Als Host hinzufügen“ kannst du ihn danach direkt als Fremdhost einrichten.
 - **Server-OS (systemd, leer):** dasselbe Image wie die Vorlage oben, aber nur mit SSH (22) und ohne Port 3100, als Grundlage für alles andere. Benutzer `pi` mit sudo, App-Schlüssel und Einmal-Passwort wie bei den anderen.
 
+![Einstellungen, Bereich Docker: die drei eingebauten Vorlagen mit Bearbeiten, Vorlage hinzufügen und Auf Voreinstellung zurücksetzen](docs/images/einstellungen-docker.png)
+
 Vorlagen (Dockerfile oder Image, Ports, Umgebung, Zusatzoptionen) änderst du unter Einstellungen → Docker; „Zurücksetzen“ stellt die drei eingebauten wieder her. Gefährliche Zusatzoptionen (zum Beispiel `--privileged` oder `-v`) zeigt die App vor dem Start mit Warnung, zusammen mit dem vollständigen Befehl.
+
+![Zugangsdaten nach dem Deployen: Benutzer pi und ein Einmal-Passwort mit der Schaltfläche Passwort kopieren](docs/images/docker-zugang.png)
 
 - Wo eine Vorlage ein Passwort setzt, erscheint es **einmal** nach dem Start und wird nirgends gespeichert. Kopiere es sofort.
 - Vorlagen speichern, zurücksetzen, einen Container starten und entfernen verlangen eine erneute Bestätigung (Passwort oder Passkey). Stoppen und Neustarten nicht.

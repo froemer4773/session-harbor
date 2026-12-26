@@ -6,7 +6,7 @@
 
 **Your Claude Code sessions in the browser: from your phone or from any computer, independent of your own work device.**
 
-SessionHarbor is a small web app that runs on a Linux machine (for example a Raspberry Pi or a server). It starts and manages **Claude Code sessions** there (`claude --remote-control NAME`, running in tmux, so they keep going when the browser is closed) and offers a web terminal for them, on the desktop and on the phone. On top of that come a shell on the host and further Linux hosts over SSH.
+SessionHarbor is a small web app that runs on a Linux machine (for example a Raspberry Pi or a server). It starts and manages **Claude Code sessions** there (`claude --remote-control NAME`, running in tmux, so they keep going when the browser is closed) and offers a web terminal for them, on the desktop and on the phone. On top of that come a shell on the host, further Linux hosts over SSH and, where Docker runs, test containers from templates.
 
 > **Not a product of Anthropic.** SessionHarbor is an independent project and has no connection with Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic. You need your own valid Claude Code usage.
 
@@ -48,7 +48,7 @@ All images show a demo with invented data (hosts, sessions and addresses are mad
 
 On the left is the **sidebar**, always visible on the desktop. Every area has its own icon:
 
-- **Dashboard** is the start page with all hosts. This is also where you add a new host.
+- **Dashboard** is the start page with all hosts. Each host row shows counters for the running Claude Code sessions and (with Docker) the containers. This is also where you add a new host.
 - **Hosts** (server icon): all machines SessionHarbor manages (the machine the app runs on, and further ones over SSH). The arrow expands and collapses the category, a click on an entry opens the host page.
 - **Claude Code** (terminal icon): all sessions at a glance, with the status as a dot and as text (running or stopped). A click opens the terminal of the session.
 - The **+** next to "Hosts" adds a new host.
@@ -105,6 +105,12 @@ The **Files** button opens a file explorer for the project folder of the session
 ![Details tab with the check of tmux, Claude Code and sign-in, and the settings of the host](docs/images/en/host-details.png)
 
 The check shows whether tmux and Claude Code are installed, whether a Claude sign-in is stored and under which user everything runs. Below it are the settings of the host (name, connection, project folder, Claude path).
+
+### Docker containers for testing
+
+![Docker tab of a host: template to deploy and the container list with state, ports and the buttons Stop, Restart, Add as host and Remove](docs/images/en/docker-container.png)
+
+If a host has usable Docker, it gets a **Docker** tab: pick a template, deploy it, view containers, stop, restart, remove them or add one directly as a host. Details in the section [Docker containers for testing](#docker-containers-for-testing).
 
 ### On the phone
 
@@ -394,13 +400,20 @@ At the bottom of the sidebar (phone: "Profile" tab): the **sign-in name** (chang
 
 ## Docker containers for testing
 
-If a host has usable Docker (the app user is in the group `docker`, the host details show "Docker ✓"), its page gets a **Docker** tab. There you start test containers from templates, see them with status and ports, and can stop, restart and remove them (optionally with the image). Three templates are built in:
+If a host has usable Docker (the app user is in the group `docker`, the host details show "Docker ✓"), its page gets a **Docker** tab. There you start test containers from templates, see them with status and ports, and can stop, restart and remove them (optionally with the image). Three templates are built in. Before the start the app shows the complete command and warns about options that give the container access to the host:
+
+![Deploy dialog: the complete docker run command, a warning about privileged options and published host ports](docs/images/en/docker-deploy.png)
+
 
 - **SessionHarbor (Pi OS, systemd):** a rebuild of a freshly installed Raspberry Pi OS Lite with SSH, user `pi` and sudo. For trying out the installation of SessionHarbor without touching a real Pi. The container is privileged (systemd needs that) and listens on all interfaces of the host. Besides SSH (22) it also publishes port 3100 so you can open the freshly installed app in the browser.
 - **Client host (SSH only):** a minimal Debian host with SSH into which the app's key is already entered. With "Add as host" you can then set it up directly as another host.
 - **Server OS (systemd, empty):** the same image as the template above, but with SSH (22) only and no port 3100, as a base for anything else. User `pi` with sudo, app key and one-time password like the others.
 
+![Settings, Docker section: the three built-in templates with Edit, Add template and Reset to default](docs/images/en/einstellungen-docker.png)
+
 You change templates (Dockerfile or image, ports, environment, extra options) under Settings → Docker; "Reset" restores the three built-in ones. Dangerous extra options (for example `--privileged` or `-v`) are shown with a warning and the complete command before the start.
+
+![Access data after deploying: user pi and a one-time password with the button Copy password](docs/images/en/docker-zugang.png)
 
 - Where a template sets a password, it appears **once** after the start and is not stored anywhere. Copy it right away.
 - Saving or resetting templates, starting a container and removing one ask for a fresh confirmation (password or passkey). Stop and restart do not.
