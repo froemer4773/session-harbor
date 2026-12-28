@@ -28,7 +28,7 @@ export function Crumbs({ path, rootLabel, onOpen }: { path: string; rootLabel: s
     <nav className="files-crumbs" aria-label={t("files.path")}>
       {crumbs(path).map((c) => (
         <span key={c.path}>
-          {c.path !== "" && <span aria-hidden="true">/</span>}
+          {c.path !== "" && !(rootLabel === "/" && !c.path.includes("/")) && <span aria-hidden="true">/</span>}
           <button type="button" aria-current={c.path === path ? "page" : undefined} onClick={() => onOpen(c.path)}>
             {c.label || rootLabel}
           </button>
@@ -111,7 +111,7 @@ export function DeleteDialog({ entries, busy, onConfirm, onClose }: { entries: F
 
 /** Zielordner wählen: nur Ordner, ab dem Projektordner. */
 export function MoveDialog({
-  sessionId,
+  base,
   rootLabel,
   names,
   paths,
@@ -119,7 +119,7 @@ export function MoveDialog({
   onMove,
   onClose,
 }: {
-  sessionId: number;
+  base: string;
   rootLabel: string;
   names: string[];
   paths: string[];
@@ -136,7 +136,7 @@ export function MoveDialog({
     let alive = true;
     setFolders(null);
     setError("");
-    void listFiles(sessionId, dir).then((r) => {
+    void listFiles(base, dir).then((r) => {
       if (!alive) return;
       if (r.ok) setFolders(r.entries.filter((e) => e.type === "dir").map((e) => e.name));
       else setError(r.message);
@@ -144,7 +144,7 @@ export function MoveDialog({
     return () => {
       alive = false;
     };
-  }, [sessionId, dir]);
+  }, [base, dir]);
 
   return (
     <Dialog title={names.length === 1 ? t("files.moveTitleOne", { name: names[0]! }) : t("files.moveTitle", { count: names.length })}>

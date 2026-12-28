@@ -3,7 +3,7 @@ import { Key } from "./i18n";
 import { useT } from "./LanguageContext";
 import { ConnState, PasteFn, TerminalCore } from "./TerminalCore";
 import { PaletteSheet } from "./PaletteSheet";
-import { Files } from "./Files";
+import { Files, sessionSource } from "./Files";
 import { filesAvailable } from "./filesModel";
 import { goto, hostHref, terminalHref } from "./router";
 import { Session, sessionLabel, useSessions } from "./useSessions";
@@ -148,7 +148,7 @@ export function TerminalView({ session, onUnauthorized }: { session: Session; on
           )}
         </div>
       </div>
-      {showFiles && <Files session={session} onClose={() => setShowFiles(false)} />}
+      {showFiles && <Files source={sessionSource(session, t)} onClose={() => setShowFiles(false)} />}
       {(state === "notRunning" || state === "ended" || state === "disconnected" || state === "hostGone" || state === "detached") && (
         <div className="term-notice">
           {state === "notRunning" ? (

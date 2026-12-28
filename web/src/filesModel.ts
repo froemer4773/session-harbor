@@ -63,12 +63,13 @@ export function canMoveInto(source: string, targetDir: string): boolean {
   return targetDir !== source && !targetDir.startsWith(source + "/");
 }
 
-export function downloadUrl(sessionId: number, path: string): string {
-  return `/api/sessions/${sessionId}/files/download?path=${encodeURIComponent(path)}`;
+/** `base`: Datei-Adresse einer Session oder eines Hosts (`/api/…/files`). */
+export function downloadUrl(base: string, path: string): string {
+  return `${base}/download?path=${encodeURIComponent(path)}`;
 }
 
-export function archiveUrl(sessionId: number, paths: string[]): string {
-  return `/api/sessions/${sessionId}/files/archive?${paths.map((p) => `path=${encodeURIComponent(p)}`).join("&")}`;
+export function archiveUrl(base: string, paths: string[]): string {
+  return `${base}/archive?${paths.map((p) => `path=${encodeURIComponent(p)}`).join("&")}`;
 }
 
 export function archiveUrlFits(url: string): boolean {
@@ -105,9 +106,9 @@ export function pruneSelection(selected: ReadonlySet<string>, entries: FileEntry
 }
 
 /** Adresse des ZIP-Downloads oder null, wenn die Auswahl für eine Anfrage zu groß ist. */
-export function archiveRequest(sessionId: number, paths: string[]): string | null {
+export function archiveRequest(base: string, paths: string[]): string | null {
   if (paths.length > MAX_ARCHIVE_ENTRIES) return null;
-  const url = archiveUrl(sessionId, paths);
+  const url = archiveUrl(base, paths);
   return archiveUrlFits(url) ? url : null;
 }
 

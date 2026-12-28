@@ -1,5 +1,5 @@
-import { call, errorText } from "./api";
-import { describeError, type ErrorBody } from "./errors";
+import { call } from "./api";
+import { describeError, readError, type ErrorBody } from "./errors";
 import { t } from "./i18n";
 import { type FileEntry } from "./filesModel";
 
@@ -8,7 +8,31 @@ export type ListResult = { ok: true; path: string; entries: FileEntry[]; skipped
 export type DoneResult = { ok: true } | Failure;
 export type UploadResult = { ok: true } | { ok: false; message: string; code?: string; status?: number };
 
-const base = (id: number) => `/api/sessions/${id}/files`;
+let reauthListener: (() => void) | null = null;
+/** Meldet, wenn der Server die Bestätigung der Shell neu verlangt (nur bei Host-Dateien). */
+export function onReauthNeeded(listener: (() => void) | null): void {
+  reauthListener = listener;
+}
+function checkReauth(code: string | undefined): void {
+  if (code === "common.reauth") reauthListener?.();
+}
+async function errorText(res: Response): Promise<string> {
+  const { code, text } = await readError(res);
+  checkReauth(code);
+  return text;
+}
+
+/** Home-Ordner des Hosts relativ zu `/`; null, wenn er sich nicht ermitteln lässt. */
+export async function homeFolder(base: string): Promise<string | null> {
+  try {
+    const res = await call("GET", `${base}/home`);
+    if (res.ok) return ((await res.json()) as { path: string }).path;
+    await errorText(res);
+  } catch {
+    // Die Liste meldet denselben Ausfall.
+  }
+  return null;
+}
 
 async function done(run: () => Promise<Response>): Promise<DoneResult> {
   try {
@@ -19,9 +43,9 @@ async function done(run: () => Promise<Response>): Promise<DoneResult> {
   }
 }
 
-export async function listFiles(id: number, path: string): Promise<ListResult> {
+export async function listFiles(base: string, path: string): Promise<ListResult> {
   try {
-    const res = await call("GET", `${base(id)}?path=${encodeURIComponent(path)}`);
+    const res = await call("GET", `${base}?path=${encodeURIComponent(path)}`);
     if (!res.ok) return { ok: false, message: await errorText(res) };
     const b = (await res.json()) as { path: string; entries: FileEntry[]; skipped?: number };
     return { ok: true, path: b.path, entries: b.entries, skipped: b.skipped ?? 0 };
@@ -30,10 +54,10 @@ export async function listFiles(id: number, path: string): Promise<ListResult> {
   }
 }
 
-export const makeFolder = (id: number, path: string) => done(() => call("POST", `${base(id)}/mkdir`, { path }));
-export const renameEntry = (id: number, from: string, to: string) => done(() => call("POST", `${base(id)}/rename`, { from, to }));
+export const makeFolder = (base: string, path: string) => done(() => call("POST", `${base}/mkdir`, { path }));
+export const renameEntry = (base: string, from: string, to: string) => done(() => call("POST", `${base}/rename`, { from, to }));
 /** Der Server hört beim ersten Fehler auf; danach die Liste neu laden. */
-export const deleteEntries = (id: number, paths: string[]) => done(() => call("POST", `${base(id)}/delete`, { paths }));
+export const deleteEntries = (base: string, paths: string[]) => done(() => call("POST", `${base}/delete`, { paths }));
 
 export const UPLOAD_CONTENT_TYPE = "application/octet-stream";
 
@@ -45,13 +69,13 @@ export function applyUploadHeaders(xhr: { setRequestHeader(name: string, value: 
 export type UploadOptions = { overwrite?: boolean; onProgress?: (fraction: number) => void; signal?: AbortSignal };
 
 /** Lädt eine Datei in `dir` hoch (roher Körper per PUT). Den Origin setzt der Browser selbst. */
-export function uploadFile(id: number, dir: string, file: File, opts: UploadOptions = {}): Promise<UploadResult> {
+export function uploadFile(base: string, dir: string, file: File, opts: UploadOptions = {}): Promise<UploadResult> {
   return new Promise((resolve) => {
     const failed = (message: string): UploadResult => ({ ok: false, message });
     if (opts.signal?.aborted) return resolve(failed(t("err.unknown", { status: 0 })));
     const xhr = new XMLHttpRequest();
     const q = `path=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}${opts.overwrite ? "&overwrite=1" : ""}`;
-    xhr.open("PUT", `${base(id)}/upload?${q}`);
+    xhr.open("PUT", `${base}/upload?${q}`);
     applyUploadHeaders(xhr);
     const onAbort = () => xhr.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
@@ -72,6 +96,7 @@ export function uploadFile(id: number, dir: string, file: File, opts: UploadOpti
         // Kein JSON (Proxy-Fehlerseite): nur der Status zählt.
       }
       const info = describeError(xhr.status, body);
+      checkReauth(info.code);
       finish({ ok: false, message: info.text, code: info.code, status: xhr.status });
     };
     xhr.onerror = () => finish(failed(t("err.unknown", { status: 0 })));

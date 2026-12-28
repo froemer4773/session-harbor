@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Session, sessionLabel, useSessions } from "./useSessions";
 import { RenameSession } from "./RenameSession";
-import { Files } from "./Files";
+import { Files, sessionSource } from "./Files";
 import { filesAvailable } from "./filesModel";
 import { terminalHref } from "./router";
 import { t } from "./i18n";
@@ -69,7 +69,7 @@ export function SessionRow({ s }: { s: Session }) {
           <Ico name="more" />
         </button>
       </div>
-      {showFiles && <Files session={s} onClose={() => setShowFiles(false)} />}
+      {showFiles && <Files source={sessionSource(s, t)} onClose={() => setShowFiles(false)} />}
       {open && renaming && (
         <RenameSession
           session={s}

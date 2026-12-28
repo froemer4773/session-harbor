@@ -1,8 +1,8 @@
-import { FormEvent, useState } from "react";
-import { call } from "./api";
-import { readError } from "./errors";
+import { useState } from "react";
 import { Key } from "./i18n";
-import { confirmWithPasskey, usePasswordLogin } from "./authConfig";
+import { Files } from "./Files";
+import { homeFolder } from "./filesApi";
+import { ReauthPrompt } from "./ReauthPrompt";
 import { useT } from "./LanguageContext";
 import { ConnState, TerminalCore } from "./TerminalCore";
 import { HostEntry } from "./useHosts";
@@ -25,47 +25,13 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
   const [attempt, setAttempt] = useState(0);
   // Vom Nutzer getrennt: die Shell wird beendet und verbindet nicht von selbst neu.
   const [detached, setDetached] = useState(false);
-  const [password, setPassword] = useState("");
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const passwordLogin = usePasswordLogin();
+  const [showFiles, setShowFiles] = useState(false);
 
   function reconnect() {
     setDetached(false);
     setClosedCode(null);
     setConn("connecting");
     setAttempt((a) => a + 1);
-  }
-
-  async function confirmPasskey() {
-    setBusy(true);
-    setMsg("");
-    const c = await confirmWithPasskey();
-    setBusy(false);
-    if (c.ok) return reconnect();
-    if (c.unauthorized) return onUnauthorized();
-    setMsg(c.message);
-  }
-
-  async function confirm(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMsg("");
-    try {
-      const res = await call("POST", "/api/auth/reauth", { password });
-      if (res.ok) {
-        setPassword("");
-        return reconnect();
-      }
-      const { code, text } = await readError(res);
-      // 401 heißt hier meist „Passwort falsch“; nur bei abgelaufener Sitzung zur Anmeldung zurück.
-      if (res.status === 401 && code === "common.unauthorized") return onUnauthorized();
-      setMsg(res.status === 429 ? t("hostShell.tooMany") : text);
-    } catch {
-      setMsg(t("hostShell.noConnection"));
-    } finally {
-      setBusy(false);
-    }
   }
 
   const needAuth = closedCode === 4401;
@@ -100,6 +66,12 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
         <span className={"status " + (conn === "connected" && closedCode === null && !detached ? "on" : "off")} role="status">
           {status}
         </span>
+        {!needAuth && !gone && (
+          <button className="btn" aria-label={t("files.openAria", { name: host.name })} onClick={() => setShowFiles(true)}>
+            <Ico name="files" />
+            <span className="btn-label">{t("files.open")}</span>
+          </button>
+        )}
         {!detached && !needAuth && !gone && closedCode === null && (
           <button className="btn" title={t("hostShell.disconnectTitle")} onClick={() => setDetached(true)}>
             <Ico name="unplug" />
@@ -107,33 +79,25 @@ export function HostShell({ host, onUnauthorized }: { host: HostEntry; onUnautho
           </button>
         )}
       </div>
-      {needAuth && passwordLogin === false && (
-        <div className="term-notice shell-auth">
-          <p>{t("hostShell.passkeyPrompt")}</p>
-          <button className="btn btn-primary" type="button" onClick={() => void confirmPasskey()} disabled={busy} autoFocus>
-            <Ico name="fingerprint" />{t("hostShell.passkeyButton")}
-          </button>
-          {msg && <p role="alert">{msg}</p>}
-        </div>
+      {needAuth && (
+        <ReauthPrompt
+          texts={{ passkey: "hostShell.passkeyPrompt", password: "hostShell.passwordLabel", button: "hostShell.open" }}
+          onConfirmed={reconnect}
+          onUnauthorized={onUnauthorized}
+        />
       )}
-      {needAuth && passwordLogin === true && (
-        <form className="term-notice shell-auth" onSubmit={(e) => void confirm(e)}>
-          <label className="field">
-            <span>{t("hostShell.passwordLabel")}</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              autoFocus
-              required
-            />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            <Ico name="open" />{t("hostShell.open")}
-          </button>
-          {msg && <p role="alert">{msg}</p>}
-        </form>
+      {showFiles && (
+        <Files
+          source={{
+            base: `/api/hosts/${hostId}/files`,
+            title: t("files.title", { name: host.name }),
+            rootLabel: "/",
+            hostId,
+            startDir: () => homeFolder(`/api/hosts/${hostId}/files`),
+            onUnauthorized,
+          }}
+          onClose={() => setShowFiles(false)}
+        />
       )}
       {(detached || ended || (closedCode !== null && !needAuth && !gone)) && (
         <div className="term-notice">

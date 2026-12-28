@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { deleteEntries, listFiles, makeFolder, renameEntry, startDownload } from "./filesApi";
+import { deleteEntries, listFiles, makeFolder, onReauthNeeded, renameEntry, startDownload } from "./filesApi";
+import { ReauthPrompt } from "./ReauthPrompt";
 import {
   MAX_ARCHIVE_ENTRIES,
   activeUploads,
@@ -59,7 +60,7 @@ function ZipButton({ url, download }: { url: string | null; download: Download }
 function FileRow({
   entry,
   path,
-  sessionId,
+  base,
   selected,
   onSelect,
   onOpen,
@@ -68,7 +69,7 @@ function FileRow({
 }: {
   entry: FileEntry;
   path: string;
-  sessionId: number;
+  base: string;
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
@@ -101,7 +102,7 @@ function FileRow({
             disabled={download.pending !== null}
             aria-label={t("files.download", { name })}
             title={t("files.download", { name })}
-            onClick={() => download.start(downloadUrl(sessionId, path))}
+            onClick={() => download.start(downloadUrl(base, path))}
           >
             <Ico name="download" />
           </button>
@@ -112,7 +113,7 @@ function FileRow({
       </div>
       {menu && (
         <div className="files-menu">
-          {type === "dir" && <ZipButton url={archiveRequest(sessionId, [path])} download={download} />}
+          {type === "dir" && <ZipButton url={archiveRequest(base, [path])} download={download} />}
           <button className="btn" onClick={() => onAction("rename")}><Ico name="rename" />{t("files.rename")}</button>
           <button className="btn" onClick={() => onAction("move")}><Ico name="move" />{t("files.move")}</button>
           <button className="btn btn-danger" onClick={() => onAction("delete")}><Ico name="trash" />{t("files.delete")}</button>
@@ -173,12 +174,33 @@ function UploadList({ queue, onCancel, onRetry, onClear }: { queue: UploadQueue;
   );
 }
 
-/** Datei-Explorer einer Claude Code Session: ein Blatt ab ihrem Projektordner. */
-export function Files({ session, onClose }: { session: Session; onClose: () => void }) {
+/** Woher das Blatt seine Dateien hat: Projektordner einer Session oder ein ganzer Host ab `/`. */
+export type FilesSource = {
+  base: string;
+  title: string;
+  rootLabel: string;
+  hostId: string;
+  /** Ordner, der beim Öffnen gezeigt wird (null: noch nicht bekannt). Ohne Angabe die Wurzel. */
+  startDir?: () => Promise<string | null>;
+  onUnauthorized?: () => void;
+};
+
+export function sessionSource(session: Session, t: Translate): FilesSource {
+  const name = sessionLabel(session);
+  return { base: `/api/sessions/${session.id}/files`, title: t("files.title", { name }), rootLabel: name, hostId: session.hostId };
+}
+
+/** Datei-Explorer als Blatt. */
+export function Files({ source, onClose }: { source: FilesSource; onClose: () => void }) {
   const t = useT();
   const { hosts } = useHosts();
-  const { id } = session;
-  const rootLabel = sessionLabel(session);
+  const { base, rootLabel } = source;
+  const [needAuth, setNeedAuth] = useState(false);
+  // Vor dem ersten Laden, damit auch dessen Ablehnung ankommt.
+  useEffect(() => {
+    onReauthNeeded(() => setNeedAuth(true));
+    return () => onReauthNeeded(null);
+  }, []);
   const [dir, setDir] = useState("");
   const [listing, setListing] = useState<Listing | null>(null);
   const [listError, setListError] = useState("");
@@ -199,7 +221,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   const load = useCallback(
     async (path: string, quiet = false) => {
       const mine = ++request.current;
-      const r = await listFiles(id, path);
+      const r = await listFiles(base, path);
       if (mine !== request.current) return;
       if (r.ok) {
         setListing(r);
@@ -207,7 +229,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         setSelected((s) => pruneSelection(s, r.entries));
       } else if (!quiet) setListError(r.message);
     },
-    [id],
+    [base],
   );
   const reload = () => load(currentDir.current);
 
@@ -215,7 +237,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     void load(dir);
   }, [dir, load]);
 
-  const { queue, dispatch, cancel } = useUploads(id, (into) => {
+  const { queue, dispatch, cancel } = useUploads(base, (into) => {
     // Still: Ist die Verbindung weg, steht das schon beim Upload.
     if (into === currentDir.current) void load(into, true);
   });
@@ -251,6 +273,26 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     setListError("");
     setSelected(new Set());
     setDir(path);
+  }
+
+  const started = useRef(false);
+  function openStart() {
+    if (started.current) return;
+    void source.startDir?.().then((path) => {
+      if (path === null || started.current) return;
+      started.current = true;
+      openDir(path);
+    });
+  }
+  // Erst hier statt als Anfangswert: So liegt jede Ebene im Verlauf, und Zurück geht nach oben.
+  useEffect(openStart, []);
+
+  function confirmed() {
+    setNeedAuth(false);
+    setOpen(null);
+    clearMessages();
+    openStart();
+    void reload();
   }
 
   function addFiles(files: File[]) {
@@ -336,13 +378,13 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
 
   const remove = (mine: Open, list: FileEntry[]) =>
     runAll(mine, chunked(list.map(pathOf), MAX_ARCHIVE_ENTRIES), async (paths) => {
-      const r = await deleteEntries(id, paths);
+      const r = await deleteEntries(base, paths);
       return r.ok ? null : r.message;
     });
 
   const move = (mine: Open, list: FileEntry[], target: string) =>
     runAll(mine, list, async (e) => {
-      const r = await renameEntry(id, pathOf(e), joinPath(target, e.name));
+      const r = await renameEntry(base, pathOf(e), joinPath(target, e.name));
       return r.ok ? null : `${e.name}: ${r.message}`;
     });
 
@@ -358,7 +400,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
 
   /** Freier Name nach dem heutigen Stand des Zielordners, der nicht der geöffnete sein muss. */
   async function renameUpload(item: UploadItem) {
-    const r = await listFiles(id, item.dir);
+    const r = await listFiles(base, item.dir);
     const taken = takenNames(queue, item.dir, r.ok ? r.entries : entries);
     dispatch({ type: "rename", id: item.id, name: nextFreeName(item.name, taken) });
   }
@@ -368,12 +410,12 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
     clearMessages();
     setOpen(next);
   }
-  const folderLabel = (path: string) => (path === "" ? rootLabel : path);
+  const folderLabel = (path: string) => (path === "" ? rootLabel : rootLabel === "/" ? `/${path}` : path);
 
   let dialog: ReactNode = null;
   if (open?.kind === "mkdir") {
     dialog = (
-      <NameDialog label={t("files.folderName")} action={t("files.create")} busy={busy} onSubmit={(name) => named(makeFolder(id, joinPath(dir, name)))} onClose={() => closeDialog(open)} />
+      <NameDialog label={t("files.folderName")} action={t("files.create")} busy={busy} onSubmit={(name) => named(makeFolder(base, joinPath(dir, name)))} onClose={() => closeDialog(open)} />
     );
   } else if (open?.kind === "rename") {
     const entry = open.entries[0]!;
@@ -383,7 +425,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
         initial={entry.name}
         action={t("files.save")}
         busy={busy}
-        onSubmit={(name) => named(renameEntry(id, pathOf(entry), joinPath(dir, name)))}
+        onSubmit={(name) => named(renameEntry(base, pathOf(entry), joinPath(dir, name)))}
         onClose={() => closeDialog(open)}
       />
     );
@@ -392,7 +434,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   } else if (open?.kind === "move") {
     dialog = (
       <MoveDialog
-        sessionId={id}
+        base={base}
         rootLabel={rootLabel}
         names={open.entries.map((e) => e.name)}
         paths={open.entries.map(pathOf)}
@@ -415,16 +457,22 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
   }
 
   return (
-    <Sheet label={t("files.title", { name: rootLabel })} className="files-sheet">
+    <Sheet label={source.title} className="files-sheet">
       <div className="card-head">
         <div className="files-title">
-          <h3>{t("files.title", { name: rootLabel })}</h3>
-          <p className="muted small">{hosts.find((h) => h.id === session.hostId)?.name}</p>
+          <h3>{source.title}</h3>
+          <p className="muted small">{hosts.find((h) => h.id === source.hostId)?.name}</p>
         </div>
         <button className="btn btn-ghost" disabled={busy} onClick={close}><Ico name="close" />{t("files.close")}</button>
       </div>
       {(error || tooMany) && <p className="form-error" role="alert">{error || t("files.tooManySelected")}</p>}
-      {dialog ?? (
+      {needAuth ? (
+        <ReauthPrompt
+          texts={{ passkey: "files.reauthPasskey", password: "files.reauthPassword", button: "files.reauthButton" }}
+          onConfirmed={confirmed}
+          onUnauthorized={source.onUnauthorized ?? (() => location.reload())}
+        />
+      ) : dialog ?? (
         <>
           <Crumbs path={dir} rootLabel={rootLabel} onOpen={openDir} />
           {listError && <p className="form-error" role="alert">{listError}</p>}
@@ -442,7 +490,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
                 key={e.name}
                 entry={e}
                 path={pathOf(e)}
-                sessionId={id}
+                base={base}
                 selected={selected.has(e.name)}
                 onSelect={() => select(toggleSelected(selected, e.name))}
                 onOpen={() => openDir(pathOf(e))}
@@ -459,11 +507,11 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
       {!open && queue.items.length > 0 && (
         <UploadList queue={queue} onCancel={cancel} onRetry={(i) => dispatch({ type: "retry", id: i })} onClear={() => dispatch({ type: "clear" })} />
       )}
-      {!dialog && (
+      {!dialog && !needAuth && (
         <div className="clip-actions files-actions">
           {chosen.length > 0 ? (
             <>
-              <ZipButton url={archiveRequest(id, chosen.map(pathOf))} download={downloads} />
+              <ZipButton url={archiveRequest(base, chosen.map(pathOf))} download={downloads} />
               <button className="btn" onClick={() => ask({ kind: "move", entries: chosen })}><Ico name="move" />{t("files.move")}</button>
               <button className="btn btn-danger" onClick={() => ask({ kind: "delete", entries: chosen })}><Ico name="trash" />{t("files.delete")}</button>
             </>
@@ -486,7 +534,7 @@ export function Files({ session, onClose }: { session: Session; onClose: () => v
           )}
         </div>
       )}
-      {!dialog && showsZipHint(session.hostId, LOCAL_HOST.id) && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
+      {!dialog && showsZipHint(source.hostId, LOCAL_HOST.id) && <p className="muted small files-zip-hint">{t("files.zipHintRemote")}</p>}
       <input
         ref={picker}
         type="file"

@@ -3,7 +3,7 @@ import { uploadFile } from "./filesApi";
 import { EMPTY_QUEUE, mayHaveStored, queueReducer, startable, uploadOutcome } from "./filesModel";
 
 /** Führt die Warteschlange aus. Beim Schließen des Blatts werden laufende Übertragungen abgebrochen. */
-export function useUploads(sessionId: number, onSettled: (dir: string) => void) {
+export function useUploads(base: string, onSettled: (dir: string) => void) {
   const [queue, dispatch] = useReducer(queueReducer, EMPTY_QUEUE);
   const running = useRef(new Map<number, AbortController>());
   const settled = useRef(onSettled);
@@ -24,14 +24,14 @@ export function useUploads(sessionId: number, onSettled: (dir: string) => void) 
         dispatch({ type: "progress", id, progress: fraction });
       };
       const body = name === file.name ? file : new File([file], name);
-      void uploadFile(sessionId, dir, body, { overwrite, signal: abort.signal, onProgress }).then((result) => {
+      void uploadFile(base, dir, body, { overwrite, signal: abort.signal, onProgress }).then((result) => {
         running.current.delete(id);
         const outcome = uploadOutcome(result, abort.signal.aborted, overwrite);
         dispatch({ type: "finish", id, outcome });
         if (mayHaveStored(outcome)) settled.current(dir);
       });
     }
-  }, [queue, sessionId]);
+  }, [queue, base]);
 
   useEffect(() => {
     const all = running.current;

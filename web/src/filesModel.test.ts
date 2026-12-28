@@ -111,20 +111,23 @@ describe("canMoveInto", () => {
 
 describe("URLs", () => {
   it("downloadUrl kodiert Sonderzeichen", () => {
-    const u = downloadUrl(3, "a b/50%#x.txt");
+    const u = downloadUrl("/api/sessions/3/files", "a b/50%#x.txt");
     expect(u).toBe("/api/sessions/3/files/download?path=a%20b%2F50%25%23x.txt");
     expect(new URL(u, "http://x").searchParams.get("path")).toBe("a b/50%#x.txt");
   });
+  it("downloadUrl hängt an die Basis eines Hosts an", () => {
+    expect(downloadUrl("/api/hosts/pi/files", "etc/hosts")).toBe("/api/hosts/pi/files/download?path=etc%2Fhosts");
+  });
   it("archiveUrl wiederholt path", () => {
-    const u = archiveUrl(3, ["a", "b/ü"]);
+    const u = archiveUrl("/api/sessions/3/files", ["a", "b/ü"]);
     expect(u).toBe("/api/sessions/3/files/archive?path=a&path=b%2F%C3%BC");
     expect(new URL(u, "http://x").searchParams.getAll("path")).toEqual(["a", "b/ü"]);
   });
   it("archiveUrlFits prüft die Länge mit Umlauten", () => {
     expect(MAX_ARCHIVE_ENTRIES).toBe(100);
-    expect(archiveUrlFits(archiveUrl(1, ["a", "b"]))).toBe(true);
+    expect(archiveUrlFits(archiveUrl("/api/sessions/1/files", ["a", "b"]))).toBe(true);
     const lang = Array.from({ length: 100 }, (_, i) => `äöüßÄÖÜ-ordner/äöüäöüäöüäöü-${i}.txt`);
-    const url = archiveUrl(1, lang);
+    const url = archiveUrl("/api/sessions/1/files", lang);
     expect(url.length).toBeGreaterThan(ARCHIVE_URL_MAX);
     expect(archiveUrlFits(url)).toBe(false);
   });
@@ -183,7 +186,7 @@ describe("Upload", () => {
   it("sendet PUT mit Inhaltstyp, Fortschritt und Erfolg", async () => {
     await withFake(async () => {
       const seen: number[] = [];
-      const p = uploadFile(7, "a b", new Blob(["x"]) as File & { name: string }, { overwrite: true, onProgress: (n) => seen.push(n) });
+      const p = uploadFile("/api/sessions/7/files", "a b", new Blob(["x"]) as File & { name: string }, { overwrite: true, onProgress: (n) => seen.push(n) });
       const x = FakeXhr.last;
       expect(x.method).toBe("PUT");
       expect(x.url).toContain("/api/sessions/7/files/upload?path=a%20b&name=");
@@ -199,7 +202,7 @@ describe("Upload", () => {
 
   it("liefert Fehlertext, Code und Status", async () => {
     await withFake(async () => {
-      const p = uploadFile(7, "", new Blob(["x"]) as File & { name: string }, {});
+      const p = uploadFile("/api/sessions/7/files", "", new Blob(["x"]) as File & { name: string }, {});
       const x = FakeXhr.last;
       x.status = 409;
       x.responseText = JSON.stringify({ error: "A file or folder with this name already exists.", code: "files.exists" });
@@ -217,7 +220,7 @@ describe("Upload", () => {
   it("bricht über AbortSignal ab", async () => {
     await withFake(async () => {
       const ac = new AbortController();
-      const p = uploadFile(7, "", new Blob(["x"]) as File & { name: string }, { signal: ac.signal });
+      const p = uploadFile("/api/sessions/7/files", "", new Blob(["x"]) as File & { name: string }, { signal: ac.signal });
       ac.abort();
       const r = await p;
       expect(r.ok).toBe(false);
@@ -260,13 +263,13 @@ describe("Auswahl", () => {
 
 describe("archiveRequest", () => {
   it("liefert die Adresse", () => {
-    expect(archiveRequest(1, ["a", "b"])).toBe(archiveUrl(1, ["a", "b"]));
+    expect(archiveRequest("/api/sessions/1/files", ["a", "b"])).toBe(archiveUrl("/api/sessions/1/files", ["a", "b"]));
   });
   it("lehnt zu viele Einträge und zu lange Adressen ab", () => {
     const viele = Array.from({ length: MAX_ARCHIVE_ENTRIES + 1 }, (_, i) => `f${i}`);
-    expect(archiveRequest(1, viele.slice(1))).not.toBeNull();
-    expect(archiveRequest(1, viele)).toBeNull();
-    expect(archiveRequest(1, ["x".repeat(ARCHIVE_URL_MAX)])).toBeNull();
+    expect(archiveRequest("/api/sessions/1/files", viele.slice(1))).not.toBeNull();
+    expect(archiveRequest("/api/sessions/1/files", viele)).toBeNull();
+    expect(archiveRequest("/api/sessions/1/files", ["x".repeat(ARCHIVE_URL_MAX)])).toBeNull();
   });
 });
 
