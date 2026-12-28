@@ -393,6 +393,8 @@ Die App kennt den **Raspberry Pi** (dort läuft sie) und beliebig viele weitere 
 
 **Shell** : Reiter „Shell“ eines Hosts öffnet die Login-Shell, auf dem Raspberry Pi die des App-Benutzers, bei Fremdhosts `ssh -tt` mit dem Schlüssel der App. Das ist mächtig (Updates, Installationen), deshalb verlangt die App vorher eine erneute Bestätigung (Passwort oder Passkey, gilt 5 Minuten). Höchstens 4 Shells gleichzeitig. Im Log stehen nur Öffnen und Schließen mit Benutzer, Adresse und Dauer, nie Eingaben. Wer die App übernimmt, käme damit auf alle Hosts: Schlüssel der App, Bestätigung und Log mildern das, ersetzen aber keinen sicheren Betrieb (siehe [SECURITY.md](SECURITY.md)).
 
+**Dateien in der Shell:** Der Knopf „Dateien“ im Kopf der Shell öffnet denselben Datei-Explorer für den ganzen Host: Er startet im Home-Ordner und reicht bis `/`, mit den Rechten des Benutzers (ohne `sudo`). Jeder Zugriff verlangt die Bestätigung der Shell; nach 5 Minuten fragt die App erneut.
+
 ## Host-Prüfung
 
 Jeder Host hat unter Details die Karte „Details“ mit einer Prüfung: ob tmux und Claude Code gefunden wurden (Version, Pfad), ob bei Claude ein Login gespeichert ist (mit Ablaufdatum), der Linux-Benutzer, unter dem Claude und die Sessions laufen, und der Projektordner. Oben auf der Host-Seite stehen dazu kurze Chips (z. B. „tmux ✗ fehlt“). „Neu prüfen“ fragt neu ab. Bei Fremdhosts läuft die Prüfung per SSH, und die Details sagen, woran es hapert: „nicht erreichbar“, „Schlüssel fehlt auf dem Host“ oder „Fingerabdruck geändert“.

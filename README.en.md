@@ -388,6 +388,8 @@ The app knows the **Raspberry Pi** (where it runs) and any number of further **L
 
 **Shell:** The "Shell" tab of a host opens the login shell, on the Raspberry Pi that of the app user, on other hosts `ssh -tt` with the key of the app. This is powerful (updates, installations), so the app asks for a fresh confirmation first (password or passkey, valid for 5 minutes). At most 4 shells at the same time. The log contains only opening and closing with user, address and duration, never input. Whoever takes over the app would get onto all hosts that way: the app's key, the confirmation and the log mitigate this but do not replace secure operation (see [SECURITY.en.md](SECURITY.en.md)).
 
+**Files in the shell:** The "Files" button in the shell header opens the same file explorer for the whole host: it starts in the home folder and reaches up to `/`, with the user's permissions (no `sudo`). Every access requires the shell confirmation; after 5 minutes the app asks again.
+
 ## Host check
 
 Every host has the card "Details" under Details with a check: whether tmux and Claude Code were found (version, path), whether a sign-in is stored at Claude (with expiry date), the Linux user under which Claude and the sessions run, and the project folder. At the top of the host page short chips show this (e.g. "tmux ✗ missing"). "Recheck" asks anew. For other hosts the check runs over SSH, and the details say what is wrong: "unreachable", "key missing on the host" or "fingerprint changed".

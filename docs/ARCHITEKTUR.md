@@ -72,6 +72,8 @@ Der Datei-Explorer arbeitet im Projektordner einer Session (Button „Dateien“
 
 Alle Routen verlangen die Anmeldung; die ändernden prüfen zusätzlich den Origin. Fehler kommen als `{error, code}` mit `files.*`.
 
+**Host-Dateien (Reiter „Shell“):** Dieselben Routen gibt es als `/api/hosts/:id/files…` (dazu `GET …/files/home`, Startordner). Wurzel ist `/` (`SessionTarget.rootFiles`), es gelten die Rechte des Linux-Benutzers. Jede Anfrage verlangt die frische Bestätigung der Shell, sonst 403 `common.reauth`.
+
 **Pfadsicherheit**
 
 - Der Browser schickt nur Pfade relativ zum Projektordner. Die Wurzel kommt immer aus der Datenbank (Session → Host und Ordner), nie aus der Anfrage.
