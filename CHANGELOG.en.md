@@ -6,6 +6,14 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [1.1.174] – 2026-12-28
+
+### Added
+- **Files in the shell:** The "Shell" tab of every host now has a "Files" button with the same file explorer as for Claude Code sessions. It starts in the home folder and reaches up to `/`, with the user's permissions (no `sudo`). Every access requires the shell confirmation (valid for 5 minutes).
+
+### Fixed
+- Files that report a size of 0 although they have content (e.g. under `/proc`) no longer download silently as empty files; you get an error instead.
+
 ## [1.1.167] – 2026-12-25
 
 ### Fixed
