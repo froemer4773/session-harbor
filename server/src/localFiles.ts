@@ -222,6 +222,9 @@ export function localFiles(root: string): SessionFiles {
           if (st.isDirectory()) throw new FilesError("isDirectory", "is a folder");
           if (!st.isFile()) throw new FilesError("ioError", "not a regular file");
           if (st.size === 0) {
+            // /proc meldet 0, obwohl Inhalt da ist: lieber ein Fehler als still eine leere Datei.
+            const { bytesRead } = await handle.read(Buffer.alloc(1), 0, 1, 0);
+            if (bytesRead > 0) throw new FilesError("ioError", "virtual file without a size");
             await handle.close();
             return { size: 0, stream: Readable.from([]) };
           }

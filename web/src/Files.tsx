@@ -10,6 +10,7 @@ import {
   downloadUrl,
   formatSize,
   joinPath,
+  jumpToStart,
   nextFreeName,
   pruneSelection,
   takenNames,
@@ -240,7 +241,7 @@ export function Files({ source, onClose }: { source: FilesSource; onClose: () =>
   const { queue, dispatch, cancel } = useUploads(base, (into) => {
     // Still: Ist die Verbindung weg, steht das schon beim Upload.
     if (into === currentDir.current) void load(into, true);
-  });
+  }, needAuth);
   const conflict = queue.items.find((i) => i.status === "conflict");
 
   const entries = listing?.entries ?? [];
@@ -276,10 +277,20 @@ export function Files({ source, onClose }: { source: FilesSource; onClose: () =>
   }
 
   const started = useRef(false);
+  const alive = useRef(true);
+  const dialogOpen = useRef(false);
+  dialogOpen.current = open !== null || conflict !== undefined;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   function openStart() {
     if (started.current) return;
     void source.startDir?.().then((path) => {
       if (path === null || started.current) return;
+      if (!jumpToStart({ alive: alive.current, dir: currentDir.current, dialog: dialogOpen.current })) return;
       started.current = true;
       openDir(path);
     });

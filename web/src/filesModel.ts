@@ -146,7 +146,7 @@ export type UploadItem = {
   message: string | null;
 };
 export type UploadQueue = { nextId: number; items: UploadItem[] };
-export type UploadOutcome = { status: "done" | "aborted" | "conflict" } | { status: "failed"; message: string | null };
+export type UploadOutcome = { status: "done" | "aborted" | "conflict" | "queued" } | { status: "failed"; message: string | null };
 
 export type QueueAction =
   | { type: "add"; dir: string; files: File[]; existing: string[] }
@@ -176,7 +176,7 @@ function step(item: UploadItem, action: Exclude<QueueAction, { type: "add" | "cl
       return {
         ...item,
         status: outcome.status,
-        progress: outcome.status === "done" ? 1 : item.progress,
+        progress: outcome.status === "done" ? 1 : outcome.status === "queued" ? 0 : item.progress,
         message: outcome.status === "failed" ? outcome.message : null,
       };
     }
@@ -216,7 +216,8 @@ export function queueReducer(queue: UploadQueue, action: QueueAction): UploadQue
 }
 
 /** Die nächsten Einträge, für die gerade ein Platz frei ist. */
-export function startable(queue: UploadQueue): UploadItem[] {
+export function startable(queue: UploadQueue, held = false): UploadItem[] {
+  if (held) return [];
   const running = queue.items.filter((i) => i.status === "uploading").length;
   return queue.items.filter((i) => i.status === "queued").slice(0, Math.max(0, MAX_PARALLEL_UPLOADS - running));
 }
@@ -249,8 +250,15 @@ export function uploadOutcome(
 ): UploadOutcome {
   if (result.ok) return { status: "done" };
   if (aborted) return { status: "aborted" };
+  // Die Bestätigung lief ab: Der Eintrag wartet, bis die Person sie erneuert hat.
+  if (result.code === "common.reauth") return { status: "queued" };
   if (result.code === "files.exists" && !overwrite) return { status: "conflict" };
   return { status: "failed", message: result.status === undefined ? null : result.message };
+}
+
+/** Die Antwort mit dem Startordner kann spät kommen: nicht mehr springen, wenn die Person schon etwas getan hat. */
+export function jumpToStart(now: { alive: boolean; dir: string; dialog: boolean }): boolean {
+  return now.alive && now.dir === "" && !now.dialog;
 }
 
 // Verlauf des Blatts (Zurück-Taste). Das Blatt legt einen Eintrag für den Projektordner an und je Unterordner einen

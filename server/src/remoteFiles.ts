@@ -197,6 +197,8 @@ inside "$RP" || exit 41
 STF=$(stat -L -c '%f %s' /proc/self/fd/3) || exit 1
 if [ $(( 0x\${STF% *} & 0170000 )) -ne 32768 ]; then exit 1; fi
 SIZE=\${STF#* }
+# /proc meldet 0, obwohl Inhalt da ist: lieber ein Fehler als still eine leere Datei.
+if [ "$SIZE" = 0 ] && [ -n "$(head -c 1 <&3 | sed 's/.*/x/')" ]; then exit 1; fi
 printf '%s\\n' "$SIZE"
 exec head -c "$SIZE" <&3
 `;

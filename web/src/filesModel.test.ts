@@ -17,6 +17,7 @@ import {
 } from "./filesModel";
 import {
   EMPTY_QUEUE,
+  jumpToStart,
   MAX_PARALLEL_UPLOADS,
   activeUploads,
   uploadsForDisplay,
@@ -554,5 +555,30 @@ describe("showsZipHint", () => {
   it("zeigt den Hinweis nur für Sessions auf Fremdhosts, nicht für den Pi", () => {
     expect(showsZipHint("3", "pi")).toBe(true);
     expect(showsZipHint("pi", "pi")).toBe(false);
+  });
+});
+
+describe("Host-Dateien: Ablauf der Bestätigung und Startordner", () => {
+  const file = new File(["x"], "a");
+  const add = () => queueReducer(EMPTY_QUEUE, { type: "add", dir: "", files: [file], existing: [] });
+
+  it("ein an der Bestätigung gescheiterter Upload wartet wieder", () => {
+    const outcome = uploadOutcome({ ok: false, message: "x", code: "common.reauth", status: 403 }, false, false);
+    expect(outcome).toEqual({ status: "queued" });
+    const running = queueReducer(add(), { type: "start", id: 1 });
+    expect(queueReducer(running, { type: "finish", id: 1, outcome }).items[0]).toMatchObject({ status: "queued", progress: 0 });
+  });
+
+  it("solange die Abfrage offen ist, startet nichts", () => {
+    expect(startable(add(), true)).toEqual([]);
+    expect(startable(add())).toHaveLength(1);
+  });
+
+  it("springt nur ins Home, solange niemand etwas getan hat", () => {
+    const idle = { alive: true, dir: "", dialog: false };
+    expect(jumpToStart(idle)).toBe(true);
+    expect(jumpToStart({ ...idle, alive: false })).toBe(false);
+    expect(jumpToStart({ ...idle, dir: "etc" })).toBe(false);
+    expect(jumpToStart({ ...idle, dialog: true })).toBe(false);
   });
 });

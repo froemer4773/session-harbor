@@ -1336,3 +1336,9 @@ done`);
     });
   });
 });
+
+describe.runIf(linux)("remoteFiles: virtuelle Dateien", () => {
+  it("meldet einen Fehler statt einer leeren Datei", async () => {
+    await expect(viaSh("/proc/sys/kernel").read(["ostype"])).rejects.toMatchObject({ code: "ioError" });
+  });
+});

@@ -130,3 +130,10 @@ describeSessionFiles("localFiles", localFiles, (env) => {
     expect((await target.files("projekt").list([])).entries.map((e) => e.name)).toEqual(["a"]);
   });
 });
+
+// /proc meldet Größe 0, obwohl Inhalt da ist; ohne Prüfung käme still eine leere Datei an. Wurzel ist nur dieser Ordner.
+describe.runIf(process.platform === "linux")("localFiles: virtuelle Dateien", () => {
+  it("meldet einen Fehler statt einer leeren Datei", async () => {
+    await expect(localFiles("/proc/sys/kernel").read(["ostype"])).rejects.toMatchObject({ code: "ioError" });
+  });
+});

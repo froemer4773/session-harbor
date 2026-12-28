@@ -3,14 +3,14 @@ import { uploadFile } from "./filesApi";
 import { EMPTY_QUEUE, mayHaveStored, queueReducer, startable, uploadOutcome } from "./filesModel";
 
 /** Führt die Warteschlange aus. Beim Schließen des Blatts werden laufende Übertragungen abgebrochen. */
-export function useUploads(base: string, onSettled: (dir: string) => void) {
+export function useUploads(base: string, onSettled: (dir: string) => void, held = false) {
   const [queue, dispatch] = useReducer(queueReducer, EMPTY_QUEUE);
   const running = useRef(new Map<number, AbortController>());
   const settled = useRef(onSettled);
   settled.current = onSettled;
 
   useEffect(() => {
-    for (const { id, dir, name, file, overwrite } of startable(queue)) {
+    for (const { id, dir, name, file, overwrite } of startable(queue, held)) {
       if (running.current.has(id)) continue;
       const abort = new AbortController();
       running.current.set(id, abort);
@@ -31,7 +31,7 @@ export function useUploads(base: string, onSettled: (dir: string) => void) {
         if (mayHaveStored(outcome)) settled.current(dir);
       });
     }
-  }, [queue, base]);
+  }, [queue, base, held]);
 
   useEffect(() => {
     const all = running.current;
