@@ -2,8 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { finished, pipeline, Transform, type Readable } from "node:stream";
 import { sendError } from "./errors.js";
+import { LOCAL_HOST_ID } from "./hosts.js";
 import { FILES_IDLE_MS, FilesError, joinRel, parseName, parseRel, type FilesErrorCode } from "./filesPath.js";
-import type { SessionFiles, TargetResolver } from "./sessionTargets.js";
+import { LOCAL_HOST_NUM, type SessionFiles, type TargetResolver } from "./sessionTargets.js";
 
 // HTTP-Schnittstellen des Datei-Explorers. Die Wurzel kommt immer aus der Datenbank (Session → Host und Ordner), nie
 // aus der Anfrage; der Browser schickt nur Pfade relativ dazu.
@@ -22,7 +23,7 @@ export interface FilesConfig {
  * Fehlerantwort zu einem Fehler der Dateischicht. Die Texte stehen hier, weil die Meldung des Fehlers selbst Pfade
  * enthalten kann; je Code ein eigener Aufruf, damit der Übersetzungstest des Frontends alle Codes findet.
  */
-function failWith(reply: FastifyReply, err: unknown): FastifyReply {
+function failWith(reply: FastifyReply, err: unknown, host = false): FastifyReply {
   const code: FilesErrorCode = err instanceof FilesError ? err.code : "ioError";
   switch (code) {
     case "notFound":
@@ -34,6 +35,7 @@ function failWith(reply: FastifyReply, err: unknown): FastifyReply {
     case "invalidName":
       return sendError(reply, 400, "files.invalidName", "The name or path is not allowed.");
     case "rootForbidden":
+      if (host) return sendError(reply, 400, "files.rootForbiddenHost", "This is not possible for the root folder itself.");
       return sendError(reply, 400, "files.rootForbidden", "This is not possible for the project folder itself.");
     case "tooLarge":
       return sendError(reply, 413, "files.tooLarge", "Too large: the limit for one transfer has been exceeded.");
@@ -49,6 +51,8 @@ function failWith(reply: FastifyReply, err: unknown): FastifyReply {
       return sendError(reply, 502, "files.hostUnreachable", "The host is not reachable.");
     case "ioError":
       reply.log.error({ err }, "Dateizugriff fehlgeschlagen");
+      // Ab `/` ist der häufigste Grund ein Ordner ohne Rechte.
+      if (host) return sendError(reply, 500, "files.ioErrorHost", "The file operation failed, often because of missing permissions.");
       return sendError(reply, 500, "files.ioError", "The file operation failed.");
   }
 }
@@ -107,14 +111,7 @@ function counter(size?: number) {
   return { stream, state };
 }
 
-const params = {
-  type: "object",
-  required: ["id"],
-  properties: { id: { type: "integer", minimum: 1 } },
-};
 const text = { type: "string" };
-const query = (properties: object, required: string[] = []) => ({ params, querystring: { type: "object", required, properties } });
-const body = (properties: object) => ({ params, body: { type: "object", required: Object.keys(properties), properties } });
 
 export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: FilesConfig): void {
   const max = cfg.maxStreams ?? 6;
@@ -144,15 +141,17 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     files: SessionFiles;
     /** Letzter Teil des Projektordners. */
     folderName: string;
+    /** Nur bei Host-Dateien. */
+    home?: () => Promise<string>;
     /** Nur Aktion, Session, Host, Benutzer, relativer Pfad und Bytes, nie Inhalte. */
     log(action: string, path: string, extra?: { bytes?: number; complete?: boolean }): void;
     /** Wie `log`, als Warnung: Die Übertragung stand still und wurde beendet. */
     warnIdle(action: string, path: string): void;
   }
 
-  /** Dateischicht der Session aus der Adresse; `undefined`, wenn die Antwort (404) schon gesendet ist. */
+  /** Dateischicht der Session aus der Adresse; `undefined`, wenn die Antwort schon gesendet ist. */
   function resolveSession(req: FastifyRequest, reply: FastifyReply): Context | undefined {
-    const { id } = req.params as { id: number };
+    const id = Number((req.params as { id: number }).id);
     const row = db.prepare("SELECT name, folder, host_id FROM tmux_sessions WHERE id = ?").get(id) as
       | { name: string; folder: string; host_id: number }
       | undefined;
@@ -161,10 +160,31 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       sendError(reply, 404, "files.sessionNotFound", "Claude Code session not found.");
       return undefined;
     }
-    const fields = (action: string, path: string) => ({ action, session: row.name, host: row.host_id, user: req.user?.username, path });
+    return context(req, target.files(row.folder), row.folder.split("/").pop()!, { session: row.name, host: row.host_id });
+  }
+
+  /** Wie `resolveSession`, ab `/`: nur mit der frischen Bestätigung der Shell. */
+  function resolveHost(req: FastifyRequest, reply: FastifyReply): Context | undefined {
+    if (!req.reauthed) {
+      sendError(reply, 403, "common.reauth", "Please confirm again.");
+      return undefined;
+    }
+    const { id } = req.params as { id: string };
+    const hostNum = id === LOCAL_HOST_ID ? LOCAL_HOST_NUM : /^[1-9]\d*$/.test(id) ? Number(id) : undefined;
+    const target = hostNum === undefined ? undefined : cfg.resolve(hostNum);
+    if (!target) {
+      sendError(reply, 404, "files.hostNotFound", "Host not found.");
+      return undefined;
+    }
+    return context(req, target.rootFiles(), "files", { host: hostNum }, () => target.home());
+  }
+
+  function context(req: FastifyRequest, files: SessionFiles, folderName: string, where: object, home?: () => Promise<string>): Context {
+    const fields = (action: string, path: string) => ({ action, ...where, user: req.user?.username, path });
     return {
-      files: target.files(row.folder),
-      folderName: row.folder.split("/").pop()!,
+      files,
+      folderName,
+      home,
       log: (action, path, extra) => req.log.info({ ...fields(action, path), ...extra }, "files"),
       warnIdle: (action, path) => req.log.warn({ ...fields(action, path), complete: false }, "files: Übertragung ohne Fortschritt beendet"),
     };
@@ -219,18 +239,23 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
   }
 
   type Handler = (ctx: Context, req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
-  /** Gemeinsamer Rahmen: Session auflösen, Fehler der Dateischicht (auch synchrone) übersetzen. */
-  const route = (handler: Handler) => async (req: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const ctx = resolveSession(req, reply);
-      return ctx ? await handler(ctx, req, reply) : reply;
-    } catch (err) {
-      return failWith(reply, err);
-    }
-  };
+  type Resolve = (req: FastifyRequest, reply: FastifyReply) => Context | undefined;
 
-  // Eigener Kontext, damit Fehlerbehandlung und Parser nirgends sonst gelten.
-  void app.register(async (scope) => {
+  /** Dieselben Routen für Sessions und Hosts. Eigener Kontext, damit Fehlerbehandlung und Parser nirgends sonst gelten. */
+  const mount = (base: string, idSchema: object, resolve: Resolve, host: boolean) => void app.register(async (scope) => {
+    const params = { type: "object", required: ["id"], properties: { id: idSchema } };
+    const query = (properties: object, required: string[] = []) => ({ params, querystring: { type: "object", required, properties } });
+    const body = (properties: object) => ({ params, body: { type: "object", required: Object.keys(properties), properties } });
+    /** Gemeinsamer Rahmen: Ziel auflösen, Fehler der Dateischicht (auch synchrone) übersetzen. */
+    const route = (handler: Handler) => async (req: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const ctx = resolve(req, reply);
+        return ctx ? await handler(ctx, req, reply) : reply;
+      } catch (err) {
+        return failWith(reply, err, host);
+      }
+    };
+
     // Hier landet nur, was nicht aus den Handlern kommt: Ein Download scheitert vor dem ersten Byte (danach bricht
     // Fastify die Verbindung ab) oder Fastify lehnt die Anfrage ab (Schema, Inhaltstyp), das bleibt wie überall.
     scope.setErrorHandler((err, _req, reply) => {
@@ -239,11 +264,15 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
         reply.removeHeader(name);
         reply.raw.removeHeader(name);
       }
-      return failWith(reply, err);
+      return failWith(reply, err, host);
     });
 
+    if (host) {
+      scope.get(`${base}/home`, { schema: { params } }, route(async (ctx) => ({ path: (await ctx.home!()).slice(1) })));
+    }
+
     scope.get(
-      "/api/sessions/:id/files",
+      base,
       { schema: query({ path: text }) },
       route(async ({ files }, req) => {
         const rel = parseRel((req.query as { path?: string }).path ?? "", { allowRoot: true });
@@ -253,7 +282,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     );
 
     scope.get(
-      "/api/sessions/:id/files/download",
+      `${base}/download`,
       // Kein HEAD: Fastify würde dafür die ganze Datei lesen und verwerfen.
       { exposeHeadRoute: false, schema: query({ path: text }, ["path"]) },
       route(async (ctx, req, reply) => {
@@ -267,7 +296,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     );
 
     scope.get(
-      "/api/sessions/:id/files/archive",
+      `${base}/archive`,
       { exposeHeadRoute: false, schema: query({ path: { type: "array", maxItems: 100, items: text } }) },
       route(async (ctx, req, reply) => {
         const rels = ((req.query as { path?: string[] }).path ?? []).map((p) => parseRel(p));
@@ -282,7 +311,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     );
 
     scope.post(
-      "/api/sessions/:id/files/mkdir",
+      `${base}/mkdir`,
       { schema: body({ path: text }) },
       route(async ({ files, log }, req) => {
         const rel = parseRel((req.body as { path: string }).path);
@@ -293,7 +322,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     );
 
     scope.post(
-      "/api/sessions/:id/files/rename",
+      `${base}/rename`,
       { schema: body({ from: text, to: text }) },
       route(async ({ files, log }, req) => {
         const b = req.body as { from: string; to: string };
@@ -306,7 +335,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
     );
 
     scope.post(
-      "/api/sessions/:id/files/delete",
+      `${base}/delete`,
       { schema: body({ paths: { type: "array", minItems: 1, maxItems: 100, items: text } }) },
       route(async ({ files, log }, req) => {
         // Erst alle Pfade prüfen, dann löschen; beim ersten Fehler ist Schluss.
@@ -352,7 +381,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       });
 
       up.put(
-        "/api/sessions/:id/files/upload",
+        `${base}/upload`,
         { schema: query({ path: text, name: text, overwrite: text }, ["name"]) },
         async (req, reply) => {
           try {
@@ -366,4 +395,7 @@ export function registerFiles(app: FastifyInstance, db: DatabaseSync, cfg: Files
       );
     });
   });
+
+  mount("/api/sessions/:id/files", { type: "integer", minimum: 1 }, resolveSession, false);
+  mount("/api/hosts/:id/files", { type: "string", maxLength: 12 }, resolveHost, true);
 }

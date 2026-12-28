@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -828,6 +828,94 @@ describe("filesRoutes auf einem nicht erreichbaren Fremdhost", () => {
       }
     } finally {
       await app.close();
+    }
+  });
+});
+
+// Host-Dateien. Die „Wurzel“ ist hier ein Wegwerf-Ordner: Kein Test fasst das echte `/` an.
+describe("filesRoutes je Host", () => {
+  let app: FastifyInstance;
+  let root: string;
+  let reauthed: boolean;
+  const HOST = "/api/hosts/pi/files";
+
+  beforeEach(async () => {
+    root = tempProjectsDir();
+    reauthed = true;
+    app = Fastify();
+    app.addHook("onRequest", async (req) => {
+      (req as { reauthed?: boolean }).reauthed = reauthed;
+    });
+    registerFiles(app, openDb(":memory:"), {
+      resolve: (host) =>
+        host === 0
+          ? ({ rootFiles: () => localFiles(root), home: async () => "/home/jemand" } as unknown as SessionTarget)
+          : undefined,
+      maxUploadBytes: 1000,
+    });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const call = (method: "GET" | "POST" | "PUT", url: string, payload?: object | string) =>
+    app.inject({
+      method,
+      url,
+      ...(typeof payload === "string" ? { headers: { "content-type": "application/octet-stream" } } : {}),
+      ...(payload === undefined ? {} : { payload }),
+    });
+
+  it("verlangen auf allen Routen die Bestätigung", async () => {
+    reauthed = false;
+    const calls: ["GET" | "POST" | "PUT", string, (object | string)?][] = [
+      ["GET", "/home"],
+      ["GET", ""],
+      ["GET", "/download?path=a"],
+      ["GET", "/archive?path=a"],
+      ["PUT", "/upload?path=&name=neu", "x"],
+      ["POST", "/mkdir", { path: "neu" }],
+      ["POST", "/rename", { from: "a", to: "b" }],
+      ["POST", "/delete", { paths: ["a"] }],
+    ];
+    for (const [method, url, payload] of calls) {
+      const res = await call(method, HOST + url, payload);
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json().code, url).toBe("common.reauth");
+    }
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("arbeiten nach der Bestätigung in der Wurzel des Hosts", async () => {
+    expect((await call("GET", `${HOST}/home`)).json()).toEqual({ path: "home/jemand" });
+    expect((await call("PUT", `${HOST}/upload?path=&name=neu`, "hallo")).statusCode).toBe(200);
+    expect(readFileSync(path.join(root, "neu"), "utf8")).toBe("hallo");
+    expect((await call("GET", HOST)).json().entries.map((e: { name: string }) => e.name)).toEqual(["neu"]);
+    expect((await call("POST", `${HOST}/delete`, { paths: ["neu"] })).statusCode).toBe(200);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("kennen keinen unbekannten Host", async () => {
+    for (const id of ["999", "abc", "0"]) {
+      const res = await call("GET", `/api/hosts/${id}/files`);
+      expect(res.statusCode, id).toBe(404);
+      expect(res.json().code, id).toBe("files.hostNotFound");
+    }
+  });
+
+  it("melden die Wurzel und fehlende Rechte mit eigenen Codes", async () => {
+    const res = await call("POST", `${HOST}/delete`, { paths: [""] });
+    expect([res.statusCode, res.json().code]).toEqual([400, "files.rootForbiddenHost"]);
+    if (process.getuid?.() === 0 || process.platform === "win32") return;
+    mkdirSync(path.join(root, "zu"), { mode: 0o000 });
+    try {
+      const denied = await call("GET", `${HOST}?path=zu`);
+      expect([denied.statusCode, denied.json().code]).toEqual([500, "files.ioErrorHost"]);
+    } finally {
+      chmodSync(path.join(root, "zu"), 0o700);
     }
   });
 });

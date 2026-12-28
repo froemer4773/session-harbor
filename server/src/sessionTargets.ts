@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { FilesError } from "./filesPath.js";
@@ -81,6 +82,10 @@ export interface SessionTarget {
   attach(name: string): Promise<AttachCommand>;
   /** Dateien im Projektordner; ohne Zustand, ein Aufruf je Anfrage. */
   files(folder: string): SessionFiles;
+  /** Dateien ab `/` mit den Rechten des Benutzers (Explorer der Host-Shell). */
+  rootFiles(): SessionFiles;
+  /** Home-Ordner des Benutzers auf dem Host (absolut). */
+  home(): Promise<string>;
 }
 
 // Host 0 ist dieser Pi, alle anderen Zahlen sind hosts.id.
@@ -127,6 +132,8 @@ export function localTarget(cfg: LocalTargetConfig): SessionTarget {
     },
     attach: async (name) => ({ file: "tmux", args: ["-u", "attach-session", "-t", `=${name}`, ";", "set-option", "mouse", "on"] }),
     files: (folder) => localFiles(path.join(cfg.projectsDir, folder)),
+    rootFiles: () => localFiles("/"),
+    home: async () => homedir(),
   };
 }
 
@@ -204,5 +211,7 @@ export function remoteTarget(deps: {
     },
     attach: (name) => deps.attachArgs(`tmux -u attach-session -t ${shq(`=${name}`)} \\; set-option mouse on`),
     files: (folder) => remoteFiles({ exec: deps.exec, spawn: deps.spawn, root: () => folderPath(folder) }),
+    rootFiles: () => remoteFiles({ exec: deps.exec, spawn: deps.spawn, root: async () => "/" }),
+    home: getHome,
   };
 }
