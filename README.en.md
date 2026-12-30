@@ -38,6 +38,24 @@ Options: `--yes` (answer all questions with yes, except installing Claude Code),
 
 **Claude Code:** If it is missing, the script offers to run Anthropic's official install script (`curl -fsSL https://claude.ai/install.sh | bash`, you see the address first). You have to sign in yourself afterwards, on the machine, with `claude auth login`; that works only there. Without Claude Code SessionHarbor runs, but it does not start Claude Code sessions.
 
+## Installation with Docker
+
+The second way, for trying it out or if you run Docker anyway (`amd64` and `arm64`). Download [compose.yaml](compose.yaml), then in the same folder:
+
+```bash
+docker compose up -d
+docker compose exec sessionharbor cat /data/setup-code   # setup code
+```
+
+Then open `http://localhost:3100`. The image is built with every release.
+
+- **No Claude Code, no local sessions:** The container is only the control centre. Add your machines under "Hosts" via SSH, including the one Docker runs on. If `tmux` or Claude Code are missing there, the app says so and you install them through the shell.
+- **From other devices** sign-in needs HTTPS (reverse proxy, then set `TRUSTED_PROXIES` to its address). For testing in your home network `INSECURE_HTTP=1` works, without passkeys and unencrypted. Both are commented out in `compose.yaml`.
+- **Data** (database, SSH key) lives in the volume `sessionharbor-data`. `docker compose down -v` deletes it.
+- **Update:** `docker compose pull && docker compose up -d`
+- **Reset the password:** `docker compose exec sessionharbor node server/dist/tools/create-admin.js NAME`; sign-in mode: `… node server/dist/tools/login-mode.js status`
+- **Build it yourself:** `docker build -t sessionharbor .` in the cloned repository.
+
 ## What it looks like
 
 All images show a demo with invented data (hosts, sessions and addresses are made up). The glass-look interface is available in English and German; the German images are in [docs/images/](docs/images/).
@@ -159,7 +177,7 @@ There are further small projects that combine tmux with a web interface for Clau
 
 **"Then I will take Claude Desktop with SSH."** That is a good choice if you work at a desktop anyway. SessionHarbor is meant for the case that you only have a browser (phone, tablet, someone else's computer) or do not want to install a desktop app.
 
-**"I already use Happy or CloudCLI."** Then you do not have to switch. SessionHarbor fits if you want a small, self-hosted page that only manages sessions and hosts, and if you value passkey sign-in and a setup without Docker.
+**"I already use Happy or CloudCLI."** Then you do not have to switch. SessionHarbor fits if you want a small, self-hosted page that only manages sessions and hosts, and if you value passkey sign-in and a setup that works without Docker too.
 
 **"tmux and SSH are enough for me."** Then you probably do not need SessionHarbor. It pays off as soon as you have several sessions or machines, work from the phone, or want everything to run again after a restart without you signing in.
 

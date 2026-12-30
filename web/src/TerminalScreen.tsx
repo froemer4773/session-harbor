@@ -18,7 +18,7 @@ export function TerminalScreen({ id, onUnauthorized }: { id: number | null; onUn
         <div className="only-mobile">
           {sessions.length === 0 ? (
             <p className="muted">
-              {t("terminalScreen.noSessions")} <a href={hostHref(LOCAL_HOST.id, "neu")}>{t("terminalScreen.createNew")}</a>
+              {t("terminalScreen.noSessions")} <a href={hosts.find((h) => h.id === LOCAL_HOST.id)?.localSessions === false ? "#/hosts" : hostHref(LOCAL_HOST.id, "neu")}>{t("terminalScreen.createNew")}</a>
             </p>
           ) : (
             <ul className="session-list">

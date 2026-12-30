@@ -16,6 +16,7 @@ const sessions = {
   projectsDir: projectsDir(),
   claudeBin: claudeBin(),
   claudeConfigFile: claudeConfigFile(),
+  localSessions: process.env.LOCAL_SESSIONS !== "0",
 };
 
 const app = await buildApp({ db, sessions, setupCodeFile: path.join(dataDir(), "setup-code") });

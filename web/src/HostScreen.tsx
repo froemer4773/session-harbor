@@ -90,7 +90,7 @@ function useHostReady(host: HostEntry | undefined, tab: HostTab, onUnauthorized:
   }, [id, ssh, key, tab, onUnauthorized]);
   if (!host) return { sessions: false, docker: false };
   const known = ready && ready.key === key ? ready : null;
-  return { sessions: ssh ? (known ? known.sessions : null) : true, docker: known ? known.docker : null };
+  return { sessions: ssh ? (known ? known.sessions : null) : host.localSessions !== false, docker: known ? known.docker : null };
 }
 
 export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostTab; onUnauthorized: () => void }) {
@@ -121,7 +121,9 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
   // Nach einer Änderung des Hosts (Adresse, Benutzer, Pfade) die Prüfung neu laden.
   const hostKey = [host.id, host.address, host.port, host.username, host.projectsDir, host.claudePath].join("|");
   // null = Prüfung des Fremdhosts läuft noch
-  const baseTabs = dockerReady ? [...BASE_TABS.slice(0, 2), DOCKER_TAB, ...BASE_TABS.slice(2)] : BASE_TABS;
+  const allTabs = dockerReady ? [...BASE_TABS.slice(0, 2), DOCKER_TAB, ...BASE_TABS.slice(2)] : BASE_TABS;
+  // Ohne lokale Sessions gibt es dort auch nichts zu sichern.
+  const baseTabs = host.localSessions === false ? allTabs.filter((x) => x.tab !== "sicherung") : allTabs;
   const tabs = sessionsReady ? [SESSIONS_TAB, ...baseTabs] : baseTabs;
   // Am Desktop steht das Formular neben der Liste, am Handy ist „neu“ ein eigener Bildschirm.
   const mobileNew = tab === "neu" && !isDesktop;
@@ -172,7 +174,7 @@ export function HostScreen({ id, tab, onUnauthorized }: { id: string; tab: HostT
     <>
       <header className="page-head">
         <h1 className="page-title">{host.name}</h1>
-        <HostStatus key={hostKey} hostId={host.id} onUnauthorized={onUnauthorized} />
+        <HostStatus key={hostKey} hostId={host.id} noSessions={host.localSessions === false} onUnauthorized={onUnauthorized} />
       </header>
       <nav className="subtabs" aria-label={t("hostScreen.areas")}>
         {tabs.map((tab) => (

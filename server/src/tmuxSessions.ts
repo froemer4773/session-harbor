@@ -9,6 +9,8 @@ export interface SessionConfig {
   projectsDir: string;
   claudeBin: string;
   claudeConfigFile: string;
+  /** false (LOCAL_SESSIONS=0, z. B. im Docker-Image ohne Claude): keine Sessions auf dem Rechner der App, lokales tmux wird nie gefragt. */
+  localSessions?: boolean;
   /** Wie lange die Liste der laufenden tmux-Sessions für die Anzeige wiederverwendet wird (ms). 0 = aus. */
   listCacheMs?: number;
   /** Wie lange die Anzeige auf einen Fremdhost wartet, bevor dessen Status „unbekannt“ ist (ms). */
@@ -124,7 +126,7 @@ export async function autostartAll(
     }[]
   ).map((r) => r.host_id);
 
-  for (const hostNum of [LOCAL_HOST_NUM, ...remoteIds]) {
+  for (const hostNum of [...(cfg.localSessions === false ? [] : [LOCAL_HOST_NUM]), ...remoteIds]) {
     const target = targetFor(cfg, remote, hostNum);
     if (!target) {
       log.error({ host: hostNum }, "Autostart übersprungen: Host nicht gefunden");
@@ -247,7 +249,7 @@ export function registerTmuxSessions(
 
   app.get("/api/sessions", async () => {
     const rows = db.prepare("SELECT * FROM tmux_sessions ORDER BY name").all() as unknown as Row[];
-    const hostNums = [...new Set([LOCAL_HOST_NUM, ...rows.map((r) => r.host_id)])];
+    const hostNums = [...new Set([...(cfg.localSessions === false ? [] : [LOCAL_HOST_NUM]), ...rows.map((r) => r.host_id)])];
     // Dieser Pi: Fehler (z. B. tmux fehlt) bleiben ein 500, wie bisher. Fremdhosts: unerreichbar → Status „unbekannt“.
     const states = new Map<number, Set<string> | undefined>();
     await Promise.all(
@@ -310,6 +312,9 @@ export function registerTmuxSessions(
       const target = targetFor(cfg, remote, hostNum);
       if (!target) return sendError(reply, 404, "hosts.notFound", "Host not found.");
 
+      if (hostNum === LOCAL_HOST_NUM && cfg.localSessions === false) {
+        return sendError(reply, 409, "sessions.localDisabled", "Claude Code sessions are turned off on this host. Add another host and create them there.");
+      }
       if (hostNum !== LOCAL_HOST_NUM) {
         const problem = await remote!.requirements(hostNum);
         if (problem) return sendError(reply, 409, problem.code, problem.message, problem.params);

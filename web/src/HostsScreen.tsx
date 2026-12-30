@@ -136,7 +136,7 @@ export function HostsScreen({ add = false, onUnauthorized }: { add?: boolean; on
 function HostRow({ host, facts, sessionsRunning, detail }: { host: HostEntry; facts: Facts | undefined; sessionsRunning: number | undefined; detail: (h: HostEntry, c: HostCheck | null | undefined) => string }) {
   const t = useT();
   const check = facts?.check;
-  const chips = chipsFor({ check, containersRunning: facts?.containersRunning, sessionsRunning });
+  const chips = chipsFor({ check, containersRunning: facts?.containersRunning, sessionsRunning, noSessions: host.localSessions === false });
   const down = check === null || (!!check && check.connection !== "ok");
   const why = check && check.connection !== "ok" ? hintText(check.hintCode, check.hint) : undefined;
   return (

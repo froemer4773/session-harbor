@@ -163,7 +163,7 @@ test("Hosts: ohne Anmeldung nicht erreichbar, Liste enthält den lokalen Pi", as
   expect((await app.inject({ method: "GET", url: "/api/hosts", headers: HEADERS })).statusCode).toBe(401);
   const c = await cookie();
   const list = (await api("GET", "/api/hosts", c)).json();
-  expect(list).toEqual([{ id: "pi", name: "Raspberry Pi", kind: "local", projectsDir: expect.any(String), claudePath: "/opt/claude" }]);
+  expect(list).toEqual([{ id: "pi", name: "Raspberry Pi", kind: "local", projectsDir: expect.any(String), claudePath: "/opt/claude", localSessions: true }]);
   expect((await api("GET", "/api/hosts/ssh-key", c)).json().publicKey).toMatch(/^ssh-ed25519 /);
 });
 

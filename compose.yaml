@@ -1,0 +1,17 @@
+# SessionHarbor mit Docker: docker compose up -d
+# Einrichtungscode: docker compose exec sessionharbor cat /data/setup-code
+services:
+  sessionharbor:
+    image: ghcr.io/froemer4773/sessionharbor:latest
+    ports:
+      - "3100:3100"
+    volumes:
+      - sessionharbor-data:/data
+    restart: unless-stopped
+    # environment:
+    #   INSECURE_HTTP: "1"               # Anmeldung ohne HTTPS, nur zum Testen im Heimnetz
+    #   TRUSTED_PROXIES: "192.0.2.10"    # Adresse deines Reverse Proxys
+    #   ALLOWED_ORIGIN: "https://harbor.example.com"
+
+volumes:
+  sessionharbor-data:

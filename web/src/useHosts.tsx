@@ -10,6 +10,8 @@ export interface HostEntry {
   username?: string;
   projectsDir?: string;
   claudePath?: string;
+  /** Nur beim lokalen Host: false = keine Claude Code Sessions auf dem Rechner der App (Docker-Image). */
+  localSessions?: boolean;
 }
 
 interface HostsApi {

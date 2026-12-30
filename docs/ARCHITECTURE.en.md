@@ -135,6 +135,10 @@ The "Docker" tab of a host (only where Docker is usable) creates test containers
 - **Security:** Docker access is root access on that host (a user in the group `docker` can start a container with the host's whole file system). The template `pi-os` is deliberately privileged (systemd needs cgroups) and usable by everyone who is signed in (the operator's decision). Mitigations: changing templates and deploying need a fresh confirmation, free-text options pass through the table with block list and fail-closed rating plus a warning, no shell, actions only on containers with a freshly checked marker, password shown once and never stored.
 - **Only on the Pi:** `npm run docker-check -w server` (real driver with a throw-away container `check-PID`; it cleans up leftovers of earlier runs first).
 
+## Docker image of the app
+
+Second installation path next to `setup.sh`: `Dockerfile`, `compose.yaml`, `.github/workflows/docker.yml` (builds `amd64` and `arm64` on every release, pushes to ghcr.io and, if the secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` are set, to Docker Hub). The image contains neither Claude Code nor tmux. `LOCAL_SESSIONS=0` turns off sessions on the app's own machine (create and import answer 409 `sessions.localDisabled`, list and autostart never ask local tmux, the interface hides them). `TRUSTED_PROXIES=none` is preset because the Docker network would otherwise count as a trusted proxy. Data lives in the volume `/data`. Smoke test: `test/docker-app/smoke.sh`.
+
 ## Palette and clipboard
 
 - **Palette:** table `palette` (per user, order in `position`), `server/src/palette.ts` with `GET /api/palette` and `PUT /api/palette` (replaces the whole list atomically; at most 100 entries, label up to 60 and text up to 2000 characters, control characters other than tab and line break are rejected because they would act like key presses when inserted). Frontend: `PaletteSheet.tsx` (sheet in the terminal), `PaletteEditor.tsx` (management in the settings), `paletteApi.ts`, `paletteEdit.ts` (pure helpers). The texts are stored unencrypted in the database; keys and passwords do not belong there.

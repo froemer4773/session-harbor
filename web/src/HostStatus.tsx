@@ -7,16 +7,16 @@ import { hostHref } from "./router";
 type Chip = { label: string; tone: "ok" | "bad" | "muted" };
 
 
-function chips(check: HostCheck, t: Translate): Chip[] {
+function chips(check: HostCheck, t: Translate, noSessions: boolean): Chip[] {
   if (check.connection !== "ok") {
     const label = { unreachable: t("hostStatus.unreachable"), hostkey: t("hostStatus.hostkey"), auth: t("hostStatus.auth") }[check.connection];
     return [{ label, tone: "bad" }];
   }
-  return infoChips(check, t);
+  return infoChips(check, t, noSessions);
 }
 
 // Die Werte von `login.state` kommen so von der Schnittstelle; angezeigt wird der Text aus dem Wörterbuch.
-function infoChips(info: HostInfo, t: Translate): Chip[] {
+function infoChips(info: HostInfo, t: Translate, noSessions: boolean): Chip[] {
   const login = info.login;
   let loginChip: Chip;
   if (login.state === "angemeldet") {
@@ -31,20 +31,22 @@ function infoChips(info: HostInfo, t: Translate): Chip[] {
   } else {
     loginChip = { label: t("hostStatus.loginUnknown"), tone: "muted" };
   }
+  const dockerChips: Chip[] = info.docker.installed
+    ? [{ label: info.docker.usable ? t("hostStatus.dockerOk") : t("hostStatus.dockerUnusable"), tone: info.docker.usable ? "ok" : "bad" }]
+    : [];
+  if (noSessions) return dockerChips;
   return [
     // tmux erscheint hier nur, wenn es fehlt (die Details zeigen es immer).
     ...(info.tmux.installed ? [] : [{ label: t("hostStatus.tmuxMissing"), tone: "bad" as const }]),
     { label: info.claude.installed ? t("hostStatus.claudeOk") : t("hostStatus.claudeMissing"), tone: info.claude.installed ? "ok" : "bad" },
     // Docker erscheint nur, wenn es installiert ist (nutzbar = grün, sonst rot).
-    ...(info.docker.installed
-      ? [{ label: info.docker.usable ? t("hostStatus.dockerOk") : t("hostStatus.dockerUnusable"), tone: info.docker.usable ? ("ok" as const) : ("bad" as const) }]
-      : []),
+    ...dockerChips,
     loginChip,
   ];
 }
 
 // Kurze Statuszeile für das Dashboard. Die Einzelheiten stehen im Reiter „Details“.
-export function HostStatus({ hostId, onUnauthorized }: { hostId: string; onUnauthorized: () => void }) {
+export function HostStatus({ hostId, noSessions = false, onUnauthorized }: { hostId: string; noSessions?: boolean; onUnauthorized: () => void }) {
   const t = useT();
   const [info, setInfo] = useState<HostCheck | null>(null);
 
@@ -64,7 +66,8 @@ export function HostStatus({ hostId, onUnauthorized }: { hostId: string; onUnaut
   return (
     <a className="host-status" href={hostHref(hostId, "details")} aria-label={t("hostStatus.aria")}>
       {info ? (
-        chips(info, t).map((c) => (
+        // Ohne lokale Sessions sind tmux, Claude und dessen Login hier ohne Belang.
+        chips(info, t, noSessions).map((c) => (
           <span key={c.label} className={"chip " + c.tone}>
             {c.label}
           </span>

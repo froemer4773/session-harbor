@@ -88,6 +88,7 @@ export const en = {
   "err.hosts.unavailableCheckNotStarted": "The host is not available: the check could not be started (see log).",
   "err.hosts.needTmux": "tmux is missing on the host. Install it in the Shell tab (e.g. sudo apt install tmux).",
   "err.hosts.needClaude": "Claude Code is missing on the host (expected at {path}). Install it in the Shell tab.",
+  "err.sessions.localDisabled": "Claude Code sessions are turned off on this host. Add another host and create them there.",
   "err.sessions.nameTaken": "A Claude Code session with this name already exists.",
   "err.sessions.nameRunningInTmux": "A Claude Code session with this name is already running in tmux.",
   "err.sessions.folderMissing": "The folder \"{folder}\" does not exist, nothing was created. Check the name or untick \"Adopt existing project\".",

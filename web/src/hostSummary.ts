@@ -12,6 +12,8 @@ export interface HostFacts {
   containersRunning?: number;
   /** Laufende Claude Code Sessions dieses Hosts laut Sessionliste; undefined = Stand unbekannt (Liste fehlt noch oder Host antwortet nicht). */
   sessionsRunning?: number;
+  /** Auf diesem Host gibt es keine Claude Code Sessions: kein Zähler dafür. */
+  noSessions?: boolean;
 }
 
 /** Zählchen hinter dem Titel. Leer, solange die Prüfung läuft. */
@@ -19,10 +21,11 @@ export function chipsFor(f: HostFacts): Chip[] {
   const c = f.check;
   if (c === undefined) return [];
   if (c === null || c.connection !== "ok") {
-    return [
+    const unknown: Chip[] = [
       { kind: "claude", value: "?", dim: true, labelKey: "hostsScreen.unknownState" },
       { kind: "docker", value: "?", dim: true, labelKey: "hostsScreen.unknownState" },
     ];
+    return f.noSessions ? unknown.slice(1) : unknown;
   }
   const chips: Chip[] = [];
   chips.push(
@@ -39,7 +42,7 @@ export function chipsFor(f: HostFacts): Chip[] {
         : { kind: "docker", value: String(f.containersRunning), dim: false, labelKey: f.containersRunning === 1 ? "hostsScreen.docker.running.one" : "hostsScreen.docker.running.other", count: f.containersRunning },
     );
   }
-  return chips;
+  return f.noSessions ? chips.filter((x) => x.kind !== "claude") : chips;
 }
 
 /** Arbeitsspeicher in ganzen GB (mindestens 1). */

@@ -1,0 +1,14 @@
+# data/ enthält Datenbank und SSH-Schlüssel und darf nie ins Image.
+data/
+**/node_modules
+**/dist
+**/.env
+**/*.db
+**/*.db-*
+**/*.log
+CLAUDE*.md
+.claude
+.superpowers
+docs/superpowers
+design-referenz
+version.json

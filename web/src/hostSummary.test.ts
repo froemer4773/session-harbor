@@ -51,3 +51,7 @@ describe("Zählchen der Host-Zeile", () => {
     expect(memGb(300)).toBe(1);
   });
 });
+
+test("ohne lokale Sessions gibt es keinen Claude-Zähler", () => {
+  expect(chipsFor({ check: null, noSessions: true }).map((c) => c.kind)).toEqual(["docker"]);
+});

@@ -6,6 +6,11 @@ All notable changes to SessionHarbor, newest first. The format follows [Keep a C
 
 Versioning scheme: `MAJOR.MINOR.PATCH`. MAJOR and MINOR are raised by hand, PATCH is the number of commits on `main` (`git rev-list --count HEAD`) at the time of the change. The versions below were calculated retroactively from the Git history; so `1.1.31` is the state of commit number 31.
 
+## [Unreleased]
+
+### Added
+- **Installation with Docker:** SessionHarbor is now also available as an image (`compose.yaml`), as a control centre without Claude Code and without local sessions. Installation via `setup.sh` is unchanged.
+
 ## [1.1.174] – 2026-12-28
 
 ### Added

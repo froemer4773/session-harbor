@@ -1180,3 +1180,33 @@ test("GET /api/version verlangt Anmeldung; /api/health bleibt offen und ohne Ver
   expect(res.json()).toEqual({ version: expect.any(String), commit: expect.any(String), builtAt: expect.any(String) });
   expect((await app.inject({ method: "GET", url: "/api/health" })).json()).toEqual({ status: "ok" });
 });
+
+async function appWithoutLocalSessions() {
+  await app.close();
+  const db = openDb(":memory:");
+  await upsertUser(db, "alice", PASSWORD);
+  const noTmux = new FakeTmux();
+  noTmux.listNames = async () => {
+    throw new Error("tmux fehlt");
+  };
+  app = await buildApp({ db, sessions: { tmux: noTmux, projectsDir, claudeBin: "/opt/claude", claudeConfigFile, localSessions: false } });
+  await app.ready();
+  return db;
+}
+
+test("ohne lokale Sessions: Liste braucht kein tmux, Anlegen und Import werden abgelehnt", async () => {
+  const db = await appWithoutLocalSessions();
+  const cookie = await loginCookie();
+  const list = await api("GET", "/api/sessions", cookie);
+  expect(list.statusCode).toBe(200);
+  expect(list.json()).toEqual([]);
+  const created = await api("POST", "/api/sessions", cookie, { name: "a" });
+  expect(created.statusCode).toBe(409);
+  expect(created.json().code).toBe("sessions.localDisabled");
+  const imported = await api("POST", "/api/config/import", cookie, { format: "tmux-manager-config", version: 1, sessions: [{ name: "a" }] });
+  expect(imported.statusCode).toBe(409);
+  expect(imported.json().code).toBe("sessions.localDisabled");
+  const hosts = await api("GET", "/api/hosts", cookie);
+  expect(hosts.json()[0]).toMatchObject({ id: "pi", localSessions: false });
+  await autostartAll(db, app.localConfig, app.log);
+});

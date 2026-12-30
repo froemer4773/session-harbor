@@ -32,7 +32,7 @@ interface ImportSession {
 export function registerBackup(
   app: FastifyInstance,
   db: DatabaseSync,
-  local: LocalTargetConfig,
+  local: LocalTargetConfig & { localSessions?: boolean },
   remote?: RemoteSupport,
 ): void {
   const hostQuery = {
@@ -108,6 +108,9 @@ export function registerBackup(
       const hostNum = parseHostId((req.query as { host?: string }).host)!;
       const target = hostNum === LOCAL_HOST_NUM ? localTarget(local) : remote?.resolve(hostNum);
       if (!target) return sendError(reply, 404, "hosts.notFound", "Host not found.");
+      if (hostNum === LOCAL_HOST_NUM && local.localSessions === false) {
+        return sendError(reply, 409, "sessions.localDisabled", "Claude Code sessions are turned off on this host. Add another host and create them there.");
+      }
       // Bestehende tmux-Sessions (z. B. aus den alten Diensten) nie anfassen.
       let inTmux: Set<string>;
       try {

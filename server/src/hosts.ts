@@ -168,7 +168,7 @@ export interface HostsConfig {
   ssh: SshDeps;
   local: HostDeps;
   /** Konfiguration der Sessions auf diesem Host (liest Projektordner und Claude-Pfad der App frisch). */
-  sessions: Pick<SessionConfig, "projectsDir" | "claudeBin">;
+  sessions: Pick<SessionConfig, "projectsDir" | "claudeBin" | "localSessions">;
   /** Vorgaben aus der Konfigurationsdatei des Dienstes (gelten, solange in der App nichts eingetragen ist). */
   defaults: Pick<SessionConfig, "projectsDir" | "claudeBin">;
 }
@@ -317,7 +317,7 @@ export function registerHosts(app: FastifyInstance, db: DatabaseSync, cfg: Hosts
   app.get("/api/hosts", async () => {
     const rows = db.prepare("SELECT id, name, address, port, username, projects_dir, claude_path FROM hosts ORDER BY name").all() as unknown as Omit<HostRow, "known_hosts">[];
     return [
-      { id: LOCAL_HOST_ID, name: localName(db), kind: "local", projectsDir: cfg.sessions.projectsDir, claudePath: cfg.sessions.claudeBin },
+      { id: LOCAL_HOST_ID, name: localName(db), kind: "local", projectsDir: cfg.sessions.projectsDir, claudePath: cfg.sessions.claudeBin, localSessions: cfg.sessions.localSessions !== false },
       ...rows.map((r) => ({
         id: String(r.id),
         name: r.name,

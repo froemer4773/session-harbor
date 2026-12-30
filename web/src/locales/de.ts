@@ -89,6 +89,7 @@ export const de: Record<Key, string> = {
   "err.hosts.unavailableCheckNotStarted": "Der Host ist nicht verfügbar: Die Prüfung konnte nicht gestartet werden (siehe Log).",
   "err.hosts.needTmux": "tmux fehlt auf dem Host. Im Reiter Shell installieren (z. B. sudo apt install tmux).",
   "err.hosts.needClaude": "Claude Code fehlt auf dem Host (erwartet unter {path}). Im Reiter Shell installieren.",
+  "err.sessions.localDisabled": "Auf diesem Host sind Claude Code Sessions abgeschaltet. Trage einen weiteren Host ein und lege sie dort an.",
   "err.sessions.nameTaken": "Eine Session mit diesem Namen existiert bereits.",
   "err.sessions.nameRunningInTmux": "In tmux läuft bereits eine Session mit diesem Namen.",
   "err.sessions.folderMissing": "Der Ordner „{folder}“ existiert nicht, es wurde nichts angelegt. Name prüfen oder „Vorhandenes Projekt übernehmen“ abwählen.",
