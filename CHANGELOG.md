@@ -6,10 +6,13 @@ Alle nennenswerten Änderungen an SessionHarbor, neueste zuerst. Das Format folg
 
 Versionsschema: `MAJOR.MINOR.PATCH`. MAJOR und MINOR werden von Hand erhöht, PATCH ist die Anzahl der Commits auf `main` (`git rev-list --count HEAD`) zum Zeitpunkt der Änderung. Die Versionen unten sind nachträglich aus der Git-Historie berechnet; `1.1.31` ist also der Stand von Commit Nummer 31.
 
-## [Unveröffentlicht]
+## [1.1.178] – 2026-12-30
 
 ### Neu
 - **Installation mit Docker:** SessionHarbor gibt es zusätzlich als Image (`compose.yaml`), als Schaltzentrale ohne Claude Code und ohne lokale Sessions. Die Installation per `setup.sh` bleibt unverändert.
+
+### Behoben
+- Die Abhängigkeit `minimatch` ist aktualisiert (mögliche CPU-Überlastung, GHSA-p9q2-3w37-w9wr).
 
 ## [1.1.174] – 2026-12-28
 
